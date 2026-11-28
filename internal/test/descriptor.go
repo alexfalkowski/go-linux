@@ -190,6 +190,17 @@ func DescriptorFlags(t *testing.T, fd int) int {
 	return Fcntl(t, fd, unix.F_GETFL)
 }
 
+// EnableAppend changes the file's shared open description to append mode.
+func EnableAppend(t *testing.T, file *os.File) {
+	t.Helper()
+	FileControl(t, file, func(fd uintptr) {
+		flags, err := unix.FcntlInt(fd, unix.F_GETFL, 0)
+		require.NoError(t, err)
+		_, err = unix.FcntlInt(fd, unix.F_SETFL, flags|unix.O_APPEND)
+		require.NoError(t, err)
+	})
+}
+
 // DescriptorReadOnly independently observes the descriptor's access mode.
 func DescriptorReadOnly(t *testing.T, fd int) bool {
 	t.Helper()

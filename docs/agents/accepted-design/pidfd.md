@@ -2,7 +2,7 @@
 
 Part of the [accepted-design index](../accepted-design.md).
 
-The [usage guide](../../pidfd.md) owns acquisition, signaling, and reaping workflows. [Verification](../../verification.md) records runtime evidence, including the remaining positive core-dump-status gap.
+The [usage guide](../../pidfd.md) owns acquisition, signaling, reaping, and file duplication workflows. [Verification](../../verification.md) records runtime evidence.
 
 ## Independent identity without replacing process management
 
@@ -23,3 +23,7 @@ Readiness can be observed repeatedly; child status can be consumed only once. Wa
 The private SIGCHLD decoder reads the maintained x/sys siginfo storage using the supported amd64/arm64 ABI, without depending on Go's private process structures. CoreDump preserves CLD_DUMPED rather than inferring it from a signal or promising that a core file exists.
 
 [Go's stable handle contract](https://pkg.go.dev/os@go1.27.4#Process.WithHandle) and [Linux 7.0 pidfs](https://github.com/torvalds/linux/blob/v7.0/fs/pidfs.c) underpin the ownership and identity choices.
+
+## Preserve the target's open file description
+
+`DuplicateFile` borrows the live pidfd through its existing close-safe control operation. The x/sys binding obtains a close-on-exec descriptor atomically, and `os.NewFile` takes ownership without changing the description's blocking mode. Using the kernel duplication operation preserves the current file offset, status flags, and ptrace/LSM checks that a procfs reopen would lose. The target file number identifies a slot in the target's current table, so callers coordinate reuse separately from process identity. [Linux 7.0 pidfd_getfd implementation](https://github.com/torvalds/linux/blob/v7.0/kernel/pid.c#L821-L909).

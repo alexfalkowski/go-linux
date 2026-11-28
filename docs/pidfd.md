@@ -1,6 +1,6 @@
 # pidfd
 
-`github.com/alexfalkowski/go-linux/v2/pidfd` provides owned process descriptors, signals, exit observation, and eligible child reaping on Linux 7.0+. Use `os.Process` and `os/exec` for ordinary subprocess management. This package adds independent handle ownership and waits interrupted by closing the handle.
+`github.com/alexfalkowski/go-linux/v2/pidfd` provides owned process descriptors, signals, exit observation, eligible child reaping, and file duplication on Linux 7.0+. Use `os.Process` and `os/exec` for ordinary subprocess management. This package adds independent handle ownership and waits interrupted by closing the handle.
 
 ## Good for
 
@@ -34,18 +34,24 @@ Multiple `WaitReady` observers can all succeed, including after reaping. Multipl
 
 ## Lifetime and waits
 
-Methods are safe concurrently, but do not copy an initialized process. The zero value returns `os.ErrInvalid`; repeated close, signaling, and waits after close match `os.ErrClosed`. Nil receivers are unsupported. Close interrupts pending waits; an operation already executing can still deliver its signal or reap its child.
+Methods are safe concurrently, but do not copy an initialized process. The zero value returns `os.ErrInvalid`. Repeated close, signaling, duplication, and waits after close match `os.ErrClosed`. Nil receivers are unsupported. Close interrupts pending waits. A concurrent signal, duplication, or reap may still succeed.
 
 Each process owns a pidfd and a private eventfd used to wake every pending poll wait on close. Each blocked waiter may occupy an OS thread. There is no context, deadline, or wait-many API, and preexisting deadlines on adopted files do not affect waits. This avoids changing flags shared with another descriptor owner.
 
-The pidfd and wake descriptor remain private. Use `Signal`, `WaitReady`, and `Wait` directly; external descriptor registration is outside the current API.
+The pidfd and wake descriptor remain private. Use `Signal`, `DuplicateFile`, `WaitReady`, and `Wait` directly.
 
-Thread pidfds, process-group signaling, process creation, ptrace waits, stop/continue notifications, descriptor stealing with `pidfd_getfd`, and resource-usage accounting are omitted.
+Thread pidfds, process-group signaling, process creation, ptrace waits, stop/continue notifications, and resource-usage accounting are omitted.
 
 The [Linux 7.0 pidfd UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/pidfd.h) also offers process-information and namespace-acquisition ioctls; these are not exposed. Numeric process/descriptor observations in [procfs](procfs.md) do not provide those stable-handle operations. There is no child-subreaper control or wait-any operation: `Wait` reaps only its identified eligible child, and opening a process never adopts its descendants. A namespace PID 1 must arrange orphan reaping and signal forwarding separately; `Cmd.Wait` remains responsible for command pipe cleanup. This package alone is not a container init.
+
+## Duplicate a worker file
+
+Call `process.DuplicateFile(reportFileNumber)` to recover an open file when a supervised worker supplies or agrees on the file number. The returned close-on-exec `*os.File` belongs to the supervisor. Close it when done. It remains usable after the process handle closes or the worker exits. Its offset and file status flags are shared with the worker, so ordinary reads can advance the worker's offset. Use `ReadAt` for regular-file reads that must preserve it. See the [executable worker example](../pidfd/example_test.go).
+
+Keep the worker's file number stable until the call completes. The pidfd binds the process identity, while Linux resolves the file number against that process's current file table. The kernel applies ptrace attach permissions, security modules, and syscall filtering to duplication. `errors.Is` exposes errors such as `EPERM` for denied access, `EBADF` for an unopened file number, and `ESRCH` after the target drops its file table. Negative numbers and numbers above `math.MaxInt32` return `os.ErrInvalid`. Every failure returns a nil file. [Linux pidfd_getfd](https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html).
 
 ## Verification and prerequisites
 
 Run `package=pidfd make specs` through the repository harness. Ordinary operations require permitted pidfd_open, pidfd_send_signal, pidfs/fcntl inspection, eventfd, poll, and waitid calls. Tests use procfs, `/bin/sh`, `/bin/cat`, and bounded test-owned children. Core-dump status and lowered descriptor limits run in subprocesses without changing host policy. A sibling-process fixture verifies non-child observation while its parent retains reaping.
 
-The permission-denial scenario uses signal zero against a different-UID PID 1, without delivering a signal or changing its lifecycle. On root or same-UID runners, optional runs explicitly skip this scenario and `required=true` fails its prerequisite; actual cross-user permission-denial evidence remains required. No blanket skip converts syscall failures into successful coverage. The [verification guide](verification.md) describes runner requirements and verified environments; [verification limits](verification-limits.md) records the positive core-dump evidence gap. See the [design note](agents/accepted-design/pidfd.md) for the polling tradeoff and primary sources.
+The rootless permission-denial scenario uses signal zero against a different-UID PID 1. On root or same-UID runners, optional runs skip this scenario and `required=true` fails its prerequisite. Select the live file duplication cases with `make specs package=pidfd profile=namespaces required=true` in a runner that permits `pidfd_getfd`. The [namespace launcher](verification.md#namespace-verification) provides the CI environment. [Verification limits](verification-limits.md) records the positive core-dump evidence gap. See the [design note](agents/accepted-design/pidfd.md) for the design and primary sources.
