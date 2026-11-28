@@ -42,4 +42,9 @@ Do not emulate atomic kernel operations with multiple racy calls, silently weake
 
 ## Compatibility
 
+The v2 module is declared at the repository root with a `/v2` suffix. The
+suffix gives v1 and v2 distinct import paths so both can coexist in a Go build.
+Package names still describe their facilities at the call site, such as
+`memfd.New`.
+
 The support floor is Linux 7.0 and the Go version declared in [go.mod](../../../go.mod). Check selected operations against versioned Linux sources; runner policy and filesystem support remain separate prerequisites. Newer optional features must not silently raise the floor. Preserve exported names, zero defaults, ownership, error matching, and blocking/close behavior as compatibility surfaces. Record necessary migrations with the affected usage documentation. Runtime results belong to the [verification guide](../../verification.md), and missing execution evidence belongs to [verification limits](../../verification-limits.md), not to parallel status lists here.

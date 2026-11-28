@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/timerfd"
+	"github.com/alexfalkowski/go-linux/v2/timerfd"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

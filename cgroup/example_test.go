@@ -7,7 +7,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/cgroup"
+	"github.com/alexfalkowski/go-linux/v2/cgroup"
 )
 
 func ExampleCPUBandwidth() {

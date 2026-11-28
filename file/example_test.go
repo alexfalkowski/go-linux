@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alexfalkowski/go-linux/file"
+	"github.com/alexfalkowski/go-linux/v2/file"
 )
 
 func ExampleOpen() {

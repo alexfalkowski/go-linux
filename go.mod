@@ -1,4 +1,4 @@
-module github.com/alexfalkowski/go-linux
+module github.com/alexfalkowski/go-linux/v2
 
 go 1.27.0
 

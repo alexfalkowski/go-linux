@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/alexfalkowski/go-linux/procfs"
+	"github.com/alexfalkowski/go-linux/v2/procfs"
 )
 
 func ExampleOpen() {

@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/cgroup"
+	"github.com/alexfalkowski/go-linux/v2/cgroup"
 )
 
 // PrerequisitePolicy controls unavailable prerequisites for selected coverage.

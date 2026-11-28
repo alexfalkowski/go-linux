@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/mount"
+	"github.com/alexfalkowski/go-linux/v2/mount"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
 

@@ -1,6 +1,6 @@
 # inotify
 
-`github.com/alexfalkowski/go-linux/inotify` provides Linux file and directory notifications with Go polling and read deadlines. It requires Linux 7.0+, permitted [inotify_init1(2)](https://man7.org/linux/man-pages/man2/inotify_init.2.html), watch and read syscalls, and Go polling support. It needs no capability for ordinary readable files; filesystem behavior and access checks still apply. See [inotify(7)](https://man7.org/linux/man-pages/man7/inotify.7.html) for Linux event semantics and limitations.
+`github.com/alexfalkowski/go-linux/v2/inotify` provides Linux file and directory notifications with Go polling and read deadlines. It requires Linux 7.0+, permitted [inotify_init1(2)](https://man7.org/linux/man-pages/man2/inotify_init.2.html), watch and read syscalls, and Go polling support. It needs no capability for ordinary readable files; filesystem behavior and access checks still apply. See [inotify(7)](https://man7.org/linux/man-pages/man7/inotify.7.html) for Linux event semantics and limitations.
 
 ## Good for
 
@@ -35,7 +35,7 @@ for event, err := range watcher.Events() {
 }
 ```
 
-`directory` is an existing readable directory; this snippet waits for external activity. Imports are `fmt`, `time`, and `github.com/alexfalkowski/go-linux/inotify`. The [executable examples](../inotify/example_test.go) create their own events and also show removal, resuming iteration, and forwarding events to a channel with context cancellation.
+`directory` is an existing readable directory; this snippet waits for external activity. Imports are `fmt`, `time`, and `github.com/alexfalkowski/go-linux/v2/inotify`. The [executable examples](../inotify/example_test.go) create their own events and also show removal, resuming iteration, and forwarding events to a channel with context cancellation.
 
 `New` returns one owned watcher, already nonblocking, close-on-exec, and registered with Go's poller. It returns no resource on failure and closes anything acquired. `Close` releases all watches and interrupts pending reads; arrange it after successful creation. Descriptors and syscall plumbing stay private. There is no adoption API or independent watch resource to close.
 

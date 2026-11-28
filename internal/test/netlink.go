@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/netlink"
-	"github.com/alexfalkowski/go-linux/socket"
+	"github.com/alexfalkowski/go-linux/v2/netlink"
+	"github.com/alexfalkowski/go-linux/v2/socket"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

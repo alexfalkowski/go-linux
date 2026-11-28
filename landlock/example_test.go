@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/internal/test"
-	"github.com/alexfalkowski/go-linux/landlock"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/alexfalkowski/go-linux/v2/landlock"
 )
 
 func ExampleNew() { //nolint:testableexamples // Executed by TestConstructionExample with explicit Landlock prerequisites.

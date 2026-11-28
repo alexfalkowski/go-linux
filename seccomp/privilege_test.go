@@ -5,9 +5,9 @@ package seccomp_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/capability"
-	"github.com/alexfalkowski/go-linux/internal/test"
-	"github.com/alexfalkowski/go-linux/seccomp"
+	"github.com/alexfalkowski/go-linux/v2/capability"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/alexfalkowski/go-linux/v2/seccomp"
 	"github.com/stretchr/testify/require"
 )
 

@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/netlink"
+	"github.com/alexfalkowski/go-linux/v2/netlink"
 	"github.com/stretchr/testify/require"
 )
 
