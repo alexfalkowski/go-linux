@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-	"unsafe"
 
+	"github.com/alexfalkowski/go-linux/v2/internal/waitstatus"
 	"golang.org/x/sys/unix"
 )
 
@@ -274,18 +274,9 @@ func (p *Process) Wait() (Exit, error) {
 			return Exit{}, err
 		}
 
-		// x/sys leaves the siginfo union opaque. Linux's SIGCHLD member has
-		// pid/uid/status at the union start, aligned to a native word after
-		// the three-int header on the supported amd64 and arm64 targets.
-		// https://github.com/torvalds/linux/blob/v7.0/include/uapi/asm-generic/siginfo.h
-		offset := 12 + int(unsafe.Sizeof(uintptr(0)))/8*4
-		data := unsafe.Slice((*byte)(unsafe.Pointer(&info)), int(unsafe.Sizeof(info)))
-		if binary.NativeEndian.Uint32(data[offset:offset+4]) != 0 {
-			status := int(binary.NativeEndian.Uint32(data[offset+8 : offset+12]))
-			if info.Code == 1 { // CLD_EXITED
-				return Exit{Code: status}, nil
-			}
-			return Exit{Code: -1, Signal: syscall.Signal(status), CoreDump: info.Code == 3}, nil // CLD_DUMPED
+		exit := waitstatus.Decode(&info)
+		if exit.PID != 0 {
+			return Exit{Code: exit.Code, Signal: exit.Signal, CoreDump: exit.CoreDump}, nil
 		}
 
 		if err := p.WaitReady(); err != nil {

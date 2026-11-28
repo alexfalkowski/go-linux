@@ -36,6 +36,8 @@ its documented contract or tradeoff.
   observations, and request application.
 - [pidfd](accepted-design/pidfd.md) covers process identity, interruptible waits,
   and reaping.
+- [process](accepted-design/process.md) covers process-wide orphan adoption and
+  wait-any ownership.
 - [procfs](accepted-design/procfs.md) covers dependency reuse, observation
   semantics, and data translation.
 - [seccomp](accepted-design/seccomp.md) covers filter scope, ABI guards, and
