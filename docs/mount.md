@@ -1,6 +1,6 @@
 # mount
 
-`github.com/alexfalkowski/go-linux/v2/mount` provides filesystem configuration contexts and owned mount handles through the modern Linux mount API. It requires Linux 7.0+ and the Go version in `go.mod`. The [verification guide](verification.md) describes the required isolation environment, commands, and [verified runners](verification.md#verified-environments).
+`github.com/alexfalkowski/go-linux/v2/mount` provides filesystem configuration contexts, owned mount handles, and structured mount discovery through the modern Linux mount API. It requires Linux 7.0+ and the Go version in `go.mod`. The [verification guide](verification.md) describes the required isolation environment, commands, and [verified runners](verification.md#verified-environments).
 
 ## Good for
 
@@ -38,6 +38,18 @@ The caller retains the handle after either attachment success or failure. An una
 
 `mount.Clone(dir, path, flags)` uses `open_tree` to acquire a detached copy. Zero flags clones one mount; `mount.Recursive` includes child mounts. The directory/nil/empty-path rules are the same as for Attach. Clone uses open_tree's default symlink following and automount behavior. It borrows the directory on success and failure, and returns no new owner on failure. A successful clone survives closing the source directory and must be closed independently. Clones share filesystem contents while permitting independent mount attributes; they are not data snapshots. Attach the resulting Handle explicitly when a visible mount point is needed.
 
+## Discover a mount tree
+
+Use `mount.List(mount.ListOptions{})` to start with a page of up to 128 IDs. Set `Parent` to a unique mount ID to list its descendants, excluding the named mount. Zero `Parent` lists the mounts reachable from the selected root. Set `Order: mount.DecreasingID` to reverse the default increasing order. Use the last returned ID as `After` with the same parent, namespace, and order until the page is empty. `Limit` can be set to 1 through 4096. The cursor still works if its mount has disappeared.
+
+Use `mount.Stat(id, mount.StatOptions{Mask: mask})` to look up a mount. For an existing `*os.File`, `mount.StatFile(file, mask)` observes the containing mount. Use `handle.Info(mask)` with a mount handle. Both calls borrow the reference for the duration of the query. Results hold no kernel reference and do not keep a mount alive. Linux can omit the mount point and namespace ID when an open file keeps an unmounted mount alive. On Linux 7.0, a freshly detached handle can return `ENOENT` before its first attachment. `Handle.Stat()` continues to return standard root-inode metadata.
+
+Zero mask requests `MaskMount`, which supplies identity, parentage, attributes, and propagation. Check the returned `Info.Mask` before reading each requested group. Use `MaskSupported` to learn which field bits the kernel recognizes. A recognized field may be unavailable for an individual mount. Mount and parent IDs are unique for the running system. The separate `LegacyID` and `LegacyParentID` fields match the reusable IDs in [procfs mountinfo](procfs.md). To obtain a unique ID at a path, use `file.StatAt` with `file.MaskUniqueMountID`, check the returned mask, and convert `Metadata.MountID` to `mount.ID`.
+
+`List` and `Stat` default to the calling thread's mount namespace. Set `Namespace: mount.NamespaceSelector{Handle: ns}` to borrow a mount namespace handle, or set `ID` to a numeric ID obtained from `Info.NamespaceID`. The handle pins the namespace reference during a call. A numeric ID does not, and the kernel applies its own visibility and capability checks. Namespace IDs are separate from procfs namespace inode numbers. When the selected namespace differs from the calling thread's namespace, Linux uses that namespace's root for traversal and mount point paths. No namespace entry or mount mutation is involved.
+
+Pages and records are independent observations. A concurrent attach, move, attribute change, or unmount may change later results or cause `Stat` to return `ENOENT`. Variable records grow on `EOVERFLOW` up to 1 MiB. Larger records return `EOVERFLOW`, and malformed records return `EPROTO`. The [discovery example](../mount/example_test.go) walks pages and handles disappearance.
+
 ## Diagnostics and errors
 
 When a Config command reaches its valid descriptor and fails, it drains the kernel filesystem-context queue before another Config method can interleave, returning a `*mount.Error` inside normal error wrapping. Mask validation and failures before descriptor access return ordinary wrapping without draining. Use `errors.As` to inspect `Diagnostics` and `DiagnosticError`. `errors.Is` and `errors.As` traverse the primary operation error only; a diagnostic read failure never replaces its errno. Errors may include warnings left by earlier successful operations. Configuration failures do not always produce diagnostic records.
@@ -52,7 +64,7 @@ Other operations wrap `*os.PathError` and preserve kernel errno identity. `EPERM
 
 Compared with the [Linux 7.0 mount UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/mount.h), Config exposes only SET_FLAG, SET_STRING, and CMD_CREATE before `Mount`. Binary, path/path-empty, and file parameters, exclusive superblock creation, fspick, and reconfiguration are absent. `Clone` supplies CLONE/CLOEXEC and optional recursive selection; creating a mount namespace through open_tree is not exposed. Attach uses its documented empty-path selectors, without beneath/group-setting controls.
 
-There is no listmount/statmount discovery API. `Handle.Stat` returns ordinary root-inode metadata, not a structured mount record; `Attributes` reports only the four named restrictions. Atime, NoSymFollow, propagation, ID mapping, namespace selectors, and unique mount traversal are not represented. Procfs mountinfo remains a separate selected observation in [procfs](procfs.md). There is no pivot_root/root-activation operation. Normal/lazy unmount are supported; force/expire and arbitrary legacy mount calls are not. Namespace setup, rootfs contents, and application cleanup policy remain explicit caller concerns.
+`Handle.Attributes` reports four named restrictions. Structured discovery preserves the full kernel attribute mask and can observe propagation and visible ID mappings. Attribute changes remain limited to the four named restrictions. There is no pivot_root/root-activation operation. Normal/lazy unmount are supported; force/expire and arbitrary legacy mount calls are not. Namespace setup, rootfs contents, and application cleanup policy remain explicit caller concerns.
 
 ## Isolation, concurrency, and verification
 

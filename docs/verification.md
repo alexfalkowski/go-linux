@@ -198,6 +198,8 @@ The launcher loads `scsi_debug` with one RAM-backed disk and enables WRITE SAME 
 
 The mount lane also exercises `file.SyncFS` through regular file and directory handles on a disposable XFS image. Both calls must succeed and leave their handles usable. The fixture checks kernel execution and handle behavior. Crash recovery and persistence after power loss need separate evidence.
 
+The mount discovery fixtures use the same required namespace profile. They compare mount and parent IDs with statx, the no-execute restriction with statfs, and the namespace ID with nsfs. They exercise both pagination orders, handle and numeric namespace selection, option arrays, response growth for a long mount point, and identity lookup after unmount. Malformed response fixtures exercise decoding separately.
+
 The XFS fixture also checks aligned direct reads and writes, observes EINVAL for misaligned write addresses, lengths, and offsets, and verifies both whiteout rename modes by observing the original inode at the destination and a 0:0 character-device inode at the source. The rootless file suite exercises publishing an unnamed inode and observes the requested synchronous status flags.
 
 ## Fanotify verification
@@ -279,6 +281,8 @@ On the E07 merge revision `ae19c73`, native amd64 and arm64 jobs used Linux 7.0.
 
 The final E09 PR revision and merge commit `6f4ff9c` have identical source trees. Both PR rootless jobs used Linux 7.0.0-1016-aws and passed immediate and on-fault locking, residency, child-local limit enforcement, unlock, and close cleanup. CircleCI merged coverage successfully. [amd64 rootless](https://circleci.com/gh/alexfalkowski/go-linux/2247), [arm64 rootless](https://circleci.com/gh/alexfalkowski/go-linux/2251), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/2252).
 
+On the E10 merge revision `288c389`, both native Linux 7.0.0-1016-aws rootless jobs passed mapped-region resize and advice, including bounded relocation, locked-grow failure, and a guarded-page access fault. The coverage merge passed. [amd64 rootless](https://circleci.com/gh/alexfalkowski/go-linux/2310), [arm64 rootless](https://circleci.com/gh/alexfalkowski/go-linux/2309), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/2322).
+
 These results establish the recorded revision and scenarios, not exhaustive kernel behavior or later revisions. CI runs the configured image toolchain rather than a separate minimum-Go-version matrix. Inspect the retained environment and test reports when accepting a new revision; compilation alone, image names, privileges, or source inspection do not establish runtime coverage. Remaining gaps and source-reviewed paths are recorded in [verification limits](verification-limits.md).
 
 The required mount suite also passed with race detection in an emulated amd64 Linux 7.0.0-1016-aws guest using Go 1.27.4. The disposable SCSI disk reported a positive write-zeroes-with-unmap limit. Ext4 passed the written-extent, overwrite, partial-block, and zero-range control scenarios. The run is recorded in `test/reports/e02b-ext4-vm-console.log`.
@@ -286,6 +290,8 @@ The required mount suite also passed with race detection in an emulated amd64 Li
 The E03 mount suite passed in the same emulated environment. It executed `SyncFS` on disposable XFS through regular file and directory handles, preserved the file offset, and left both handles usable. The run is recorded in `test/reports/e03-mount-guest-console.log`.
 
 The E06 mount suite passed all 41 cases with race detection in an emulated amd64 Linux 7.0.0-1016-aws guest with Go 1.27.4. The XFS fixtures observed distinct direct-I/O offset alignments and positive atomic-write limits. The Btrfs fixture checked two distinct subvolume IDs. A separate XFS probe on a disposable `scsi_debug` device with atomic writes enabled matched a 65,536-byte optimized maximum against native statx. Reports use the `e06-mount-guest-` and `e06-atomic-guest-` prefixes in `test/reports/`.
+
+The E11 mount suite passed all 61 cases with race detection in an emulated amd64 Linux 7.0.0-1016-aws guest with Go 1.27.4, including the live mount discovery and malformed response cases. Reports use the `e11-mount-guest-` prefix in `test/reports/`.
 
 Additional local evidence covers a newer kernel:
 
