@@ -20,9 +20,23 @@ Close Config and Handle independently. **Closing an attached handle does not unm
 
 `SetString(key, "")` passes an empty string; it is distinct from a flag with no value. Strings are not parsed as comma-separated option lists. Names, keys, values, filesystem support, and configuration phase transitions retain kernel validation. On Linux 7.0, fsconfig keys and string values are limited to 255 bytes excluding the terminating NUL; embedded NUL bytes fail with EINVAL.
 
+`SetBinary(key, value)` passes a 1-byte to 1-MiB blob. Linux copies the bytes during the call, including embedded NULs. Keep the slice unchanged until the call returns. The receiving filesystem determines which parameters accept blobs.
+
+`SetPath(key, dir, path)` passes a filename parameter. The filesystem decides how to resolve it. A nil `dir` supplies the current working directory, and an empty path with a nonnil file selects that file itself. For example, ext4 accepts its `journal_path` parameter as a path relative to an open directory or as an empty path with a path-only file for the journal device.
+
+`SetFile(key, file)` supplies an open file as the parameter itself. For example, OverlayFS accepts a directory file for each `lowerdir+` layer. Both setters borrow their file arguments during the call. Close them normally on either outcome. The filesystem can retain its own reference after the setter returns. Nil files in `SetFile` and empty paths with nil files in `SetPath` match `os.ErrInvalid`.
+
 `Create` can reuse a filesystem instance; it does not promise a unique superblock. `Mount` never calls `Create` implicitly. A failed acquisition returns nil and leaves no newly acquired resource to close. A failed `Mount` leaves the existing Config caller-owned; a kernel failure can still change its phase. A failed setter or `Create` likewise leaves the existing Config open, but the kernel may make a failed context unusable for later configuration. There is no rollback or legacy mount backend.
 
 See the [configuration example](../mount/example_test.go). It is compiled by the normal harness and executed inside the namespace integration fixture when its prerequisites are available.
+
+## Reconfigure a filesystem
+
+Use `mount.Pick(dir, path, flags)` to open a Config for an existing filesystem. The target must resolve to the root of a mount. Nil `dir` selects the current working directory. An empty path selects the supplied open file itself. The Config remains usable after closing the borrowed lookup file. Zero flags use the kernel lookup defaults. Combine `mount.PickNoFollow` and `mount.PickNoAutomount` to suppress final-component symlink following and automounting.
+
+Set the pending parameters, then call `config.Reconfigure()`. For a mounted tmpfs, setting `size` changes its capacity. This updates the superblock shared by other mounts of the same filesystem, possibly across namespaces. Choose a filesystem you own and use `Handle.SetAttributes` for per-mount restrictions.
+
+A Config that has acquired a Handle with `Mount` can also reconfigure that filesystem. After a successful reconfiguration the context can accept fresh parameters for another change. A kernel failure can leave partial changes and make the context unusable. The caller still closes the Config. The [reconfiguration example](../mount/example_test.go) resizes a private tmpfs.
 
 ## Attributes and attachment
 
@@ -52,7 +66,7 @@ Pages and records are independent observations. A concurrent attach, move, attri
 
 ## Diagnostics and errors
 
-When a Config command reaches its valid descriptor and fails, it drains the kernel filesystem-context queue before another Config method can interleave, returning a `*mount.Error` inside normal error wrapping. Mask validation and failures before descriptor access return ordinary wrapping without draining. Use `errors.As` to inspect `Diagnostics` and `DiagnosticError`. `errors.Is` and `errors.As` traverse the primary operation error only; a diagnostic read failure never replaces its errno. Errors may include warnings left by earlier successful operations. Configuration failures do not always produce diagnostic records.
+When a Config command reaches its valid context descriptor and fails, it drains the kernel filesystem-context queue before another Config method can interleave, returning a `*mount.Error` inside normal error wrapping. This includes a failure to borrow a parameter file after reaching the context. Local argument checks and failures to access the context return ordinary wrapping and leave pending records available. Use `errors.As` to inspect `Diagnostics` and `DiagnosticError`. `errors.Is` and `errors.As` traverse the primary operation error only; a diagnostic read failure never replaces its errno. Errors may include warnings left by earlier successful operations. Configuration failures do not always produce diagnostic records.
 
 Each `Diagnostic` contains a Severity byte, normally `e`, `w`, or `i`, and a Message without its framing separator or final newline. Unknown severity bytes are preserved. Unframed kernel records retain all bytes with zero Severity. Error text includes diagnostic messages for ordinary logging; use fields for structured inspection. Kernel text may contain configuration inputs, so apply caller logging policy.
 
@@ -62,7 +76,7 @@ Other operations wrap `*os.PathError` and preserve kernel errno identity. `EPERM
 
 ## Coverage boundary
 
-Compared with the [Linux 7.0 mount UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/mount.h), Config exposes only SET_FLAG, SET_STRING, and CMD_CREATE before `Mount`. Binary, path/path-empty, and file parameters, exclusive superblock creation, fspick, and reconfiguration are absent. `Clone` supplies CLONE/CLOEXEC and optional recursive selection; creating a mount namespace through open_tree is not exposed. Attach uses its documented empty-path selectors, without beneath/group-setting controls.
+Config supports ordinary creation and reconfiguration on the [Linux 7.0 mount UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/mount.h). Exclusive superblock creation is outside its scope. `Clone` supplies CLONE/CLOEXEC and optional recursive selection; creating a mount namespace through open_tree is not exposed. Attach uses its documented empty-path selectors, without beneath/group-setting controls.
 
 `Handle.Attributes` reports four named restrictions. Structured discovery preserves the full kernel attribute mask and can observe propagation and visible ID mappings. Attribute changes remain limited to the four named restrictions. There is no pivot_root/root-activation operation. Normal/lazy unmount are supported; force/expire and arbitrary legacy mount calls are not. Namespace setup, rootfs contents, and application cleanup policy remain explicit caller concerns.
 

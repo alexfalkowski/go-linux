@@ -119,3 +119,49 @@ func ExampleHandle_Attach() { //nolint:testableexamples // Executed by the isola
 		panic(err)
 	}
 }
+
+func ExamplePick() { //nolint:testableexamples // Executed by the isolated namespace fixture; requires mount privileges.
+	// Run in a caller-provided isolated mount namespace with private propagation.
+	path, err := os.MkdirTemp("", "go-linux-reconfigure-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(path)
+
+	creation, err := mount.Open("tmpfs")
+	if err != nil {
+		panic(err)
+	}
+	defer creation.Close()
+
+	if err := creation.Create(); err != nil {
+		panic(err)
+	}
+	handle, err := creation.Mount(0)
+	if err != nil {
+		panic(err)
+	}
+	defer handle.Close()
+
+	if err := handle.Attach(nil, path); err != nil {
+		panic(err)
+	}
+	defer func() {
+		if err := mount.Unmount(path, mount.Detach); err != nil {
+			panic(err)
+		}
+	}()
+
+	config, err := mount.Pick(nil, path, mount.PickNoFollow|mount.PickNoAutomount)
+	if err != nil {
+		panic(err)
+	}
+	defer config.Close()
+
+	if err := config.SetString("size", "2m"); err != nil {
+		panic(err)
+	}
+	if err := config.Reconfigure(); err != nil {
+		panic(err)
+	}
+}

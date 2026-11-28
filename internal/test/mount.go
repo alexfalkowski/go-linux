@@ -3,6 +3,7 @@
 package test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,21 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
+
+// MountFilesystemConfig opens a context for a fixture that needs filesystem
+// support beyond tmpfs. Call inside MountNamespace so it reports missing
+// support according to the selected profile.
+func MountFilesystemConfig(t *testing.T, filesystem string) *mount.Config {
+	t.Helper()
+
+	config, err := mount.Open(filesystem)
+	if errors.Is(err, unix.ENODEV) {
+		t.Skipf("kernel support for %s is unavailable: %v", filesystem, err)
+	}
+	require.NoError(t, err)
+	Cleanup(t, config)
+	return config
+}
 
 // MountAttributesName describes a supported restriction mask in test output.
 func MountAttributesName(attributes mount.Attributes) string {
@@ -52,6 +68,16 @@ func PathIsTmpfs(t *testing.T, path string) bool {
 	var stat unix.Statfs_t
 	require.NoError(t, unix.Statfs(path, &stat))
 	return stat.Type == unix.TMPFS_MAGIC
+}
+
+// FilesystemCapacity observes a mounted filesystem's capacity in bytes.
+func FilesystemCapacity(t *testing.T, path string) uint64 {
+	t.Helper()
+
+	var stat unix.Statfs_t
+	require.NoError(t, unix.Statfs(path, &stat))
+	require.Positive(t, stat.Bsize)
+	return stat.Blocks * uint64(stat.Bsize) //nolint:gosec // The block size is positive.
 }
 
 // MountOpenError independently observes fsopen's errno, closing any acquisition.

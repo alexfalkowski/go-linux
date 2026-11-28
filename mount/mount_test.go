@@ -28,7 +28,10 @@ func TestZeroMountConfigurationRejectsOperations(t *testing.T) {
 
 	require.ErrorIs(t, config.SetFlag("rw"), os.ErrInvalid)
 	require.ErrorIs(t, config.SetString("mode", "0700"), os.ErrInvalid)
+	require.ErrorIs(t, config.SetBinary("size", []byte("1m")), os.ErrInvalid)
+	require.ErrorIs(t, config.SetPath("source", nil, "/tmp"), os.ErrInvalid)
 	require.ErrorIs(t, config.Create(), os.ErrInvalid)
+	require.ErrorIs(t, config.Reconfigure(), os.ErrInvalid)
 	require.ErrorIs(t, config.Close(), os.ErrInvalid)
 
 	got, err := config.Mount(0)
@@ -777,6 +780,7 @@ func TestMountAcquisitionFailsWithoutAnOwnerWhenDescriptorsAreExhausted(t *testi
 	require.NoError(t, config.Create())
 
 	path := t.TempDir()
+	test.AttachMount(t, test.Mount(t), nil, path, path)
 	before := test.DescriptorCount(t)
 	t.Cleanup(func() {
 		require.Equal(t, before, test.DescriptorCount(t), "failed acquisitions must not retain descriptors")
@@ -785,6 +789,9 @@ func TestMountAcquisitionFailsWithoutAnOwnerWhenDescriptorsAreExhausted(t *testi
 	test.ExhaustDescriptors(t)
 
 	got, err := mount.Open("tmpfs")
+	test.NoResource(t, got, err, test.ErrTooManyOpenFiles)
+
+	got, err = mount.Pick(nil, path, 0)
 	test.NoResource(t, got, err, test.ErrTooManyOpenFiles)
 
 	handle, err := mount.Clone(nil, path, 0)
@@ -809,5 +816,9 @@ func TestMountExamplesRunInsideAnIsolatedNamespace(t *testing.T) {
 
 	t.Run("list and inspect mounts", func(t *testing.T) {
 		ExampleList()
+	})
+
+	t.Run("reconfigure an attached filesystem", func(t *testing.T) {
+		ExamplePick()
 	})
 }

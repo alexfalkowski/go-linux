@@ -204,12 +204,19 @@ func (h *Handle) Close() error {
 	return h.file.Close()
 }
 
-// fileControl pins owned and borrowed descriptors during syscalls and
-// normalizes Go's private raw-connection closing error, as in memfd/pidfd.
 func fileControl(file *os.File, op, path string, operation func(int) error) error {
+	if err := control(file, operation); err != nil {
+		return &os.PathError{Op: op, Path: path, Err: err}
+	}
+	return nil
+}
+
+// control pins the descriptor during the operation and normalizes Go's
+// private raw-connection closing error, as in memfd/pidfd.
+func control(file *os.File, operation func(int) error) error {
 	conn, err := file.SyscallConn()
 	if err != nil {
-		return &os.PathError{Op: op, Path: path, Err: err}
+		return err
 	}
 
 	var callErr error
@@ -217,12 +224,9 @@ func fileControl(file *os.File, op, path string, operation func(int) error) erro
 		callErr = operation(int(fd))
 	})
 	if err != nil {
-		return &os.PathError{Op: op, Path: path, Err: os.ErrClosed}
+		return os.ErrClosed
 	}
-	if callErr != nil {
-		return &os.PathError{Op: op, Path: path, Err: callErr}
-	}
-	return nil
+	return callErr
 }
 
 func directoryControl(dir *os.File, op, path string, operation func(int) error) error {
