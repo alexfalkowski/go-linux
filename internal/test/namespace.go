@@ -5,7 +5,6 @@ package test
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
@@ -14,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
+
+const mountNamespaceSkipped = "isolated mount prerequisite unavailable"
 
 // MountNamespace runs the current top-level test in a private user/mount
 // namespace subprocess. It returns true only in that child; the parent checks
@@ -61,14 +62,12 @@ func MountNamespace(t *testing.T) bool {
 		t.Skip(reason)
 	}
 
-	var exit *exec.ExitError
-	missingMountPrerequisite := errors.As(err, &exit) && exit.ExitCode() == 77 && strings.Contains(string(output), "mount prerequisite unavailable: operation=")
-	if missingMountPrerequisite {
+	require.NoError(t, err, "isolated mount test: %s", output)
+	if strings.Contains(string(output), mountNamespaceSkipped) {
 		require.False(t, options.Required(), string(output))
 
 		t.Skip(string(output))
 	}
-	require.NoError(t, err, "isolated mount test: %s", output)
 	require.Contains(t, string(output), "verified isolated mount operations")
 
 	t.Log(string(output))
@@ -171,8 +170,7 @@ func mountPrerequisite(t *testing.T, operation string, err error) {
 	t.Helper()
 	unavailable := errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) || errors.Is(err, unix.ENOSYS)
 	if unavailable {
-		t.Logf("mount prerequisite unavailable: operation=%s: %v; prerequisite=applicable CAP_SYS_ADMIN and permitted mount syscalls; profile=namespaces", operation, err)
-		os.Exit(77)
+		t.Skipf("operation=%s: %v; prerequisite=applicable CAP_SYS_ADMIN and permitted mount syscalls; profile=namespaces", operation, err)
 	}
 	require.NoError(t, err, "prerequisite operation=%s", operation)
 }
@@ -185,6 +183,14 @@ func enterMountNamespace(t *testing.T, parent string) {
 	require.NotEqual(t, parent, current, "mount mutations must stay in a separate namespace")
 	require.Zero(t, os.Getuid(), "child must have its requested user mapping")
 
+	t.Cleanup(func() {
+		if t.Skipped() {
+			t.Log(mountNamespaceSkipped)
+		} else if !t.Failed() {
+			t.Log("verified isolated mount operations")
+		}
+	})
+
 	// This legacy call changes only fixture propagation, never mounts a
 	// filesystem as a substitute for the library's modern operations.
 	mountPrerequisite(t, "private propagation", unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""))
@@ -192,9 +198,4 @@ func enterMountNamespace(t *testing.T, parent string) {
 	mountPrerequisite(t, "fsopen(tmpfs)", err)
 
 	require.NoError(t, unix.Close(fd))
-	t.Cleanup(func() {
-		if !t.Failed() {
-			t.Log("verified isolated mount operations")
-		}
-	})
 }

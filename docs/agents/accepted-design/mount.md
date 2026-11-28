@@ -6,11 +6,11 @@ The [usage guide](../../mount.md) owns configuration, attachment, and cleanup wo
 
 ## Separate configuration, acquisition, and attachment
 
-Config and Handle model distinct Linux resources. Configuration accepts individual flags and strings, preserving the difference between a flag and an empty value instead of parsing a legacy option string. Create is explicit; Mount acquires a detached handle without implying attachment or a unique superblock. The library does not enter namespaces or choose propagation policy for callers.
+Config and Handle model distinct Linux resources. Configuration preserves the kernel's separate parameter forms and passes each through an x/sys binding. A path supplies a lookup base and name for the filesystem to interpret. A file parameter supplies an open object from which the filesystem may take its own reference. Converting either form to a string would lose those semantics. Both borrow caller-owned files through the syscall. Create is explicit, and Mount acquires a detached handle. The application owns namespace entry and propagation policy.
 
-A handle's descriptor lifetime differs from the mount's namespace lifetime. Closing it cannot mean “undo Attach,” and failed attachment must leave the handle available for cleanup or another attempt. Unmount is therefore explicit. Kernel configuration and attribute failures can follow state changes; a mirrored userspace state machine or automatic retry would falsely imply rollback or safely repeatable transitions.
+A handle's descriptor lifetime differs from the mount's namespace lifetime. Closing it leaves an attachment in place, and failed attachment leaves the handle available for cleanup or another attempt. Unmount is therefore explicit. Pick and Reconfigure operate on the underlying superblock. Keeping them on Config shares the diagnostic owner and honors the kernel's transition from Mount to reconfiguration and its reuse after success. The kernel owns phase checks and partial application. A mirrored userspace state machine or automatic retry would falsely imply rollback or safely repeatable transitions.
 
-The four supported mount restrictions use explicit set/clear masks so zero does not silently clear policy. ID mapping, propagation, atime groups, and reconfiguration are omitted because they require further contracts beyond those restrictions. There is no legacy fallback with different semantics.
+The four supported mount restrictions use explicit set/clear masks so zero does not silently clear policy. ID mapping, propagation, and atime groups require further contracts beyond those restrictions. There is no legacy fallback with different semantics.
 
 ## Keep discovery independent of mount ownership
 

@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E12 — Extend filesystem configuration contexts**.
+Next: **E13 — Add mount attributes, ID mapping, and root activation**.
 
-Resume note: Before starting E12, confirm the final E11 revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 mount jobs must exercise traversal, structured records, namespace selection, variable response growth, and disappearance after unmount.
+Resume note: Before starting E13, confirm the final E12 revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 mount jobs must exercise tmpfs reconfiguration and context reuse, ext4 path and empty-path parameters, OverlayFS file parameters, binary parameter dispatch, diagnostics, and cleanup.
 
 ## Objective and scope
 
@@ -126,12 +126,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing mount, process, and security facilities
-
-#### E12 — Extend filesystem configuration contexts
-
-- **Implement:** Complete the concrete modern mount-configuration parameter forms needed beyond strings/flags: binary, path, descriptor parameters, and reconfiguration through the baseline `fsconfig`/`fspick` interfaces. Reuse the existing diagnostic queue/error ownership.
-- **Contracts:** Define copied versus borrowed parameter lifetimes, context phase transitions, permitted reuse, partial state changes, and diagnostic retrieval. Do not silently translate arbitrary legacy comma-separated option strings or fall back to legacy mounting.
-- **Evidence:** Use supported filesystems in private namespaces to demonstrate the actual selected parameter forms and reconfiguration. Preserve primary errno when diagnostics fail, reject invalid inputs before mutation, and prove parameter/context cleanup on failure.
 
 #### E13 — Add mount attributes, ID mapping, and root activation
 
