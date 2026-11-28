@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 
+	"github.com/alexfalkowski/go-linux/v2/internal/nsfd"
 	"golang.org/x/sys/unix"
 )
 
@@ -57,7 +58,7 @@ func Adopt(file *os.File) (*Handle, error) {
 		return nil, os.ErrInvalid
 	}
 
-	handle := &Handle{file: file}
+	handle := (*Handle)(nsfd.New(file))
 	err := handle.control("adopt", func(fd int) error {
 		var stat unix.Statfs_t
 		if err := unix.Fstatfs(fd, &stat); err != nil {
@@ -101,9 +102,7 @@ func Adopt(file *os.File) (*Handle, error) {
 // sequences still require coordination. Zero handles match os.ErrInvalid; nil
 // receivers are unsupported. Closing does not undo namespace changes or end
 // membership. No descriptor access or raw callbacks are exposed.
-type Handle struct {
-	file *os.File
-}
+type Handle nsfd.Handle
 
 // Type inspects the namespace with NS_GET_NSTYPE. Unknown output values are
 // preserved. On error it returns zero and preserves errno identity.
@@ -201,7 +200,7 @@ func (h *Handle) Enter() error {
 // final descriptor release may be deferred until it finishes. Close never
 // restores membership or destroys a namespace still referenced elsewhere.
 func (h *Handle) Close() error {
-	return h.file.Close()
+	return (*nsfd.Handle)(h).File().Close()
 }
 
 func (h *Handle) related(op string, request uint) (*Handle, error) {
@@ -218,7 +217,7 @@ func (h *Handle) related(op string, request uint) (*Handle, error) {
 }
 
 func (h *Handle) control(op string, operation func(int) error) error {
-	conn, err := h.file.SyscallConn()
+	conn, err := (*nsfd.Handle)(h).File().SyscallConn()
 	if err != nil {
 		return &os.PathError{Op: op, Path: "namespace", Err: err}
 	}

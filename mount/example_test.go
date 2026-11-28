@@ -3,11 +3,41 @@
 package mount_test
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/alexfalkowski/go-linux/v2/mount"
 )
+
+func ExampleList() { //nolint:testableexamples // Executed in the isolated mount fixture with environment-dependent paths.
+	page := mount.ListOptions{Limit: 32}
+	mask := mount.MaskMount | mount.MaskMountPoint | mount.MaskFilesystemType
+	for {
+		ids, err := mount.List(page)
+		if err != nil {
+			panic(err)
+		}
+		if len(ids) == 0 {
+			break
+		}
+
+		for _, id := range ids {
+			info, err := mount.Stat(id, mount.StatOptions{Mask: mask})
+			if errors.Is(err, os.ErrNotExist) {
+				continue // The mount disappeared after List.
+			}
+			if err != nil {
+				panic(err)
+			}
+			if info.Mask&mask == mask {
+				fmt.Printf("%d %s %s\n", info.ID, info.FilesystemType, info.MountPoint)
+			}
+		}
+		page.After = ids[len(ids)-1]
+	}
+}
 
 func ExampleConfig() { //nolint:testableexamples // Executed by the isolated namespace fixture; requires mount privileges.
 	// Run in a caller-provided isolated mount namespace with CAP_SYS_ADMIN.

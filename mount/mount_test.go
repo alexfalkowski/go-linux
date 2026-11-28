@@ -806,4 +806,8 @@ func TestMountExamplesRunInsideAnIsolatedNamespace(t *testing.T) {
 	t.Run("attach and explicitly unmount a filesystem", func(t *testing.T) {
 		ExampleHandle_Attach()
 	})
+
+	t.Run("list and inspect mounts", func(t *testing.T) {
+		ExampleList()
+	})
 }

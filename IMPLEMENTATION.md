@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E11 — Add structured mount discovery**.
+Next: **E12 — Extend filesystem configuration contexts**.
 
-Resume note: Before starting E11, confirm the final E10 revision's required CircleCI jobs. Both native Linux 7.0 rootless jobs must exercise mapped-region resizing and advice, including the bounded relocation, locked-grow failure, and guard-fault cases. Confirm the coverage merge.
+Resume note: Before starting E12, confirm the final E11 revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 mount jobs must exercise traversal, structured records, namespace selection, variable response growth, and disappearance after unmount.
 
 ## Objective and scope
 
@@ -126,12 +126,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing mount, process, and security facilities
-
-#### E11 — Add structured mount discovery
-
-- **Implement:** Extend `mount` with [listmount](https://man7.org/linux/man-pages/man2/listmount.2.html) traversal and [statmount](https://man7.org/linux/man-pages/man2/statmount.2.html) records. Include bounded variable-sized results, pagination, unique mount identities, available masks, and namespace selectors supported by the baseline.
-- **Contracts:** Keep mount observations distinct from handle ownership and procfs mountinfo identifiers. Preserve unknown fields/bits where possible and document races during traversal; separate calls are not an atomic mount-tree snapshot.
-- **Evidence:** Create a private mount tree through the existing mount fixture and independently compare identity, parentage, paths, attributes, pagination, and disappearance. Include malformed record/parser fixtures and bounded retry behavior without replacing live discovery evidence.
 
 #### E12 — Extend filesystem configuration contexts
 
