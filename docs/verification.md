@@ -202,6 +202,8 @@ The mount discovery fixtures use the same required namespace profile. They compa
 
 The configuration fixtures observe tmpfs capacity changes with statfs, including context reuse. They read both OverlayFS layers after closing the supplied files. The ext4 journal path fixture looks up a block inode by relative path and by a path-only file. It stops after setting the parameter, with no device I/O. A tmpfs parser diagnostic confirms that a binary parameter reached the filesystem.
 
+The mount attribute fixtures observe access-time flags with statfs and propagation modes and peer groups with statmount, including recursive changes to nested mounts. The ID-mapping fixture uses a private mount child with initial-user-namespace privileges to create a user namespace with distinct test UID and GID mappings. It compares ownership through the source and cloned tmpfs mounts after closing the namespace handle. The root activation fixture prepares and switches to tmpfs in a bounded mapped child, detaches the old tree, and checks the new root and parent lookups. The parent retains the working-directory fixture and writes the standard test reports after the child exits.
+
 The XFS fixture also checks aligned direct reads and writes, observes EINVAL for misaligned write addresses, lengths, and offsets, and verifies both whiteout rename modes by observing the original inode at the destination and a 0:0 character-device inode at the source. The rootless file suite exercises publishing an unnamed inode and observes the requested synchronous status flags.
 
 ## Fanotify verification
@@ -287,6 +289,8 @@ On the E10 merge revision `288c389`, both native Linux 7.0.0-1016-aws rootless j
 
 On the E11 merge revision `a35156b`, both native Linux 7.0.0-1016-aws mount jobs passed all 61 cases, including traversal in both orders, structured records, namespace selection, response growth, and disappearance after unmount. The coverage merge passed. [amd64 mount](https://circleci.com/gh/alexfalkowski/go-linux/2399), [arm64 mount](https://circleci.com/gh/alexfalkowski/go-linux/2398), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/2411).
 
+On the E12 merge revision `cc90308`, both native Linux 7.0.0-1016-aws mount jobs passed tmpfs reconfiguration and context reuse, ext4 path and empty-path parameters, OverlayFS file parameters, binary parameter dispatch, diagnostics, and cleanup. The coverage merge passed. [amd64 mount](https://circleci.com/gh/alexfalkowski/go-linux/2436), [arm64 mount](https://circleci.com/gh/alexfalkowski/go-linux/2439), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/2447).
+
 These results establish the recorded revision and scenarios, not exhaustive kernel behavior or later revisions. CI runs the configured image toolchain rather than a separate minimum-Go-version matrix. Inspect the retained environment and test reports when accepting a new revision; compilation alone, image names, privileges, or source inspection do not establish runtime coverage. Remaining gaps and source-reviewed paths are recorded in [verification limits](verification-limits.md).
 
 The required mount suite also passed with race detection in an emulated amd64 Linux 7.0.0-1016-aws guest using Go 1.27.4. The disposable SCSI disk reported a positive write-zeroes-with-unmap limit. Ext4 passed the written-extent, overwrite, partial-block, and zero-range control scenarios. The run is recorded in `test/reports/e02b-ext4-vm-console.log`.
@@ -298,6 +302,8 @@ The E06 mount suite passed all 41 cases with race detection in an emulated amd64
 The E11 mount suite passed all 61 cases with race detection in an emulated amd64 Linux 7.0.0-1016-aws guest with Go 1.27.4, including the live mount discovery and malformed response cases. Reports use the `e11-mount-guest-` prefix in `test/reports/`.
 
 The E12 mount suite passed all 76 cases with race detection in an emulated amd64 Linux 7.0.0-1016-aws guest with Go 1.27.4. The run verified tmpfs reconfiguration and context reuse, ext4 journal path lookup, OverlayFS layers supplied by open files, and binary parameter dispatch to the tmpfs parser. Reports use the `e12-mount-guest-` prefix in `test/reports/`.
+
+The E13 mount suite passed all 86 cases with race detection in an emulated amd64 Linux 7.0.0-1016-aws guest with Go 1.27.4. It exercised atime and propagation on nested mounts, actual UID/GID translation after closing the namespace handle, and root switching and old-root detachment in a bounded child. Reports use the `e13-mount-guest-` prefix in `test/reports/`.
 
 Additional local evidence covers a newer kernel:
 

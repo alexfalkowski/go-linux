@@ -10,7 +10,13 @@ Config and Handle model distinct Linux resources. Configuration preserves the ke
 
 A handle's descriptor lifetime differs from the mount's namespace lifetime. Closing it leaves an attachment in place, and failed attachment leaves the handle available for cleanup or another attempt. Unmount is therefore explicit. Pick and Reconfigure operate on the underlying superblock. Keeping them on Config shares the diagnostic owner and honors the kernel's transition from Mount to reconfiguration and its reuse after success. The kernel owns phase checks and partial application. A mirrored userspace state machine or automatic retry would falsely imply rollback or safely repeatable transitions.
 
-The four supported mount restrictions use explicit set/clear masks so zero does not silently clear policy. ID mapping, propagation, and atime groups require further contracts beyond those restrictions. There is no legacy fallback with different semantics.
+The four mount restrictions use explicit set/clear masks. Access-time updates use a mode and a separate directory override because Linux replaces the atime group as a unit and applies the directory bit independently. Dedicated operations preserve existing `AttributeChange` struct literals. Propagation accepts a single mode although discovery can report several bits. The path form can make an existing root private before the caller attaches anything, and the handle form acts on a captured mount reference. These operations build on the existing x/sys binding for `mount_setattr`. [Linux 7.0 mount implementation](https://github.com/torvalds/linux/blob/v7.0/fs/namespace.c).
+
+## Borrow ID mappings and make root activation explicit
+
+`mount` already depends on `namespace` for discovery. ID mapping borrows the same module-private namespace representation, pins both handles through the syscall, and checks the namespace type while the descriptor is pinned. The kernel determines mapping eligibility and retains its own mapping. Applying it before attachment keeps the existing prepare-and-attach lifecycle and makes the failure boundary visible to callers.
+
+Root switching uses the x/sys `pivot_root` binding. A single operation ends at the kernel switch, so an error detaching the old mount cannot be mistaken for a failed switch. Working-directory adjustment and unmount use their existing Go operations. Running this sequence in a private mount-namespace child confines changes to filesystem context and the mount tree while keeping startup and process supervision with `os/exec`.
 
 ## Keep discovery independent of mount ownership
 

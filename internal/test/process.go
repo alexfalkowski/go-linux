@@ -82,15 +82,26 @@ func ExecutableCopy(t *testing.T) string {
 func StartWithInput(t *testing.T, command *exec.Cmd) io.WriteCloser {
 	t.Helper()
 
+	input, err := startWithInput(t, command)
+	require.NoError(t, err)
+	return input
+}
+
+// startWithInput lets a fixture classify startup errors before using the child.
+func startWithInput(t *testing.T, command *exec.Cmd) (io.WriteCloser, error) {
+	t.Helper()
+
 	input, err := command.StdinPipe()
 	require.NoError(t, err)
-	require.NoError(t, command.Start())
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
 	t.Cleanup(func() {
 		_ = command.Process.Kill()
 		_ = command.Wait()
 		_ = command.Process.Release()
 	})
-	return input
+	return input, nil
 }
 
 // CaptureCommand starts a command with bounded, combined stdout/stderr capture.

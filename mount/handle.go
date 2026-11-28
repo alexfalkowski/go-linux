@@ -159,18 +159,11 @@ func (h *Handle) Attributes() (Attributes, error) {
 func (h *Handle) SetAttributes(change AttributeChange) error {
 	unknownAttributes := (change.Set|change.Clear) & ^supportedAttributes != 0
 	conflictingAttributes := change.Set&change.Clear != 0
-	invalidScope := change.Scope > MountTree
-	if unknownAttributes || conflictingAttributes || invalidScope {
+	if unknownAttributes || conflictingAttributes {
 		return &os.PathError{Op: "mount_setattr", Path: "mount", Err: os.ErrInvalid}
 	}
-	flags := uint(unix.AT_EMPTY_PATH)
-	if change.Scope == MountTree {
-		flags |= unix.AT_RECURSIVE
-	}
-	return fileControl(h.file, "mount_setattr", "mount", func(fd int) error {
-		return unix.MountSetattr(fd, "", flags, &unix.MountAttr{
-			Attr_set: uint64(change.Set), Attr_clr: uint64(change.Clear),
-		})
+	return h.setAttributes(change.Scope, &unix.MountAttr{
+		Attr_set: uint64(change.Set), Attr_clr: uint64(change.Clear),
 	})
 }
 

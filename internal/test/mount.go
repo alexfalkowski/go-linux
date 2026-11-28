@@ -3,17 +3,69 @@
 package test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/mount"
+	"github.com/alexfalkowski/go-linux/v2/namespace"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
+
+// MountAtime independently reads the mount access-time policy from statfs.
+func MountAtime(t *testing.T, path string) (mount.AtimeMode, bool) {
+	t.Helper()
+
+	// Linux include/linux/statfs.h.
+	const noAtime, noDirectoryAtime, relativeAtime = 0x0400, 0x0800, 0x1000
+	var stat unix.Statfs_t
+	require.NoError(t, unix.Statfs(path, &stat))
+
+	var mode mount.AtimeMode
+	switch {
+	case stat.Flags&noAtime != 0:
+		mode = mount.NoAtime
+	case stat.Flags&relativeAtime != 0:
+		mode = mount.RelativeAtime
+	default:
+		mode = mount.StrictAtime
+	}
+	return mode, stat.Flags&noDirectoryAtime != 0
+}
+
+// MountIDMapNamespace owns a user namespace that maps its UID/GID zero to the
+// supplied IDs. The fixture process exits before the owner is returned.
+func MountIDMapNamespace(t *testing.T, uid, gid int) *namespace.Handle {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "cat")
+	command.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags:  syscall.CLONE_NEWUSER,
+		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: uid, Size: 1}},
+		GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: gid, Size: 1}},
+	}
+	input, err := startWithInput(t, command)
+	if err != nil {
+		if namespaceStartUnavailable(err) {
+			t.Skipf("profile=namespaces operation=clone(user)+uid/gid-mapping; prerequisite=permitted namespaces/mappings/quota: %v", err)
+		}
+		require.NoError(t, err, "start ID-mapping user namespace")
+	}
+	user := OpenNamespace(t, NamespacePath(command.Process.Pid, "user"))
+	require.NoError(t, input.Close())
+	require.NoError(t, command.Wait())
+	return user
+}
 
 // MountFilesystemConfig opens a context for a fixture that needs filesystem
 // support beyond tmpfs. Call inside MountNamespace so it reports missing
