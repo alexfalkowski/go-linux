@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/inotify"
-	"github.com/alexfalkowski/go-linux/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v2/inotify"
+	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
 

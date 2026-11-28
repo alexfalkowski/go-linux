@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/epoll"
+	"github.com/alexfalkowski/go-linux/v2/epoll"
 	"golang.org/x/sys/unix"
 )
 

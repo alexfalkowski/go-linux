@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alexfalkowski/go-linux/mount"
+	"github.com/alexfalkowski/go-linux/v2/mount"
 )
 
 func ExampleConfig() { //nolint:testableexamples // Executed by the isolated namespace fixture; requires mount privileges.

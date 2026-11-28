@@ -8,8 +8,8 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/netlink"
-	"github.com/alexfalkowski/go-linux/netlink/route"
+	"github.com/alexfalkowski/go-linux/v2/netlink"
+	"github.com/alexfalkowski/go-linux/v2/netlink/route"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

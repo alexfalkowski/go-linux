@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/inotify"
+	"github.com/alexfalkowski/go-linux/v2/inotify"
 	"golang.org/x/sys/unix"
 )
 

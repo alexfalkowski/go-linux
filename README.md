@@ -1,14 +1,14 @@
 ![Gopher](assets/gopher.png?v=163x174)
 [![CircleCI](https://circleci.com/gh/alexfalkowski/go-linux.svg?style=svg)](https://circleci.com/gh/alexfalkowski/go-linux)
 [![codecov](https://codecov.io/gh/alexfalkowski/go-linux/graph/badge.svg)](https://codecov.io/gh/alexfalkowski/go-linux)
-[![Go Reference](https://pkg.go.dev/badge/github.com/alexfalkowski/go-linux.svg)](https://pkg.go.dev/github.com/alexfalkowski/go-linux)
+[![Go Reference](https://pkg.go.dev/badge/github.com/alexfalkowski/go-linux/v2.svg)](https://pkg.go.dev/github.com/alexfalkowski/go-linux/v2)
 [![Stability: Active](https://masterminds.github.io/stability/active.svg)](https://masterminds.github.io/stability/active.html)
 
 # go-linux
 
 Linux APIs with idiomatic Go interfaces.
 
-`github.com/alexfalkowski/go-linux` provides 21 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
+`github.com/alexfalkowski/go-linux/v2` provides 21 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
 
 The library targets Linux 7.0+ and the Go version in `go.mod`. CircleCI requests native arm64 and amd64 runtime verification, including isolated mount tests. The [verification guide](docs/verification.md) records runtime evidence and links to known execution limits.
 
@@ -17,7 +17,7 @@ The library targets Linux 7.0+ and the Go version in `go.mod`. CircleCI requests
 Add the module to a Linux Go application:
 
 ```sh
-go get github.com/alexfalkowski/go-linux
+go get github.com/alexfalkowski/go-linux/v2
 ```
 
 Import the facility you need. For example, create a memory-backed file using ordinary Go I/O:
@@ -31,7 +31,7 @@ import (
     "fmt"
     "os"
 
-    "github.com/alexfalkowski/go-linux/memfd"
+    "github.com/alexfalkowski/go-linux/v2/memfd"
 )
 
 func main() {

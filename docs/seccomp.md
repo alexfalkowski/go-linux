@@ -1,6 +1,6 @@
 # seccomp
 
-`github.com/alexfalkowski/go-linux/seccomp` constructs and loads classic-BPF syscall filters on native amd64 and arm64 Linux 7.0+. It uses [seccomp(2)](https://man7.org/linux/man-pages/man2/seccomp.2.html) and [PR_SET_NO_NEW_PRIVS](https://man7.org/linux/man-pages/man2/PR_SET_NO_NEW_PRIVS.2const.html). Loading requires kernel filter support, permission under existing security policy, and either no-new-privileges or effective CAP_SYS_ADMIN in the caller's user namespace. These mechanisms do not constitute a complete sandbox.
+`github.com/alexfalkowski/go-linux/v2/seccomp` constructs and loads classic-BPF syscall filters on native amd64 and arm64 Linux 7.0+. It uses [seccomp(2)](https://man7.org/linux/man-pages/man2/seccomp.2.html) and [PR_SET_NO_NEW_PRIVS](https://man7.org/linux/man-pages/man2/PR_SET_NO_NEW_PRIVS.2const.html). Loading requires kernel filter support, permission under existing security policy, and either no-new-privileges or effective CAP_SYS_ADMIN in the caller's user namespace. These mechanisms do not constitute a complete sandbox.
 
 ## Good for
 
@@ -28,7 +28,7 @@ if err != nil {
 }
 ```
 
-Imports are `github.com/alexfalkowski/go-linux/seccomp` and `golang.org/x/sys/unix`; the latter supplies native syscall numbers and errno constants, without a copied syscall table. This small deny-list demonstrates mechanics, not a security policy. Production restrictions need a policy designed for the whole application. [Executable examples](../seccomp/example_test.go) demonstrate construction and action discovery safely.
+Imports are `github.com/alexfalkowski/go-linux/v2/seccomp` and `golang.org/x/sys/unix`; the latter supplies native syscall numbers and errno constants, without a copied syscall table. This small deny-list demonstrates mechanics, not a security policy. Production restrictions need a policy designed for the whole application. [Executable examples](../seccomp/example_test.go) demonstrate construction and action discovery safely.
 
 The loader prepends an architecture check that terminates the entire process with SIGSYS on another audit ABI. On amd64 it also terminates calls carrying the x32 syscall bit, since x32 shares the x86-64 audit architecture. These guards cannot be removed or bypassed by jumps within the caller's body. They also prevent exec into a different syscall ABI. The body starts with accumulator zero.
 

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/capability"
+	"github.com/alexfalkowski/go-linux/v2/capability"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

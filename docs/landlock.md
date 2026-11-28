@@ -1,6 +1,6 @@
 # landlock
 
-`github.com/alexfalkowski/go-linux/landlock` builds and applies Linux access rulesets. The package targets Linux 7.0+ with Landlock enabled and permitted by existing security policy. It exposes [Landlock's filesystem, port, and IPC mechanisms](https://docs.kernel.org/7.0/userspace-api/landlock.html), without providing a complete sandbox or container runtime.
+`github.com/alexfalkowski/go-linux/v2/landlock` builds and applies Linux access rulesets. The package targets Linux 7.0+ with Landlock enabled and permitted by existing security policy. It exposes [Landlock's filesystem, port, and IPC mechanisms](https://docs.kernel.org/7.0/userspace-api/landlock.html), without providing a complete sandbox or container runtime.
 
 ## Good for
 
@@ -32,7 +32,7 @@ if err := ruleset.AddPort(443, landlock.ConnectTCP); err != nil {
 }
 ```
 
-The import is `github.com/alexfalkowski/go-linux/landlock`. The file hierarchy must already exist. This illustrative policy denies opening files for writing and permits reads only beneath `/srv/input` once applied; a real application must allow its runtime and workload's required access. [Executable examples](../landlock/example_test.go) demonstrate construction and restriction in the test harness.
+The import is `github.com/alexfalkowski/go-linux/v2/landlock`. The file hierarchy must already exist. This illustrative policy denies opening files for writing and permits reads only beneath `/srv/input` once applied; a real application must allow its runtime and workload's required access. [Executable examples](../landlock/example_test.go) demonstrate construction and restriction in the test harness.
 
 `AddPath` opens a temporary O_PATH handle, follows symlinks, and closes the handle on every outcome. Relative paths use the current directory. Rules refer to kernel objects rather than saved path strings: renaming an allowed object preserves its allowance, and replacing its old pathname does not inherit that allowance. Linux hierarchy and mount semantics still apply. For explicit lookup restrictions, open with the library's [`file.Open`](file.md) and pass the standard file to `AddFile`; there is no raw descriptor API. `AddFile` pins the borrowed file against close/reuse during the syscall and leaves it open on success and failure. After success the kernel retains the rule independently, so the caller can close the input. Neither operation grants access broader than its mask or the ruleset's handled rights. Linux rejects directory-only rights on a nondirectory. Failed additions leave earlier rules intact; callers should finish and check the entire builder before applying it.
 

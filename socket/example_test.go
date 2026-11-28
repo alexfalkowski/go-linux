@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/socket"
+	"github.com/alexfalkowski/go-linux/v2/socket"
 )
 
 func ExamplePair() {

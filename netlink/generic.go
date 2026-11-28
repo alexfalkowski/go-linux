@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/alexfalkowski/go-linux/socket"
+	"github.com/alexfalkowski/go-linux/v2/socket"
 	"golang.org/x/sys/unix"
 )
 

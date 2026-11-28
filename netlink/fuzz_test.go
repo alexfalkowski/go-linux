@@ -5,8 +5,8 @@ package netlink_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/internal/test"
-	"github.com/alexfalkowski/go-linux/netlink"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/alexfalkowski/go-linux/v2/netlink"
 	"github.com/stretchr/testify/require"
 )
 

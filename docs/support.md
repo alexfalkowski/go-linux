@@ -110,17 +110,17 @@ NAT/firewall configuration should compose with [google/nftables](https://github.
 
 ## Compatibility
 
-Version 1 uses [Go module compatibility and semantic versioning](https://go.dev/ref/mod#module-compat). Public package/import paths, exported names and types, documented zero values, flag/mode meanings, ownership, error matching, and blocking/close semantics are compatibility surfaces. New optional facilities may arrive in a minor version. Incompatible changes require a new major module path, subject to the ordinary Go compatibility exceptions for correcting security defects and clearly incorrect behavior.
+The library follows [Go module compatibility and semantic versioning](https://go.dev/ref/mod#module-compat). Public package/import paths, exported names and types, documented zero values, flag/mode meanings, ownership, error matching, and blocking/close semantics are compatibility surfaces. New optional facilities may arrive in a minor version. Incompatible changes require a new major module path, subject to the ordinary Go compatibility exceptions for correcting security defects and clearly incorrect behavior.
 
 Linux errno identity is preserved through `errors.Is`/`errors.As`; error text is diagnostic rather than a machine-readable format. Unknown kernel output values are preserved where documented. Successful ownership transfer and `Adopt` failure consumption remain explicit; borrowing leaves the original resource caller-owned. Closing a local handle is distinct from undoing a kernel effect. [API conventions](agents/accepted-design/api.md) define those shared design decisions.
 
-The Linux floor and supported native architectures are part of the v1 support contract. The Go minimum follows maintained Go releases and may advance in a documented minor release; consumers should check `go.mod` before upgrading. Verification evidence applies to its recorded revision and environment, not every kernel configuration or future toolchain.
+The Linux floor and supported native architectures are part of the support contract. The Go minimum follows maintained Go releases and may advance in a documented minor release; consumers should check `go.mod` before upgrading. Verification evidence applies to its recorded revision and environment, not every kernel configuration or future toolchain.
 
 Internal packages and implementation dependencies are outside the stable library API; callers must not depend on upstream procfs types leaking through project packages.
 
 ### Migrate boolean selectors
 
-The named selectors below replace their boolean counterparts. This is an incompatible Go API change and requires a new major module path before release. Zero options continue to select the previous defaults.
+To migrate from v1, add the v2 module with `go get github.com/alexfalkowski/go-linux/v2`, then insert `/v2` after `go-linux` in each import path. Update calls that used the boolean selectors below and run `go mod tidy`. Zero options continue to select the previous defaults.
 
 | Previous selector | Replacement |
 | --- | --- |

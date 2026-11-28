@@ -5,7 +5,7 @@ package seccomp_test
 import (
 	"fmt"
 
-	"github.com/alexfalkowski/go-linux/seccomp"
+	"github.com/alexfalkowski/go-linux/v2/seccomp"
 )
 
 func ExampleNew() {

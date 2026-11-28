@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/fanotify"
-	"github.com/alexfalkowski/go-linux/internal/test"
+	"github.com/alexfalkowski/go-linux/v2/fanotify"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/stretchr/testify/require"
 )
 

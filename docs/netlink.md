@@ -1,6 +1,6 @@
 # Netlink
 
-`netlink` supplies Linux message/attribute framing, kernel request matching, acknowledgements, multipart dumps, and multicast reception. It uses [socket](socket.md) internally; callers perform protocol operations without descriptors or poll registration. See the [package reference](https://pkg.go.dev/github.com/alexfalkowski/go-linux/netlink) and [Linux Netlink introduction](https://docs.kernel.org/userspace-api/netlink/intro.html).
+`netlink` supplies Linux message/attribute framing, kernel request matching, acknowledgements, multipart dumps, and multicast reception. It uses [socket](socket.md) internally; callers perform protocol operations without descriptors or poll registration. See the [package reference](https://pkg.go.dev/github.com/alexfalkowski/go-linux/v2/netlink) and [Linux Netlink introduction](https://docs.kernel.org/userspace-api/netlink/intro.html).
 
 ## Good for
 
@@ -25,7 +25,7 @@ if err != nil {
 fmt.Println(family.Name, family.ID)
 ```
 
-Import `github.com/alexfalkowski/go-linux/netlink` and `github.com/alexfalkowski/go-linux/socket`, plus the standard packages used above. `Families` dumps registered families. These methods require `socket.Generic`, validate controller attribute widths, names, duplicate known fields, and nested group records, and retain unknown attributes. Failed discovery returns no family/list; use the lower-level request operations when partial wire results are useful. Lookup of an unknown name can trigger the kernel's module autoload path. Family and group IDs are runtime observations and can be reused after unregistering; the package does not cache them.
+Import `github.com/alexfalkowski/go-linux/v2/netlink` and `github.com/alexfalkowski/go-linux/v2/socket`, plus the standard packages used above. `Families` dumps registered families. These methods require `socket.Generic`, validate controller attribute widths, names, duplicate known fields, and nested group records, and retain unknown attributes. Failed discovery returns no family/list; use the lower-level request operations when partial wire results are useful. Lookup of an unknown name can trigger the kernel's module autoload path. Family and group IDs are runtime observations and can be reused after unregistering; the package does not cache them.
 
 ## Requests and dumps
 

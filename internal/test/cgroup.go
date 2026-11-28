@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/cgroup"
-	"github.com/alexfalkowski/go-linux/internal/testenv"
-	"github.com/alexfalkowski/go-linux/mmap"
+	"github.com/alexfalkowski/go-linux/v2/cgroup"
+	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v2/mmap"
 	"github.com/stretchr/testify/require"
 )
 

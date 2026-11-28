@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/alexfalkowski/go-linux/sysfs"
+	"github.com/alexfalkowski/go-linux/v2/sysfs"
 )
 
 func ExampleOpen() {

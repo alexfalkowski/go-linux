@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/alexfalkowski/go-linux/mmap"
+	"github.com/alexfalkowski/go-linux/v2/mmap"
 )
 
 func ExampleAnonymous() {

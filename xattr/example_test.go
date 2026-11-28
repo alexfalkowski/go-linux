@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alexfalkowski/go-linux/xattr"
+	"github.com/alexfalkowski/go-linux/v2/xattr"
 )
 
 func ExampleSet() {

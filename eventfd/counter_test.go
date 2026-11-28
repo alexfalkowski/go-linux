@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/eventfd"
-	"github.com/alexfalkowski/go-linux/internal/test"
+	"github.com/alexfalkowski/go-linux/v2/eventfd"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/stretchr/testify/require"
 )
 

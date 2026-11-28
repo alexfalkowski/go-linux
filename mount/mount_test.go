@@ -12,9 +12,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/inotify"
-	"github.com/alexfalkowski/go-linux/internal/test"
-	"github.com/alexfalkowski/go-linux/mount"
+	"github.com/alexfalkowski/go-linux/v2/inotify"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/alexfalkowski/go-linux/v2/mount"
 	"github.com/stretchr/testify/require"
 )
 

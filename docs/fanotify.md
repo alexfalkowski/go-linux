@@ -1,6 +1,6 @@
 # fanotify
 
-`github.com/alexfalkowski/go-linux/fanotify` provides descriptor-based Linux filesystem notifications and permission decisions. Use it when an event must identify an already opened object or an application must decide whether an open/read/exec-open may proceed. For ordinary unprivileged directory watches and names, use [inotify](inotify.md).
+`github.com/alexfalkowski/go-linux/v2/fanotify` provides descriptor-based Linux filesystem notifications and permission decisions. Use it when an event must identify an already opened object or an application must decide whether an open/read/exec-open may proceed. For ordinary unprivileged directory watches and names, use [inotify](inotify.md).
 
 ## Good for
 

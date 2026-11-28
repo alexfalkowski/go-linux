@@ -30,7 +30,7 @@ for _, name := range names {
 }
 ```
 
-Import `github.com/alexfalkowski/go-linux/sysfs`. `Open` accepts a mount, bind mount, or ordinary fixture directory; relative roots become absolute. Views keep no descriptors and need no `Close`. Nil and zero views return `os.ErrInvalid`. Executable examples are in [sysfs/example_test.go](../sysfs/example_test.go).
+Import `github.com/alexfalkowski/go-linux/v2/sysfs`. `Open` accepts a mount, bind mount, or ordinary fixture directory; relative roots become absolute. Views keep no descriptors and need no `Close`. Nil and zero views return `os.ErrInvalid`. Executable examples are in [sysfs/example_test.go](../sysfs/example_test.go).
 
 `BlockDevices` lists `class/block`, including partitions. `NetworkInterfaces` lists `class/net`. Both return lexical name order without checking each entry's target, so a listed name may already have disappeared. `BlockDevice(name)` and `NetworkInterface(name)` check the selected directory, following normal class symlinks. Names must be single nonempty path components other than `.` and `..`.
 

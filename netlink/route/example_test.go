@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/netlink"
-	"github.com/alexfalkowski/go-linux/netlink/route"
+	"github.com/alexfalkowski/go-linux/v2/netlink"
+	"github.com/alexfalkowski/go-linux/v2/netlink/route"
 )
 
 func ExampleConn_Links() {

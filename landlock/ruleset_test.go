@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/internal/test"
-	"github.com/alexfalkowski/go-linux/landlock"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/alexfalkowski/go-linux/v2/landlock"
 	"github.com/stretchr/testify/require"
 )
 

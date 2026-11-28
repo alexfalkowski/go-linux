@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/mmap"
+	"github.com/alexfalkowski/go-linux/v2/mmap"
 	"golang.org/x/sys/unix"
 )
 

@@ -6,8 +6,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/netlink"
-	"github.com/alexfalkowski/go-linux/socket"
+	"github.com/alexfalkowski/go-linux/v2/netlink"
+	"github.com/alexfalkowski/go-linux/v2/socket"
 )
 
 // Open binds a NETLINK_ROUTE request connection in the calling thread's current

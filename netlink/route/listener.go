@@ -6,8 +6,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/netlink"
-	"github.com/alexfalkowski/go-linux/socket"
+	"github.com/alexfalkowski/go-linux/v2/netlink"
+	"github.com/alexfalkowski/go-linux/v2/socket"
 	"golang.org/x/sys/unix"
 )
 

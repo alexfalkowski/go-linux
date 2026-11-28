@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/internal/test"
-	"github.com/alexfalkowski/go-linux/memfd"
-	"github.com/alexfalkowski/go-linux/mmap"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/alexfalkowski/go-linux/v2/memfd"
+	"github.com/alexfalkowski/go-linux/v2/mmap"
 	"github.com/stretchr/testify/require"
 )
 

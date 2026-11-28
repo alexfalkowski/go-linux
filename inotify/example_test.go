@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/inotify"
+	"github.com/alexfalkowski/go-linux/v2/inotify"
 )
 
 func ExampleWatcher() {
