@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E13 — Add mount attributes, ID mapping, and root activation**.
+Next: **E14 — Duplicate files through process handles**.
 
-Resume note: Before starting E13, confirm the final E12 revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 mount jobs must exercise tmpfs reconfiguration and context reuse, ext4 path and empty-path parameters, OverlayFS file parameters, binary parameter dispatch, diagnostics, and cleanup.
+Resume note: Before starting E14, confirm the final E13 revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 mount jobs must exercise atime and propagation changes, actual UID/GID translation, and private root switch and old-root detachment with unchanged parent lookups.
 
 ## Objective and scope
 
@@ -126,12 +126,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing mount, process, and security facilities
-
-#### E13 — Add mount attributes, ID mapping, and root activation
-
-- **Implement:** Extend typed mount attribute changes for supported atime policies, propagation, and ID-mapped mounts. Add a concrete [pivot_root](https://man7.org/linux/man-pages/man2/pivot_root.2.html) operation for activating a prepared container root and composing with existing unmount cleanup. Borrow typed namespace owners through concrete operations; keep descriptors private and settle dependency direction before adding integrations. Split attribute work and root activation into adjacent subitems if they exceed one reviewable change.
-- **Contracts:** Preserve recursive-operation semantics, incompatible attributes, namespace ownership, filesystem support, and possible partial application. Distinguish root-mount switching from standard Go child chroot configuration. Document root/cwd and process-wide effects, old-root lifetime, namespace prerequisites, and failure state; this is not a temporary goroutine-local filesystem scope. Use standard Go child/reexec startup and do not add raw fork/clone wrappers.
-- **Evidence:** Verify attributes, propagation, and actual UID/GID translations on test-owned files, then switch/detach the old root inside a bounded private-mount-namespace child and demonstrate that parent lookups remain unchanged. Root/capability observations alone are insufficient. Extend the existing required mount/native lanes and keep fixture/report access working after the child root switch.
 
 #### E14 — Duplicate files through process handles
 

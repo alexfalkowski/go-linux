@@ -165,3 +165,21 @@ func ExamplePick() { //nolint:testableexamples // Executed by the isolated names
 		panic(err)
 	}
 }
+
+func ExamplePivotRoot() { //nolint:testableexamples // Executed by the isolated root activation fixture.
+	// Run in a dedicated mount namespace child. Make / recursively private
+	// with SetPropagation before attaching rootfs, then create an empty
+	// rootfs/old-root directory inside that mount.
+	if err := mount.PivotRoot("rootfs", "rootfs/old-root"); err != nil {
+		panic(err)
+	}
+	if err := os.Chdir("/"); err != nil {
+		panic(err)
+	}
+	if err := mount.Unmount("/old-root", mount.Detach); err != nil {
+		panic(err)
+	}
+	if err := os.Remove("/old-root"); err != nil {
+		panic(err)
+	}
+}

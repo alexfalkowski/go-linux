@@ -7,9 +7,10 @@
 // SetPath, and SetFile. Create prepares the filesystem, and Mount acquires a
 // detached Handle. Pick acquires a Config for Reconfigure on a mounted
 // filesystem. Clone independently acquires a detached copy of an existing
-// tree. SetAttributes and Attach are explicit operations. Stat and Attributes
-// inspect the current mount. Callers must close each owned Config and Handle.
-// Unmount removes an attachment.
+// tree. Handle methods set restrictions, access-time policies, propagation,
+// and ID mappings. Attach makes a mount visible and Unmount removes it.
+// PivotRoot activates a prepared mount as the root of an isolated namespace.
+// Callers must close each owned Config and Handle.
 // Closing an attached handle does not unmount it. Failed acquisitions return
 // nil and retain no newly acquired descriptor; borrowed inputs remain open.
 //
