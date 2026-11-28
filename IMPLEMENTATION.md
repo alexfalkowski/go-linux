@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E14a — Add orphan adoption and reaping controls**.
+Next: **E15 — Add seccomp notification listeners and responses**.
 
-Resume note: Before starting E14a, confirm the final E14 revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 namespace jobs must exercise live file duplication, close-on-exec, shared offsets and status flags, independent closure, and invalid-number, permission, exit, exhaustion, and close-race cases. The rootless jobs must still exercise cross-user signal denial.
+Resume note: Before starting E15, confirm the final E14a revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 rootless jobs must exercise subreaper state and inheritance, orphan adoption, and zombie collection. Both namespace jobs must pass the PID 1 signal-forwarding and descendant-reaping scenario.
 
 ## Objective and scope
 
@@ -36,7 +36,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | Items | Application or container outcome and home | Required verification route |
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
-| E14a | Add orphan adoption and reaping for worker trees and container init; proposed `process` home, retaining `pidfd` for identified targets. | Rootless bounded subreaper children plus PID-namespace init scenarios in the namespace lane. |
 | E15–E16 | Extend `seccomp` for syscall mediation and target file injection. | New required notification lane with real supervisor/target exchange and isolated container/native paths. |
 | E17–E19 | Extend `netlink/route` for private veth/bridge networks, neighbor/rule policy routing, lookups, and multiple next hops. Evaluate vishvananda/netlink internally. | Existing combined Netlink/native lane with independent connectivity and routing observations. |
 | E20–E23 | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane; disposable storage and configured hardware fixtures for enforcement. |
@@ -125,12 +124,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing mount, process, and security facilities
-
-#### E14a — Add orphan adoption and reaping controls
-
-- **Implement:** Add the Linux-specific supervision primitives missing from identified-target `pidfd` waits: inspect/set child-subreaper state and reap adopted children with returned PID and exit status. The proposed `process` package must complement standard `os/exec` and `os/signal`; settle its caller and dependency direction before export. Use the baseline [prctl controls](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/prctl.h) and [wait selectors](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/wait.h) through maintained bindings. Keep signal-forwarding and restart policy with the application.
-- **Contracts:** Subreaper state is process-wide; namespace PID 1 already has orphan-adoption duties. Designate one reaper and prevent examples from racing wait-any operations with `Cmd.Wait` or `pidfd.Process.Wait`. Preserve no-ready-child versus no-child results, reparenting, interruption, and PID reuse. Do not claim a cancelable blocking wait without an actual interruption mechanism or install raw signal handlers.
-- **Evidence:** Use bounded process trees to prove orphan adoption, actual zombie collection, subreaper state/inheritance, and parent isolation. Extend the required namespace lane to demonstrate PID 1 descendant reaping and signal forwarding through standard Go signal handling. No test may reap unrelated runner children or alter the parent runner's subreaper state.
 
 #### E15 — Add seccomp notification listeners and responses
 
@@ -326,6 +319,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 #### E45 — Reconcile coverage, compatibility, and verification
 
 - **Review:** Reconcile the support index and every affected usage guide against current exported operations and Linux 7.0 semantics. Account for remaining flags, ioctls, opcodes, record fields, configuration-specific variants, and genuine technical exclusions. Do not equate a package's existence with complete facility coverage or silently waive an unfinished earlier item.
-- **Integrate:** Exercise allocated/synchronized mapped database files, uring cancellation/registered-resource cleanup, bounded workload measurement, and shared-memory/IPC lifetimes. Add a container-style lifecycle using standard Go child startup and UID/GID mappings, existing namespaces/capabilities/security APIs, a private prepared/activated rootfs, atomic delegated cgroup startup from E23a, and private virtual networking, followed by PID 1/orphan reaping from E14a and cleanup. Include eBPF network counters and process-event tracing with cgroup/procfs/pidfd operations, keeping application control policy separate from observation and preserving attachment cleanup. Run any combined privileged scenario only through an explicit isolated verification route. Document externally supplied pieces such as image/rootfs contents, device policy, NAT/firewall policy, DNS/IP allocation, and optional checkpoint engines; do not imply that the example is a complete secure container runtime.
+- **Integrate:** Exercise allocated/synchronized mapped database files, uring cancellation/registered-resource cleanup, bounded workload measurement, and shared-memory/IPC lifetimes. Add a container-style lifecycle using standard Go child startup and UID/GID mappings, existing namespaces/capabilities/security APIs, a private prepared/activated rootfs, atomic delegated cgroup startup from E23a, and private virtual networking, followed by PID 1/orphan reaping with `process` and cleanup. Include eBPF network counters and process-event tracing with cgroup/procfs/pidfd operations, keeping application control policy separate from observation and preserving attachment cleanup. Run any combined privileged scenario only through an explicit isolated verification route. Document externally supplied pieces such as image/rootfs contents, device policy, NAT/firewall policy, DNS/IP allocation, and optional checkpoint engines; do not imply that the example is a complete secure container runtime.
 - **Verify:** Observe all applicable required native baseline and isolated CI jobs for the actual final revision, including each new facility lane and coverage merge. Reconcile local newer-kernel evidence with exact-baseline evidence, preserve unresolved defensive/configuration limits in the existing verification-limit owner, and verify that no core scenario is covered only by a skip or parser fixture.
 - **Acceptance:** Another agent can use and verify the shipped APIs from their documentation, all agreed items have their required evidence, and remaining technical exclusions are explicit. Remove this file when its last item is complete. Release/tag/publish only under the user's actual authorization.

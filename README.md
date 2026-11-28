@@ -8,7 +8,7 @@
 
 Linux APIs with idiomatic Go interfaces.
 
-`github.com/alexfalkowski/go-linux/v2` provides 21 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
+`github.com/alexfalkowski/go-linux/v2` provides 22 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
 
 The library targets Linux 7.0+ and the Go version in `go.mod`. CircleCI requests native arm64 and amd64 runtime verification, including isolated mount tests. The [verification guide](docs/verification.md) records runtime evidence and links to known execution limits.
 
@@ -66,6 +66,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [timerfd](docs/timerfd.md) | Scheduling readiness events against an explicit Linux clock | [systemd event timers](https://github.com/systemd/systemd/blob/main/src/libsystemd/sd-event/sd-event.c) |
 | [mmap](docs/mmap.md) | Reading files through memory mappings, sharing mapped regions, and locking mapped buffers in memory | [SQLite mapped reads](https://sqlite.org/mmap.html) |
 | [pidfd](docs/pidfd.md) | Observing and signaling a stable process identity and duplicating open worker files | [systemd child monitoring](https://www.freedesktop.org/software/systemd/man/latest/sd_event_add_child.html) |
+| [process](docs/process.md) | Adopting and reaping orphaned workers as a supervisor or PID namespace init | [Tini subreaping](https://github.com/krallin/tini#subreaping) |
 | [mount](docs/mount.md) | Preparing and attaching filesystems and inspecting mount trees | [runc filesystem setup](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [epoll](docs/epoll.md) | Waiting for multiple kernel I/O sources in an explicit event loop | [Redis readiness backend](https://github.com/redis/redis/blob/unstable/src/ae_epoll.c) |
 | [file](docs/file.md) | Restricting path lookup, querying metadata, renaming atomically, allocating file ranges, setting access advice, synchronizing storage, and locking files or byte ranges | [GNU mv atomic exchanges](https://www.gnu.org/software/coreutils/manual/coreutils.html#mv-invocation) |

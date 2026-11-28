@@ -42,7 +42,9 @@ The pidfd and wake descriptor remain private. Use `Signal`, `DuplicateFile`, `Wa
 
 Thread pidfds, process-group signaling, process creation, ptrace waits, stop/continue notifications, and resource-usage accounting are omitted.
 
-The [Linux 7.0 pidfd UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/pidfd.h) also offers process-information and namespace-acquisition ioctls; these are not exposed. Numeric process/descriptor observations in [procfs](procfs.md) do not provide those stable-handle operations. There is no child-subreaper control or wait-any operation: `Wait` reaps only its identified eligible child, and opening a process never adopts its descendants. A namespace PID 1 must arrange orphan reaping and signal forwarding separately; `Cmd.Wait` remains responsible for command pipe cleanup. This package alone is not a container init.
+For orphan adoption and wait-any reaping, use a dedicated supervisor with the [process package](process.md). Use the pidfd `Wait` when the reaper already knows which eligible child to collect. The application owns signal forwarding, and `Cmd.Wait` remains responsible for command pipe cleanup.
+
+The [Linux 7.0 pidfd UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/pidfd.h) also offers process-information and namespace-acquisition ioctls; these are not exposed. Numeric process/descriptor observations in [procfs](procfs.md) do not provide those stable-handle operations.
 
 ## Duplicate a worker file
 

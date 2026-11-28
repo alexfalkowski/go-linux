@@ -20,7 +20,7 @@ The wake record stays unread so every pending waiter observes shutdown. Protecte
 
 Readiness can be observed repeatedly; child status can be consumed only once. Wait combines readiness with nonblocking waitid checks so non-children fail promptly and competing reapers retain Linux's ECHILD behavior. Caching an Exit would hide whether this call actually reaped the child. Close releases handles without killing or reaping.
 
-The private SIGCHLD decoder reads the maintained x/sys siginfo storage using the supported amd64/arm64 ABI, without depending on Go's private process structures. CoreDump preserves CLD_DUMPED rather than inferring it from a signal or promising that a core file exists.
+The private SIGCHLD decoder is shared with the [process](process.md) wait-any path. It reads the maintained x/sys siginfo storage using the supported amd64/arm64 ABI, without depending on Go's private process structures. CoreDump preserves CLD_DUMPED rather than inferring it from a signal or promising that a core file exists.
 
 [Go's stable handle contract](https://pkg.go.dev/os@go1.27.4#Process.WithHandle) and [Linux 7.0 pidfs](https://github.com/torvalds/linux/blob/v7.0/fs/pidfs.c) underpin the ownership and identity choices.
 
