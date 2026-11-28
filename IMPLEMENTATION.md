@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E14 — Duplicate files through process handles**.
+Next: **E14a — Add orphan adoption and reaping controls**.
 
-Resume note: Before starting E14, confirm the final E13 revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 mount jobs must exercise atime and propagation changes, actual UID/GID translation, and private root switch and old-root detachment with unchanged parent lookups.
+Resume note: Before starting E14a, confirm the final E14 revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 namespace jobs must exercise live file duplication, close-on-exec, shared offsets and status flags, independent closure, and invalid-number, permission, exit, exhaustion, and close-race cases. The rootless jobs must still exercise cross-user signal denial.
 
 ## Objective and scope
 
@@ -36,7 +36,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | Items | Application or container outcome and home | Required verification route |
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
-| E14 | Extend `pidfd` to recover a supervised child's open file. | Rootless child suite where permitted; extend namespace isolation when ptrace/LSM policy requires it. |
 | E14a | Add orphan adoption and reaping for worker trees and container init; proposed `process` home, retaining `pidfd` for identified targets. | Rootless bounded subreaper children plus PID-namespace init scenarios in the namespace lane. |
 | E15–E16 | Extend `seccomp` for syscall mediation and target file injection. | New required notification lane with real supervisor/target exchange and isolated container/native paths. |
 | E17–E19 | Extend `netlink/route` for private veth/bridge networks, neighbor/rule policy routing, lookups, and multiple next hops. Evaluate vishvananda/netlink internally. | Existing combined Netlink/native lane with independent connectivity and routing observations. |
@@ -126,12 +125,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing mount, process, and security facilities
-
-#### E14 — Duplicate files through process handles
-
-- **Implement:** Add a concrete [pidfd_getfd](https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html) operation on `pidfd.Process`. A target process's file number is target identity input; return an independently owned standard `*os.File` without exposing the local pidfd.
-- **Contracts:** Preserve ptrace/LSM permission checks, target exit races, close-on-exec, shared offsets/status flags, and unconditional failure cleanup. Duplication must not steal or close the target's original file. Do not reopen through procfs as a fallback.
-- **Evidence:** Coordinate a test-owned child to demonstrate reading the same open description, shared offsets, independent closure, invalid target numbers, denied access, process exit, and local close races. Add required isolated verification if the ordinary rootless policy rejects the syscall.
 
 #### E14a — Add orphan adoption and reaping controls
 

@@ -130,7 +130,7 @@ func Adopt(file *os.File) (*Process, error) {
 // Its methods are safe for concurrent use; do not copy a Process after first
 // use. The zero value owns nothing and its methods match os.ErrInvalid. Nil
 // receivers are unsupported. Closing a handle neither signals nor reaps its
-// process. Signal and waits after Close match os.ErrClosed.
+// process. Signal, duplication, and waits after Close match os.ErrClosed.
 //
 // WaitReady observers may all succeed. Wait callers compete with each other
 // and external reapers: only one can consume child status, and the others
@@ -156,6 +156,39 @@ func (p *Process) Signal(signal syscall.Signal) error {
 		}
 		return unix.PidfdSendSignal(fd, signal, nil, 0)
 	})
+}
+
+// DuplicateFile acquires a close-on-exec duplicate of fileNumber in the
+// target process using [pidfd_getfd(2)]. The returned file shares the target's
+// open file description, including its offset and status flags. The caller
+// owns the result and must close it. Either file may be closed independently,
+// and the duplicate remains usable after the process handle is closed.
+//
+// A negative or overflowing file number matches os.ErrInvalid. Linux checks
+// ptrace attach permissions and security policy on each call. Kernel errors
+// retain their errno, including EPERM for denied access, EBADF for an unopened
+// file number, and ESRCH if the target has exited and dropped its file table.
+// A file number can be reused by the target, so coordinate its lifetime if
+// the duplicate must refer to a particular file. A call overlapping Close
+// may still succeed. An error returns no file.
+//
+// [pidfd_getfd(2)]: https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html
+func (p *Process) DuplicateFile(fileNumber int) (*os.File, error) {
+	var duplicate int
+	err := p.control("pidfd_getfd", func(fd int) error {
+		if fileNumber < 0 || fileNumber > math.MaxInt32 {
+			return os.ErrInvalid
+		}
+
+		var err error
+		duplicate, err = unix.PidfdGetfd(fd, fileNumber, 0)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return os.NewFile(uintptr(duplicate), "pidfd-file"), nil
 }
 
 // WaitReady waits for [pidfd_open(2)] exit readiness without consuming child

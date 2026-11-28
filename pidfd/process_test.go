@@ -630,12 +630,14 @@ func TestSignalZeroRejectsAnUnpermittedDifferentUserProcess(t *testing.T) {
 	// Only signal zero is used against this different-UID target. Actual
 	// delivery, success under cross-user capabilities, and PID 1 lifecycle
 	// are outside the test. Missing prerequisites skip only when optional.
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	if options.Profile != "rootless" {
+		t.Skip("cross-user signal permission denial is selected by profile=rootless")
+	}
+
 	uid := test.ProcessUID(t, 1)
-
 	if os.Getuid() == 0 || int64(uid) == int64(os.Getuid()) {
-		options, err := testenv.FromEnvironment()
-		require.NoError(t, err)
-
 		const reason = "signal permission denial needs an ordinary-user runner with a different-UID PID 1"
 		require.False(t, options.Required(), reason)
 
@@ -646,7 +648,7 @@ func TestSignalZeroRejectsAnUnpermittedDifferentUserProcess(t *testing.T) {
 
 	require.ErrorIs(t, process.Signal(0), test.ErrOperationNotPermitted)
 
-	_, err := process.Wait()
+	_, err = process.Wait()
 	require.ErrorIs(t, err, test.ErrNoChild)
 }
 
