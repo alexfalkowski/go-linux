@@ -33,6 +33,8 @@ Build a `Message` with a protocol-specific `Header.Type` and `Data`. `GenericMes
 
 `Execute` adds `Request|Acknowledge`, assigns a nonzero sequence, and waits for the ACK. `Dump` additionally adds `DumpFlags` and waits for `NLMSG_DONE`, including when an ACK arrives first. Input sequence/port fields must be zero. Execute accepts the named NEW modifiers `Replace`, `Exclusive`, `Create`, and `Append`; Dump accepts only request/ACK/dump flags. Modifier bits overlap in Linux, so the method selects their meaning. Echo requests and custom completion protocols are outside this interface. `Response.Messages` excludes control messages; `Acknowledgement` and `Done` retain status and diagnostics, including success warnings. A completed kernel rejection leaves the connection usable. Responses are matched using the kernel socket sender, sequence, local-or-zero header port, and echoed request header. A header port of zero alone never authenticates a sender.
 
+Linux can rewrite `Create|Exclusive`, `Replace`, or `Create|Replace` to `Create` during an ordinary mutation, such as inserting IPv6 multipath routes. The ACK matcher accepts those transitions when all other header fields match. `Acknowledgement.Request` retains the echoed header from the kernel.
+
 Concurrent requests on one `Conn` serialize. Use separate connections for parallel requests and a separate `Listener` for multicast. Deadlines apply to pending/future I/O, including a request that reaches I/O after waiting for the request lock; they do not bound the lock wait itself. Close interrupts active I/O and queued requests subsequently see closure. No receive goroutine or context adapter is hidden inside the library. Set deadlines explicitly: zero means no I/O deadline.
 
 ## Failure and partial results

@@ -11,13 +11,25 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+type routeReplyMode uint8
+
+const (
+	installedRouteReply routeReplyMode = iota
+	resolvedRouteReply
+)
+
 // ParseRoute decodes IPv4/IPv6 RTM_NEWROUTE or RTM_DELROUTE. Missing RTA_DST
 // means the family's unspecified address; prefix lengths still apply. RTA_TABLE
 // overrides the eight-bit header table. Unknown attributes, multipath records,
-// metrics, and encapsulation are retained without interpretation. Attribute bytes
+// metrics, and encapsulation are retained as attributes. Use Route.NextHops to
+// interpret extended path attributes on demand. Attribute bytes
 // borrow message.Data. Malformed interpreted fields match netlink.ErrMalformed
 // and return no record. A parsed Route is an observation, not a replay request.
 func ParseRoute(message netlink.Message) (Route, error) {
+	return parseRoute(message, installedRouteReply)
+}
+
+func parseRoute(message netlink.Message, mode routeReplyMode) (Route, error) {
 	wrongType := message.Header.Type != unix.RTM_NEWROUTE && message.Header.Type != unix.RTM_DELROUTE
 	shortHeader := len(message.Data) < unix.SizeofRtMsg
 	if wrongType || shortHeader {
@@ -31,7 +43,7 @@ func ParseRoute(message netlink.Message) (Route, error) {
 	}
 
 	attributes, err := nativeAttributes(data[unix.SizeofRtMsg:],
-		unix.RTA_DST, unix.RTA_SRC, unix.RTA_GATEWAY, unix.RTA_PREFSRC, unix.RTA_OIF, unix.RTA_IIF, unix.RTA_TABLE, unix.RTA_PRIORITY)
+		unix.RTA_DST, unix.RTA_SRC, unix.RTA_GATEWAY, unix.RTA_OIF, unix.RTA_IIF, unix.RTA_TABLE, unix.RTA_PRIORITY)
 	if err != nil {
 		return Route{}, err
 	}
@@ -40,14 +52,14 @@ func ParseRoute(message netlink.Message) (Route, error) {
 		Table: Table(data[4]), Protocol: Protocol(data[5]), Scope: Scope(data[6]), Type: RouteType(data[7]),
 		Flags: RouteFlags(binary.NativeEndian.Uint32(data[8:])), TOS: data[3], Attributes: attributes,
 	}
-	if err := route.decodePrefixes(family, data[1], data[2]); err != nil {
+	if err := route.decodeAttributes(family, data[1], data[2], mode); err != nil {
 		return Route{}, err
 	}
 	return route, nil
 }
 
-// Route is an observed routing table entry. Advanced route forms remain visible
-// in Attributes; zero Index/Gateway does not imply a route has no next hops.
+// Route is an observed routing table entry. NextHops decodes extended path
+// attributes. Index and Gateway describe only the top-level attributes.
 type Route struct {
 	// Destination preserves RTA_DST and rtm_dst_len; default routes use /0.
 	Destination netip.Prefix
@@ -84,8 +96,6 @@ func (r *Route) decodeAttribute(attribute netlink.Attribute, family Family) erro
 	switch attribute.ID() {
 	case unix.RTA_GATEWAY:
 		r.Gateway, err = parseIP(attribute.Data, family)
-	case unix.RTA_PREFSRC:
-		r.PreferredSource, err = parseIP(attribute.Data, family)
 	case unix.RTA_TABLE:
 		var table uint32
 		table, err = attribute.Uint32()
@@ -107,6 +117,24 @@ func (r *Route) decodeAttribute(attribute netlink.Attribute, family Family) erro
 		}
 	}
 	return err
+}
+
+func (r *Route) decodePreferredSource(attribute netlink.Attribute, family Family, mode routeReplyMode, count int) error {
+	if attribute.Type&netlink.NetworkByteOrder != 0 {
+		return netlink.ErrMalformed
+	}
+	address, err := parseIP(attribute.Data, family)
+	if err != nil {
+		return err
+	}
+	// Linux can emit both the selected and configured source for resolved
+	// IPv6 output. The configured source takes precedence, so they agree.
+	kernelPair := family == IPv6 && mode == resolvedRouteReply && count == 2 && address == r.PreferredSource
+	if count > 1 && !kernelPair {
+		return netlink.ErrMalformed
+	}
+	r.PreferredSource = address
+	return nil
 }
 
 // RouteConfig describes a bounded, single-next-hop IP route. It cannot replay
@@ -164,24 +192,24 @@ func (c *Conn) Routes(family Family) ([]Route, error) {
 // AddRoute requests RTM_NEWROUTE with CREATE|EXCL. Invalid configuration matches
 // os.ErrInvalid before I/O; EEXIST and other kernel errors preserve errno.
 func (c *Conn) AddRoute(config RouteConfig) error {
-	return c.route(unix.RTM_NEWROUTE, netlink.Create|netlink.Exclusive, config)
+	return c.route(unix.RTM_NEWROUTE, netlink.Create|netlink.Exclusive, config, nil)
 }
 
 // ChangeRoute requests RTM_NEWROUTE with REPLACE and without CREATE. It replaces
 // the route selected by Linux's family-specific route identity, including metric;
 // it neither preflights existence nor deletes/recreates a route in userspace.
 func (c *Conn) ChangeRoute(config RouteConfig) error {
-	return c.route(unix.RTM_NEWROUTE, netlink.Replace, config)
+	return c.route(unix.RTM_NEWROUTE, netlink.Replace, config, nil)
 }
 
 // DeleteRoute requests RTM_DELROUTE. Unspecified fields can act as kernel
 // selectors/wildcards; provide enough identity to select the intended entry.
 // The operation removes one matching route according to kernel semantics.
 func (c *Conn) DeleteRoute(config RouteConfig) error {
-	return c.route(unix.RTM_DELROUTE, 0, config)
+	return c.route(unix.RTM_DELROUTE, 0, config, nil)
 }
 
-func (c *Conn) route(kind uint16, flags netlink.Flags, config RouteConfig) error {
+func (c *Conn) route(kind uint16, flags netlink.Flags, config RouteConfig, paths []netlink.Attribute) error {
 	if err := config.validate(); err != nil {
 		return err
 	}
@@ -212,14 +240,14 @@ func (c *Conn) route(kind uint16, flags netlink.Flags, config RouteConfig) error
 		attributes = append(attributes, scalar(unix.RTA_PRIORITY, config.Priority))
 	}
 
-	data, err := appendAttributes(data, attributes)
+	data, err := appendAttributes(data, append(attributes, paths...))
 	if err != nil {
 		return err
 	}
 	return c.execute(kind, flags, data)
 }
 
-func (r *Route) decodePrefixes(family Family, destinationBits, sourceBits uint8) error {
+func (r *Route) decodeAttributes(family Family, destinationBits, sourceBits uint8, mode routeReplyMode) error {
 	var destination netip.Addr
 	if family == IPv4 {
 		destination = netip.IPv4Unspecified()
@@ -228,6 +256,7 @@ func (r *Route) decodePrefixes(family Family, destinationBits, sourceBits uint8)
 	}
 
 	var source netip.Addr
+	var preferredSourceCount int
 	var err error
 	for _, attribute := range r.Attributes {
 		switch attribute.ID() {
@@ -235,6 +264,9 @@ func (r *Route) decodePrefixes(family Family, destinationBits, sourceBits uint8)
 			destination, err = parseIP(attribute.Data, family)
 		case unix.RTA_SRC:
 			source, err = parseIP(attribute.Data, family)
+		case unix.RTA_PREFSRC:
+			preferredSourceCount++
+			err = r.decodePreferredSource(attribute, family, mode, preferredSourceCount)
 		default:
 			err = r.decodeAttribute(attribute, family)
 		}
@@ -242,7 +274,11 @@ func (r *Route) decodePrefixes(family Family, destinationBits, sourceBits uint8)
 			return err
 		}
 	}
+	return r.setPrefixes(destination, source, destinationBits, sourceBits)
+}
 
+func (r *Route) setPrefixes(destination, source netip.Addr, destinationBits, sourceBits uint8) error {
+	var err error
 	r.Destination, err = parsePrefix(destination, destinationBits)
 	if err != nil {
 		return err

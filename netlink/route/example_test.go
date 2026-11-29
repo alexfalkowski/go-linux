@@ -167,3 +167,64 @@ func TestAddRuleExample(t *testing.T) {
 	}
 	ExampleConn_AddRule()
 }
+
+func ExampleConn_LookupRoute() {
+	conn, err := route.Open(netlink.Options{Validation: netlink.StrictValidation})
+	if err != nil {
+		panic(err)
+	}
+	defer conn.Close()
+
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		panic(err)
+	}
+	path, err := conn.LookupRoute(route.RouteQuery{Destination: netip.MustParseAddr("127.0.0.1")})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(path.Destination, path.Type == route.Local)
+
+	// Output: 127.0.0.1 true
+}
+
+func ExampleConn_AddRouteWithPaths() { //nolint:testableexamples // TestAddRouteWithPathsExample runs this example in a private network namespace.
+	// Run with CAP_NET_ADMIN in a private network namespace with an active uplink0.
+	conn, err := route.Open(netlink.Options{})
+	if err != nil {
+		panic(err)
+	}
+	defer conn.Close()
+
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		panic(err)
+	}
+	link, err := net.InterfaceByName("uplink0")
+	if err != nil {
+		panic(err)
+	}
+
+	nextHop := route.NexthopConfig{ID: 42, Family: route.IPv4, Index: link.Index}
+	if err := conn.AddNexthop(nextHop); err != nil {
+		panic(err)
+	}
+
+	config := route.RouteConfig{Destination: netip.MustParsePrefix("192.0.2.0/24")}
+	paths := route.RoutePathConfig{NexthopID: nextHop.ID}
+	if err := conn.AddRouteWithPaths(config, paths); err != nil {
+		panic(err)
+	}
+	if err := conn.DeleteRouteWithPaths(config, paths); err != nil {
+		panic(err)
+	}
+	if err := conn.DeleteNexthop(nextHop.ID); err != nil {
+		panic(err)
+	}
+}
+
+func TestAddRouteWithPathsExample(t *testing.T) {
+	if !test.NetworkNamespace(t) {
+		return
+	}
+	test.RouteDummy(t, test.Route(t), "uplink0")
+	ExampleConn_AddRouteWithPaths()
+}

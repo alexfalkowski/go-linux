@@ -85,6 +85,59 @@ func TestRouteDecoderSuppliesExplicitDefaultDestination(t *testing.T) {
 	}
 }
 
+func TestRouteNextHopsPreservesWeightsFamiliesAndMetadata(t *testing.T) {
+	message, metadata := test.RouteMultipathRecord(t)
+	entry, err := route.ParseRoute(message)
+	require.NoError(t, err)
+
+	paths, err := entry.NextHops()
+	require.NoError(t, err)
+	require.Equal(t, route.NexthopID(100), paths.NexthopID)
+	require.Len(t, paths.Multipath, 2)
+	first := paths.Multipath[0]
+	require.Equal(t, netip.MustParseAddr("2001:db8::1"), first.Gateway)
+	require.Equal(t, route.OnLink|0x80, first.Flags)
+	require.Equal(t, uint16(256), first.Weight)
+	require.Equal(t, 12, first.Index)
+	require.Contains(t, first.Attributes, metadata)
+	require.Equal(t, route.RouteNextHop{Index: 13, Weight: 3}, paths.Multipath[1])
+}
+
+func TestRouteNextHopsRejectsMalformedNestedPaths(t *testing.T) {
+	for _, fixture := range test.MalformedRoutePathRecords(t) {
+		t.Run(fixture.Name, func(t *testing.T) {
+			entry, err := route.ParseRoute(fixture.Message)
+			require.NoError(t, err)
+
+			paths, err := entry.NextHops()
+			require.ErrorIs(t, err, netlink.ErrMalformed)
+			require.Equal(t, route.RoutePaths{}, paths)
+		})
+	}
+}
+
+func TestNexthopDecoderPreservesGroupWeightsAndMetadata(t *testing.T) {
+	message, attributes := test.NexthopGroupRecord(t)
+
+	event, err := route.ParseEvent(message)
+	require.NoError(t, err)
+	require.Equal(t, route.NewNexthop, event.Type)
+	require.Equal(t, route.Nexthop{
+		ID: 100, Kind: route.GroupNexthop, GroupType: route.ResilientGroup, Protocol: route.StaticProtocol,
+		Flags: 1 << 31, Attributes: attributes, Members: []route.NexthopMember{{ID: 101, Weight: 258}, {ID: 102, Weight: 65535}},
+	}, *event.Nexthop)
+}
+
+func TestNexthopDecoderRejectsMalformedGroups(t *testing.T) {
+	for _, fixture := range test.MalformedNexthopRecords(t) {
+		t.Run(fixture.Name, func(t *testing.T) {
+			record, err := route.ParseNexthop(fixture.Message)
+			require.ErrorIs(t, err, netlink.ErrMalformed)
+			require.Equal(t, route.Nexthop{}, record)
+		})
+	}
+}
+
 func TestDecodersRejectMalformedRecords(t *testing.T) {
 	for _, fixture := range test.MalformedRouteRecords(t) {
 		t.Run(fixture.Name, func(t *testing.T) {

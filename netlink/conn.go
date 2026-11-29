@@ -279,7 +279,7 @@ func (s *responseState) acknowledge(message Message) error {
 	if errors.Is(err, ErrMalformed) {
 		return err
 	}
-	if ack.Request != nil && *ack.Request != s.request {
+	if ack.Request != nil && !s.matchesAcknowledgedRequest(*ack.Request) {
 		return ErrUnexpectedReply
 	}
 
@@ -296,6 +296,29 @@ func (s *responseState) acknowledge(message Message) error {
 		return nil
 	}
 	return err
+}
+
+func (s *responseState) matchesAcknowledgedRequest(acknowledged Header) bool {
+	if acknowledged == s.request {
+		return true
+	}
+	if s.multipart {
+		return false
+	}
+
+	// Linux can turn a mutation into CREATE while handling it. In particular,
+	// IPv6 multipath inserts each sibling after the first with CREATE and the
+	// ACK carries the modified header. All other header fields must still match.
+	expected := s.request
+	switch expected.Flags {
+	case Request | Acknowledge | Create | Exclusive,
+		Request | Acknowledge | Replace,
+		Request | Acknowledge | Create | Replace:
+		expected.Flags = Request | Acknowledge | Create
+		return acknowledged == expected
+	default:
+		return false
+	}
 }
 
 func (s *responseState) result(err error) (Response, error) {

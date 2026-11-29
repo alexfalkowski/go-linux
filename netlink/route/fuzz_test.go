@@ -17,10 +17,16 @@ func FuzzParseEvent(f *testing.F) {
 	entry, _ := test.RouteRecord(f)
 	neighbor, _ := test.RouteNeighborRecord(f)
 	rule, _ := test.RouteRuleRecord(f)
-	for _, message := range []netlink.Message{link, address, entry, neighbor, rule, test.RouteIPv6AddressRecord(f), test.RouteDefaultRecord(f, route.IPv6)} {
+	multipath, _ := test.RouteMultipathRecord(f)
+	nexthop, _ := test.NexthopGroupRecord(f)
+	for _, message := range []netlink.Message{
+		link, address, entry, neighbor, rule, multipath, nexthop, test.RouteIPv6AddressRecord(f), test.RouteDefaultRecord(f, route.IPv6),
+	} {
 		f.Add(message.Header.Type, message.Data)
 	}
-	for _, fixture := range append(test.MalformedRouteRecords(f), test.MalformedNeighborRuleRecords(f)...) {
+	fixtures := append(test.MalformedRouteRecords(f), test.MalformedNeighborRuleRecords(f)...)
+	fixtures = append(fixtures, test.MalformedNexthopRecords(f)...)
+	for _, fixture := range fixtures {
 		f.Add(fixture.Message.Header.Type, fixture.Message.Data)
 	}
 
@@ -52,6 +58,37 @@ func FuzzParseEvent(f *testing.F) {
 			records++
 			require.Contains(t, []route.Family{route.IPv4, route.IPv6}, event.Rule.Family)
 		}
+		if event.Nexthop != nil {
+			records++
+			require.NotZero(t, event.Nexthop.ID)
+		}
 		require.Equal(t, 1, records, "exactly one typed record per successful event")
+	})
+}
+
+func FuzzRouteNextHops(f *testing.F) {
+	message, _ := test.RouteMultipathRecord(f)
+	f.Add(message.Data)
+	for _, fixture := range test.MalformedRoutePathRecords(f) {
+		f.Add(fixture.Message.Data)
+	}
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		record, err := route.ParseRoute(netlink.Message{Header: message.Header, Data: data})
+		if err != nil {
+			require.ErrorIs(t, err, netlink.ErrMalformed)
+			return
+		}
+
+		paths, err := record.NextHops()
+		if err != nil {
+			require.ErrorIs(t, err, netlink.ErrMalformed)
+			require.Equal(t, route.RoutePaths{}, paths)
+			return
+		}
+		for _, hop := range paths.Multipath {
+			require.GreaterOrEqual(t, hop.Weight, uint16(1))
+			require.LessOrEqual(t, hop.Weight, uint16(256))
+		}
 	})
 }

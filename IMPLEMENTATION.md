@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E19 — Add route lookup and multipath/nexthop operations**.
+Next: **E20 — Add cgroup freezing and recursive kill**.
 
-Resume note: Before starting E19, verify the final E18 revision in CircleCI. Both native Linux 7.0 Netlink jobs must pass IPv4 and IPv6 neighbor lifecycle and masked rule table selection. The coverage merge and required workflow must pass.
+Resume note: Before starting E20, verify the final E19 revision in CircleCI. Both native Linux 7.0 Netlink jobs must pass policy-aware lookup, inline multipath lifecycle and partial IPv6 deletion, and nexthop object and notification scenarios. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -36,7 +36,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | Items | Application or container outcome and home | Required verification route |
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
-| E19 | Extend `netlink/route` with route lookups and multiple next hops. Evaluate vishvananda/netlink internally. | Existing combined Netlink/native lane with independent routing observations. |
 | E20–E23 | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane; disposable storage and configured hardware fixtures for enforcement. |
 | E23a | Extend `cgroup` to start a standard Go command directly in its owned delegation. Reuse Go's clone-into-cgroup startup internally. | Existing delegated lane, observing membership and accounting from the child's first action. |
 | E24 | Proposed `sched`: place worker threads on permitted CPUs. | Rootless bounded affinity children and native architecture lanes. |
@@ -65,7 +64,6 @@ For a proposed dependency, check current maintenance/release status, license, tr
 | --- | --- | --- |
 | Linux bindings | [golang.org/x/sys/unix](https://pkg.go.dev/golang.org/x/sys/unix) | Existing foundation; keep descriptor plumbing internal and preserve Linux errors. |
 | procfs/sysfs parsing | [prometheus/procfs](https://github.com/prometheus/procfs) | Existing private dependency; retain project-owned records and the current read-only/ownership contracts. |
-| Routing | [vishvananda/netlink](https://github.com/vishvananda/netlink) | Evaluate lookup, multipath, and nexthop support for E19 against the existing transport, namespace capture, deadline, and ACK/loss contracts. Reuse suitable implementation where it preserves those contracts. |
 | Cgroup v2 | [containerd/cgroups](https://github.com/containerd/cgroups) | Evaluate v2 controller/resource operations for E20–E23. Preserve explicit delegation and prevent implicit systemd/ancestor/host-policy changes. |
 | Packet filtering and NAT | [google/nftables](https://github.com/google/nftables) | Compose for container/service networking beyond routing. A route API does not provide NAT/firewall policy; do not claim otherwise or silently build a policy engine into `netlink/route`. |
 | io_uring | Existing `x/sys/unix` bindings where available and upstream [liburing](https://github.com/axboe/liburing) as a reference | Implement queue/ABI work internally for E27–E29; do not use `giouring`. Establish Go buffer pinning, completion, concurrency, and close guarantees. liburing is an implementation/reference source, not permission to introduce a C runtime dependency. |
@@ -122,13 +120,7 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 
 ## Remaining work
 
-### Existing network and cgroup facilities
-
-#### E19 — Add route lookup and multipath/nexthop operations
-
-- **Implement:** Add typed route lookup requests/results, multipath route configuration, and baseline nexthop-object lifecycle. Preserve next-hop weights, families, route/table identity, and nested metadata rather than flattening advanced routes into one gateway/index.
-- **Contracts:** Separate a lookup result from an installed route record; keep kernel-selected routes and mutation selectors explicit. Define replacement/delete identity and unsupported encapsulation/metrics fields without silently dropping them.
-- **Evidence:** Verify selected paths across private interfaces/tables, multipath and nexthop references, replacement, deletion, and notifications. Run both base Netlink and routing packages through their existing combined required suite; retain malformed-nest coverage separately.
+### Existing cgroup facilities
 
 #### E20 — Add cgroup freezing and recursive kill
 
