@@ -15,10 +15,12 @@ func FuzzParseEvent(f *testing.F) {
 	link, _ := test.RouteLinkRecord(f)
 	address, _ := test.RouteAddressRecord(f)
 	entry, _ := test.RouteRecord(f)
-	for _, message := range []netlink.Message{link, address, entry, test.RouteIPv6AddressRecord(f), test.RouteDefaultRecord(f, route.IPv6)} {
+	neighbor, _ := test.RouteNeighborRecord(f)
+	rule, _ := test.RouteRuleRecord(f)
+	for _, message := range []netlink.Message{link, address, entry, neighbor, rule, test.RouteIPv6AddressRecord(f), test.RouteDefaultRecord(f, route.IPv6)} {
 		f.Add(message.Header.Type, message.Data)
 	}
-	for _, fixture := range test.MalformedRouteRecords(f) {
+	for _, fixture := range append(test.MalformedRouteRecords(f), test.MalformedNeighborRuleRecords(f)...) {
 		f.Add(fixture.Message.Header.Type, fixture.Message.Data)
 	}
 
@@ -41,6 +43,14 @@ func FuzzParseEvent(f *testing.F) {
 		if event.Route != nil {
 			records++
 			require.True(t, event.Route.Destination.IsValid(), "decoded route prefix")
+		}
+		if event.Neighbor != nil {
+			records++
+			require.True(t, event.Neighbor.Address.IsValid(), "decoded neighbor address")
+		}
+		if event.Rule != nil {
+			records++
+			require.Contains(t, []route.Family{route.IPv4, route.IPv6}, event.Rule.Family)
 		}
 		require.Equal(t, 1, records, "exactly one typed record per successful event")
 	})

@@ -99,3 +99,51 @@ func TestEventDecoderRejectsUnsupportedMessageTypes(t *testing.T) {
 	_, err := route.ParseEvent(netlink.Message{Header: netlink.Header{Type: netlink.Noop}})
 	require.ErrorIs(t, err, netlink.ErrUnexpectedReply)
 }
+
+func TestNeighborDecoderPreservesStateAndOpaqueAttributes(t *testing.T) {
+	message, attributes := test.RouteNeighborRecord(t)
+
+	entry, err := route.ParseNeighbor(message)
+	require.NoError(t, err)
+	require.Equal(t, netip.MustParseAddr("2001:db8::2"), entry.Address)
+	require.EqualValues(t, []byte{2, 1, 0, 0, 0, 1}, entry.HardwareAddr)
+	require.Equal(t, 42, entry.Index)
+	require.Equal(t, route.NeighborStale|1<<15, entry.State)
+	require.Equal(t, route.NeighborExternalLearned|test.RouteStickyNeighborFlag, entry.Flags)
+	require.EqualValues(t, 1<<31|1, entry.ExtendedFlags)
+	require.Equal(t, route.Unicast, entry.Type)
+	require.Equal(t, route.StaticProtocol, entry.Protocol)
+	require.Equal(t, attributes, entry.Attributes)
+}
+
+func TestRuleDecoderPreservesSelectorsAndOpaqueAttributes(t *testing.T) {
+	message, attributes := test.RouteRuleRecord(t)
+
+	rule, err := route.ParseRule(message)
+	require.NoError(t, err)
+	require.Equal(t, route.IPv4, rule.Family)
+	require.Equal(t, route.Table(1001), rule.Table)
+	require.EqualValues(t, 42, rule.Priority)
+	require.EqualValues(t, 250, rule.Action)
+	require.Equal(t, route.RuleInvert|1<<31, rule.Flags)
+	require.Equal(t, route.StaticProtocol, rule.Protocol)
+	require.Equal(t, route.RuleSelector{
+		Source: netip.MustParsePrefix("192.0.0.0/16"), Destination: netip.MustParsePrefix("198.51.100.0/24"),
+		InputInterface: "fixture0", OutputInterface: "fixture1", MarkMask: 0xff00, TOS: 8, IPProtocol: test.RouteUDPProtocol,
+		UIDRange:         &route.RuleUIDRange{Start: 0, End: 1000},
+		SourcePorts:      route.RulePortRange{Start: 1000, End: 2000},
+		DestinationPorts: route.RulePortRange{Start: 512, End: 512, Mask: 0xfff0},
+	}, rule.Selector)
+	require.Equal(t, attributes, rule.Attributes)
+}
+
+func TestNeighborAndRuleDecodersRejectMalformedRecords(t *testing.T) {
+	for _, fixture := range test.MalformedNeighborRuleRecords(t) {
+		t.Run(fixture.Name, func(t *testing.T) {
+			event, err := route.ParseEvent(fixture.Message)
+
+			require.ErrorIs(t, err, netlink.ErrMalformed)
+			require.Equal(t, route.Event{}, event)
+		})
+	}
+}

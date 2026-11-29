@@ -4,6 +4,8 @@ package route_test
 
 import (
 	"fmt"
+	"net"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -93,4 +95,75 @@ func TestAddVethExample(t *testing.T) {
 		return
 	}
 	ExampleConn_AddVeth()
+}
+
+func ExampleConn_AddNeighbor() { //nolint:testableexamples // TestAddNeighborExample runs this example in a private network namespace.
+	// Run in a private network namespace with CAP_NET_ADMIN.
+	conn, err := route.Open(netlink.Options{})
+	if err != nil {
+		panic(err)
+	}
+	defer conn.Close()
+
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		panic(err)
+	}
+	if err := conn.AddLink("demo0", route.Dummy); err != nil {
+		panic(err)
+	}
+	// Resolve the interface index in the same namespace as conn.
+	link, err := net.InterfaceByName("demo0")
+	if err != nil {
+		panic(err)
+	}
+	address := netip.MustParseAddr("192.0.2.2")
+	if err := conn.AddNeighbor(route.NeighborConfig{
+		Index: link.Index, Address: address, State: route.NeighborPermanent,
+		HardwareAddr: net.HardwareAddr{2, 0, 0, 0, 0, 2},
+	}); err != nil {
+		panic(err)
+	}
+	if err := conn.DeleteNeighbor(link.Index, address); err != nil {
+		panic(err)
+	}
+	if err := conn.DeleteLink(link.Index); err != nil {
+		panic(err)
+	}
+}
+
+func TestAddNeighborExample(t *testing.T) {
+	if !test.NetworkNamespace(t) {
+		return
+	}
+	ExampleConn_AddNeighbor()
+}
+
+func ExampleConn_AddRule() { //nolint:testableexamples // TestAddRuleExample runs this example in a private network namespace.
+	// Run in a private network namespace with CAP_NET_ADMIN.
+	conn, err := route.Open(netlink.Options{})
+	if err != nil {
+		panic(err)
+	}
+	defer conn.Close()
+
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		panic(err)
+	}
+	ruleConfig := route.RuleConfig{
+		Family: route.IPv4, Priority: 100, Action: route.RuleLookup, Table: 1001,
+		Selector: route.RuleSelector{Source: netip.MustParsePrefix("192.0.2.0/24")},
+	}
+	if err := conn.AddRule(ruleConfig); err != nil {
+		panic(err)
+	}
+	if err := conn.DeleteRule(ruleConfig); err != nil {
+		panic(err)
+	}
+}
+
+func TestAddRuleExample(t *testing.T) {
+	if !test.NetworkNamespace(t) {
+		return
+	}
+	ExampleConn_AddRule()
 }

@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E18 — Add neighbor tables and policy-routing rules**.
+Next: **E19 — Add route lookup and multipath/nexthop operations**.
 
-Resume note: Before starting E18, verify the final E17 revision in CircleCI. Both native Linux 7.0 Netlink jobs must run the virtual-link cases, including namespace moves, bridge forwarding, and cleanup. The coverage merge and required workflow must pass.
+Resume note: Before starting E19, verify the final E18 revision in CircleCI. Both native Linux 7.0 Netlink jobs must pass IPv4 and IPv6 neighbor lifecycle and masked rule table selection. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -36,7 +36,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | Items | Application or container outcome and home | Required verification route |
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
-| E17–E19 | Extend `netlink/route` for private veth/bridge networks, neighbor/rule policy routing, lookups, and multiple next hops. Evaluate vishvananda/netlink internally. | Existing combined Netlink/native lane with independent connectivity and routing observations. |
+| E19 | Extend `netlink/route` with route lookups and multiple next hops. Evaluate vishvananda/netlink internally. | Existing combined Netlink/native lane with independent routing observations. |
 | E20–E23 | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane; disposable storage and configured hardware fixtures for enforcement. |
 | E23a | Extend `cgroup` to start a standard Go command directly in its owned delegation. Reuse Go's clone-into-cgroup startup internally. | Existing delegated lane, observing membership and accounting from the child's first action. |
 | E24 | Proposed `sched`: place worker threads on permitted CPUs. | Rootless bounded affinity children and native architecture lanes. |
@@ -65,7 +65,7 @@ For a proposed dependency, check current maintenance/release status, license, tr
 | --- | --- | --- |
 | Linux bindings | [golang.org/x/sys/unix](https://pkg.go.dev/golang.org/x/sys/unix) | Existing foundation; keep descriptor plumbing internal and preserve Linux errors. |
 | procfs/sysfs parsing | [prometheus/procfs](https://github.com/prometheus/procfs) | Existing private dependency; retain project-owned records and the current read-only/ownership contracts. |
-| Routing and virtual links | [vishvananda/netlink](https://github.com/vishvananda/netlink) | Evaluate complex link, neighbor, rule, and nexthop support for E17–E19 against the existing transport, namespace capture, deadline, and ACK/loss contracts. Reuse suitable implementation rather than rebuilding it solely to own the code. |
+| Routing | [vishvananda/netlink](https://github.com/vishvananda/netlink) | Evaluate lookup, multipath, and nexthop support for E19 against the existing transport, namespace capture, deadline, and ACK/loss contracts. Reuse suitable implementation where it preserves those contracts. |
 | Cgroup v2 | [containerd/cgroups](https://github.com/containerd/cgroups) | Evaluate v2 controller/resource operations for E20–E23. Preserve explicit delegation and prevent implicit systemd/ancestor/host-policy changes. |
 | Packet filtering and NAT | [google/nftables](https://github.com/google/nftables) | Compose for container/service networking beyond routing. A route API does not provide NAT/firewall policy; do not claim otherwise or silently build a policy engine into `netlink/route`. |
 | io_uring | Existing `x/sys/unix` bindings where available and upstream [liburing](https://github.com/axboe/liburing) as a reference | Implement queue/ABI work internally for E27–E29; do not use `giouring`. Establish Go buffer pinning, completion, concurrency, and close guarantees. liburing is an implementation/reference source, not permission to introduce a C runtime dependency. |
@@ -123,12 +123,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing network and cgroup facilities
-
-#### E18 — Add neighbor tables and policy-routing rules
-
-- **Implement:** Add typed list/mutate/listen operations for IPv4/IPv6 neighbors and routing rules, preserving Linux states, masks, selectors, actions, and unknown attributes. Keep namespace selection consistent with the existing connection-creation contract.
-- **Contracts:** Define add/replace/delete matching and wildcard behavior, dump interruption, notification loss, and field validity. Do not replay opaque observations as complete mutation requests or hide lossy notifications.
-- **Evidence:** Use the existing Netlink container lane for private-interface neighbor lifecycle and rule selection between private tables. Add public parser/fuzz fixtures for variable/nested attributes, and prove state through independent kernel observations.
 
 #### E19 — Add route lookup and multipath/nexthop operations
 
