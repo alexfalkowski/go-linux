@@ -19,7 +19,7 @@ func TestLinkDecoderPreservesLinuxFieldsAndUnknownAttributes(t *testing.T) {
 	link, err := route.ParseLink(message)
 	require.NoError(t, err)
 	require.Equal(t, route.Link{
-		Name: "fixture0", Kind: "future", Index: 42, HardwareType: test.RouteEthernetHardwareType,
+		Name: "fixture0", Kind: "future", Index: 42, MasterIndex: 17, HardwareType: test.RouteEthernetHardwareType,
 		MTU: 1400, Flags: route.Up | 1<<31, Change: route.Up, HardwareAddr: net.HardwareAddr{1, 2, 3, 4, 5, 6}, Attributes: attributes,
 	}, link)
 	event, err := route.ParseEvent(message)

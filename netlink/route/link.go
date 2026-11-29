@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"net"
 	"os"
+	"strings"
 
 	"github.com/alexfalkowski/go-linux/v2/netlink"
 	"golang.org/x/sys/unix"
@@ -50,6 +51,9 @@ type LinkKind string
 // Dummy creates a software dummy device. It may require the dummy kernel module.
 const Dummy LinkKind = "dummy"
 
+// Bridge creates a Linux Ethernet bridge with kernel defaults.
+const Bridge LinkKind = "bridge"
+
 // ParseLink decodes RTM_NEWLINK or RTM_DELLINK. Fixed fields and all attributes
 // are preserved; interpreted singleton fields must have valid widths/strings.
 // Unknown link kinds are retained. Malformed input matches netlink.ErrMalformed
@@ -62,7 +66,7 @@ func ParseLink(message netlink.Message) (Link, error) {
 	}
 
 	data := message.Data
-	attributes, err := nativeAttributes(data[unix.SizeofIfInfomsg:], unix.IFLA_IFNAME, unix.IFLA_MTU, unix.IFLA_ADDRESS, unix.IFLA_LINKINFO)
+	attributes, err := nativeAttributes(data[unix.SizeofIfInfomsg:], unix.IFLA_IFNAME, unix.IFLA_MTU, unix.IFLA_ADDRESS, unix.IFLA_LINKINFO, unix.IFLA_MASTER)
 	if err != nil {
 		return Link{}, err
 	}
@@ -94,6 +98,9 @@ type Link struct {
 	Attributes []netlink.Attribute
 	// Index is the positive Linux interface index.
 	Index int
+	// MasterIndex is the master interface index in the same namespace, or zero
+	// when the message does not report a master.
+	MasterIndex int
 	// MTU is IFLA_MTU in bytes, or zero when absent.
 	MTU uint32
 	// Flags preserves all ifi_flags bits, including unknown bits.
@@ -119,6 +126,14 @@ type LinkChange struct {
 	Change LinkFlags
 }
 
+// VethConfig names the two ends of a new virtual Ethernet pair.
+type VethConfig struct {
+	// Name identifies the first endpoint in the connection's network namespace.
+	Name string
+	// PeerName identifies the other endpoint in that same namespace.
+	PeerName string
+}
+
 // Links lists interfaces with RTM_GETLINK. Errors, interrupted dumps, or malformed
 // records return nil, never a partial list. Results are not an atomic snapshot.
 func (c *Conn) Links() ([]Link, error) {
@@ -135,16 +150,48 @@ func (c *Conn) Links() ([]Link, error) {
 	})
 }
 
-// AddLink creates a named Dummy link using RTM_NEWLINK with CREATE|EXCL. Other
-// kinds, invalid names, or names above 15 bytes match os.ErrInvalid before I/O.
+// AddLink creates a named Dummy or Bridge using RTM_NEWLINK with CREATE|EXCL.
+// Other kinds, invalid names, or names above 15 bytes match os.ErrInvalid.
 // The kernel assigns the index; list Links to observe it. No local resource is
 // returned, and an ambiguous exchange error cannot establish whether it exists.
 func (c *Conn) AddLink(name string, kind LinkKind) error {
-	if !validName(name) || kind != Dummy {
+	if !validName(name) || (kind != Dummy && kind != Bridge) {
+		return os.ErrInvalid
+	}
+	return c.addLink(name, kind, nil)
+}
+
+// AddVeth creates both endpoints in the connection's network namespace with
+// one exclusive create request. Names must be distinct, literal interface
+// names of at most 15 bytes. List Links to obtain the assigned indices.
+// Deleting either endpoint deletes the pair, including a peer moved elsewhere.
+// Closing the connection leaves the pair in place.
+func (c *Conn) AddVeth(config VethConfig) error {
+	validNames := validLiteralName(config.Name) && validLiteralName(config.PeerName)
+	if !validNames || config.Name == config.PeerName {
 		return os.ErrInvalid
 	}
 
-	info, err := netlink.MarshalAttributes([]netlink.Attribute{{Type: unix.IFLA_INFO_KIND, Data: append([]byte(kind), 0)}})
+	peer, err := appendAttributes(make([]byte, unix.SizeofIfInfomsg), []netlink.Attribute{
+		{Type: unix.IFLA_IFNAME, Data: append([]byte(config.PeerName), 0)},
+	})
+	if err != nil {
+		return err
+	}
+	const vethInfoPeer = 1 // VETH_INFO_PEER in linux/veth.h, absent from x/sys/unix.
+	data, err := netlink.MarshalAttributes([]netlink.Attribute{{Type: vethInfoPeer, Data: peer}})
+	if err != nil {
+		return err
+	}
+	return c.addLink(config.Name, "veth", data)
+}
+
+func (c *Conn) addLink(name string, kind LinkKind, linkData []byte) error {
+	infoAttributes := []netlink.Attribute{{Type: unix.IFLA_INFO_KIND, Data: append([]byte(kind), 0)}}
+	if linkData != nil {
+		infoAttributes = append(infoAttributes, netlink.Attribute{Type: unix.IFLA_INFO_DATA | netlink.Nested, Data: linkData})
+	}
+	info, err := netlink.MarshalAttributes(infoAttributes)
 	if err != nil {
 		return err
 	}
@@ -173,8 +220,7 @@ func (c *Conn) ChangeLink(index int, change LinkChange) error {
 		return os.ErrInvalid
 	}
 
-	data := make([]byte, unix.SizeofIfInfomsg)
-	binary.NativeEndian.PutUint32(data[4:], uint32(index)) //nolint:gosec // Validated positive s32 index.
+	data := indexedLinkHeader(index)
 	binary.NativeEndian.PutUint32(data[8:], uint32(change.Flags))
 	binary.NativeEndian.PutUint32(data[12:], uint32(change.Change))
 
@@ -193,17 +239,56 @@ func (c *Conn) ChangeLink(index int, change LinkChange) error {
 	return c.execute(unix.RTM_NEWLINK, 0, data)
 }
 
+// SetLinkMaster attaches a link to a master such as a bridge. Both indices
+// must be positive, distinct, and relative to this connection's namespace.
+// Linux may detach the old master before rejecting the new one.
+func (c *Conn) SetLinkMaster(index, masterIndex int) error {
+	validIndices := validIndex(index) && validIndex(masterIndex)
+	if !validIndices || index == masterIndex {
+		return os.ErrInvalid
+	}
+	return c.setLinkMaster(index, masterIndex)
+}
+
+// ClearLinkMaster detaches a link from its current master. An already detached
+// link is accepted. The index must be positive and relative to this connection.
+func (c *Conn) ClearLinkMaster(index int) error {
+	if !validIndex(index) {
+		return os.ErrInvalid
+	}
+	return c.setLinkMaster(index, 0)
+}
+
+func (c *Conn) setLinkMaster(index, masterIndex int) error {
+	data, err := appendAttributes(indexedLinkHeader(index), []netlink.Attribute{
+		scalar(unix.IFLA_MASTER, uint32(masterIndex)), //nolint:gosec // A validated positive s32 index or zero for detach.
+	})
+	if err != nil {
+		return err
+	}
+	return c.execute(unix.RTM_SETLINK, 0, data)
+}
+
 // DeleteLink removes a positive interface index with RTM_DELLINK. Invalid
 // indices match os.ErrInvalid before I/O; the kernel decides removability.
-// Associated addresses and routes may be removed as a consequence.
+// Associated addresses and routes may be removed. Deleting a veth endpoint
+// deletes its peer, and deleting a bridge detaches its ports.
 func (c *Conn) DeleteLink(index int) error {
 	if !validIndex(index) {
 		return os.ErrInvalid
 	}
 
+	return c.execute(unix.RTM_DELLINK, 0, indexedLinkHeader(index))
+}
+
+func indexedLinkHeader(index int) []byte {
 	data := make([]byte, unix.SizeofIfInfomsg)
 	binary.NativeEndian.PutUint32(data[4:], uint32(index)) //nolint:gosec // Validated positive s32 index.
-	return c.execute(unix.RTM_DELLINK, 0, data)
+	return data
+}
+
+func validLiteralName(name string) bool {
+	return validName(name) && !strings.ContainsRune(name, '%')
 }
 
 func parseLinkKind(data []byte) (string, error) {
@@ -221,26 +306,38 @@ func parseLinkKind(data []byte) (string, error) {
 }
 
 func (l *Link) decodeAttributes() error {
-	var err error
 	for _, attribute := range l.Attributes {
-		switch attribute.ID() {
-		case unix.IFLA_IFNAME:
-			l.Name, err = attribute.String()
-			if err != nil {
-				return err
-			} else if !validName(l.Name) {
-				return netlink.ErrMalformed
-			}
-		case unix.IFLA_MTU:
-			l.MTU, err = attribute.Uint32()
-		case unix.IFLA_ADDRESS:
-			l.HardwareAddr = net.HardwareAddr(attribute.Data)
-		case unix.IFLA_LINKINFO:
-			l.Kind, err = parseLinkKind(attribute.Data)
-		}
-		if err != nil {
+		if err := l.decodeAttribute(attribute); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (l *Link) decodeAttribute(attribute netlink.Attribute) error {
+	var err error
+	switch attribute.ID() {
+	case unix.IFLA_IFNAME:
+		l.Name, err = attribute.String()
+		if err != nil {
+			return err
+		} else if !validName(l.Name) {
+			return netlink.ErrMalformed
+		}
+	case unix.IFLA_MTU:
+		l.MTU, err = attribute.Uint32()
+	case unix.IFLA_ADDRESS:
+		l.HardwareAddr = net.HardwareAddr(attribute.Data)
+	case unix.IFLA_LINKINFO:
+		l.Kind, err = parseLinkKind(attribute.Data)
+	case unix.IFLA_MASTER:
+		master, err := attribute.Uint32()
+		if err != nil {
+			return err
+		} else if !validIndex(int(master)) {
+			return netlink.ErrMalformed
+		}
+		l.MasterIndex = int(master)
+	}
+	return err
 }

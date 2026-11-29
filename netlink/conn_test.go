@@ -153,6 +153,7 @@ func TestIncompleteResponsesCloseTheConnection(t *testing.T) {
 			response, err := conn.Dump(request)
 			require.ErrorIs(t, err, tc.want)
 			require.False(t, response.Complete, "loss must never look like a completed dump")
+			require.True(t, conn.Closed())
 			require.Equal(t, before, test.DescriptorCount(t), "aborting a dump must close its descriptor")
 			_, err = conn.Dump(request)
 			require.ErrorIs(t, err, os.ErrClosed)

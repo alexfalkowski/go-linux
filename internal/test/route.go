@@ -3,13 +3,48 @@
 package test
 
 import (
+	"net"
+	"net/netip"
 	"testing"
 	"time"
 
+	"github.com/alexfalkowski/go-linux/v2/namespace"
 	"github.com/alexfalkowski/go-linux/v2/netlink"
 	"github.com/alexfalkowski/go-linux/v2/netlink/route"
 	"github.com/stretchr/testify/require"
 )
+
+// InNetworkNamespace runs a fixture on a dedicated thread in target. The
+// surrounding test must already run in a private network namespace child.
+func InNetworkNamespace(t *testing.T, target *namespace.Handle, operation func()) {
+	t.Helper()
+	LockedThread(t, func() {
+		require.NoError(t, target.Enter())
+		operation()
+	})
+}
+
+// InterfaceNames independently lists the kernel interface names visible through net.
+func InterfaceNames(t *testing.T) []string {
+	t.Helper()
+	interfaces, err := net.Interfaces()
+	require.NoError(t, err)
+	names := make([]string, 0, len(interfaces))
+	for _, iface := range interfaces {
+		names = append(names, iface.Name)
+	}
+	return names
+}
+
+// ListenUDP binds a test-owned IPv4 address and bounds its I/O.
+func ListenUDP(t *testing.T, address netip.Addr) *net.UDPConn {
+	t.Helper()
+	conn, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(address, 0)))
+	require.NoError(t, err)
+	Cleanup(t, conn)
+	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+	return conn
+}
 
 // Route opens a typed routing connection with cleanup and bounded request I/O.
 func Route(t *testing.T) *route.Conn {

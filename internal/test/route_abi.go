@@ -36,6 +36,7 @@ func RouteLinkRecord(tb testing.TB) (netlink.Message, []netlink.Attribute) {
 		{Type: unix.IFLA_IFNAME, Data: []byte("fixture0\x00")},
 		{Type: unix.IFLA_MTU, Data: binary.NativeEndian.AppendUint32(nil, 1400)},
 		{Type: unix.IFLA_ADDRESS, Data: []byte{1, 2, 3, 4, 5, 6}},
+		{Type: unix.IFLA_MASTER, Data: binary.NativeEndian.AppendUint32(nil, 17)},
 		{Type: unix.IFLA_LINKINFO, Data: info},
 		{Type: 300 | netlink.NetworkByteOrder, Data: []byte{9}},
 		{Type: 300, Data: []byte{8}},
@@ -137,7 +138,7 @@ func malformedRouteAttributes(tb testing.TB) []RouteFixture {
 	ip := netlink.Attribute{Type: unix.IFA_LOCAL, Data: []byte{192, 0, 2, 1}}
 	routeHeader := make([]byte, unix.SizeofRtMsg)
 	routeHeader[0] = unix.AF_INET
-	fixtures := make([]RouteFixture, 0, 20)
+	fixtures := make([]RouteFixture, 0, 22)
 	for _, tc := range []struct {
 		name       string
 		header     []byte
@@ -151,6 +152,10 @@ func malformedRouteAttributes(tb testing.TB) []RouteFixture {
 		{name: "link unterminated name", kind: unix.RTM_NEWLINK, header: link, attributes: []netlink.Attribute{{Type: unix.IFLA_IFNAME, Data: []byte("lo")}}},
 		{name: "link invalid name", kind: unix.RTM_NEWLINK, header: link, attributes: []netlink.Attribute{{Type: unix.IFLA_IFNAME, Data: []byte("bad/name\x00")}}},
 		{name: "link bad nest", kind: unix.RTM_NEWLINK, header: link, attributes: []netlink.Attribute{{Type: unix.IFLA_LINKINFO, Data: []byte{1}}}},
+		{name: "link master wrong width", kind: unix.RTM_NEWLINK, header: link, attributes: []netlink.Attribute{{Type: unix.IFLA_MASTER, Data: []byte{1}}}},
+		{name: "link master invalid index", kind: unix.RTM_NEWLINK, header: link, attributes: []netlink.Attribute{
+			{Type: unix.IFLA_MASTER, Data: binary.NativeEndian.AppendUint32(nil, 1<<31)},
+		}},
 		{name: "link wrong endian", kind: unix.RTM_NEWLINK, header: link, attributes: []netlink.Attribute{{Type: unix.IFLA_MTU | netlink.NetworkByteOrder, Data: make([]byte, 4)}}},
 		{name: "address missing IP", kind: unix.RTM_NEWADDR, header: address},
 		{name: "address duplicate IP", kind: unix.RTM_NEWADDR, header: address, attributes: []netlink.Attribute{ip, ip}},

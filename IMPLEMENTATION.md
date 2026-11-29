@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E17 — Add virtual links, bridges, and namespace moves**.
+Next: **E18 — Add neighbor tables and policy-routing rules**.
 
-Resume note: Before starting E17, verify the final E16 revision in CircleCI. Both native Linux 7.0 seccomp notification jobs must run live file injection with separate and atomic replies. The coverage merge and required workflow must pass.
+Resume note: Before starting E18, verify the final E17 revision in CircleCI. Both native Linux 7.0 Netlink jobs must run the virtual-link cases, including namespace moves, bridge forwarding, and cleanup. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -123,12 +123,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing network and cgroup facilities
-
-#### E17 — Add virtual links, bridges, and namespace moves
-
-- **Implement:** Extend `netlink/route` beyond dummy links with veth pair creation, bridge creation and membership, and link moves to a typed network namespace. Preserve original/unknown attributes when observing links and use typed mutation configurations.
-- **Contracts:** Express paired-link ownership, namespace-relative indices, rename/move side effects, acknowledgements, and partial failures. Keep concrete namespace integration from creating package cycles or raw descriptor accessors.
-- **Evidence:** Extend the existing private-network-namespace lane: create a pair, move an endpoint, configure a bridge, verify membership and connectivity using test-owned endpoints, and clean up from each lifetime boundary. Do not modify the host network or infer link movement from a successful ACK alone.
 
 #### E18 — Add neighbor tables and policy-routing rules
 
