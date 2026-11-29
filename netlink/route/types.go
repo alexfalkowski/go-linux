@@ -13,8 +13,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Family selects an IP address family. Only IPv4 and IPv6 are accepted inputs;
-// zero is invalid, so a dump never silently mixes other routing families.
+// Family identifies an IP address family. Use IPv4 or IPv6 to select a family;
+// family-independent nexthop groups use zero.
 type Family uint8
 
 // IPv4 selects AF_INET.
@@ -84,6 +84,10 @@ func (f Family) valid() bool {
 
 func validIndex(index int) bool {
 	return index > 0 && index <= math.MaxInt32
+}
+
+func validOptionalIndex(index int) bool {
+	return index == 0 || validIndex(index)
 }
 
 func validName(name string) bool {

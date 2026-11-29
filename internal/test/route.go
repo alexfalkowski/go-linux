@@ -96,6 +96,15 @@ func RouteLink(t *testing.T, conn *route.Conn, name string) route.Link {
 	return route.Link{}
 }
 
+// RouteDummy creates an active dummy interface in the test's private network namespace.
+func RouteDummy(t *testing.T, conn *route.Conn, name string) int {
+	t.Helper()
+	require.NoError(t, conn.AddLink(name, route.Dummy))
+	index := RouteLink(t, conn, name).Index
+	require.NoError(t, conn.ChangeLink(index, route.LinkChange{Flags: route.Up, Change: route.Up}))
+	return index
+}
+
 // RouteAddress observes an address identified by its interface and prefix.
 // Other configuration fields remain for the scenario's behavioral assertions.
 func RouteAddress(t *testing.T, conn *route.Conn, family route.Family, config route.AddressConfig) route.Address {

@@ -66,3 +66,18 @@ func (c *Conn) execute(kind uint16, flags netlink.Flags, data []byte) error {
 	_, err := c.conn.Execute(netlink.Message{Header: netlink.Header{Type: kind, Flags: flags}, Data: data})
 	return err
 }
+
+func (c *Conn) request(kind, replyKind uint16, data []byte) (netlink.Message, error) {
+	if c.conn == nil {
+		return netlink.Message{}, os.ErrInvalid
+	}
+
+	response, err := c.conn.Execute(netlink.Message{Header: netlink.Header{Type: kind}, Data: data})
+	if err != nil {
+		return netlink.Message{}, err
+	}
+	if len(response.Messages) != 1 || response.Messages[0].Header.Type != replyKind {
+		return netlink.Message{}, netlink.ErrUnexpectedReply
+	}
+	return response.Messages[0], nil
+}

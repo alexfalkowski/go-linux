@@ -5,12 +5,14 @@ package netlink_test
 import (
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/netlink"
+	"github.com/alexfalkowski/go-linux/v2/netlink/route"
 	"github.com/alexfalkowski/go-linux/v2/socket"
 	"github.com/stretchr/testify/require"
 )
@@ -89,6 +91,33 @@ func TestKernelUnmatchedAcknowledgementsCloseConnection(t *testing.T) {
 			require.Equal(t, before, test.Descriptors(t), "unmatched kernel replies must close their connection")
 		})
 	}
+}
+
+func TestKernelRewritesCreateReplaceAcknowledgementForIPv6Multipath(t *testing.T) {
+	if !test.NetworkNamespace(t) {
+		return
+	}
+	routes := test.Route(t)
+	first := test.RouteDummy(t, routes, "uplink0")
+	second := test.RouteDummy(t, routes, "uplink1")
+	prefix := netip.MustParsePrefix("2001:db8:1::/64")
+	require.NoError(t, routes.AddRoute(route.RouteConfig{
+		Destination: prefix, Gateway: netip.MustParseAddr("fe80::3"), Index: first,
+	}))
+	conn := test.Netlink(t, socket.Route, netlink.Options{})
+	request := test.NetlinkIPv6MultipathRoute(t, prefix, [2]int{first, second})
+	request.Header.Flags = netlink.Create | netlink.Replace
+
+	response, err := conn.Execute(request)
+	require.NoError(t, err)
+	require.True(t, response.Complete)
+	require.NotNil(t, response.Acknowledgement)
+	require.NotNil(t, response.Acknowledgement.Request)
+	require.Equal(t, netlink.Request|netlink.Acknowledge|netlink.Create, response.Acknowledgement.Request.Flags)
+
+	followup, err := conn.Dump(test.NetlinkLinkDump())
+	require.NoError(t, err)
+	require.True(t, followup.Complete)
 }
 
 func TestKernelSuccessAcknowledgementDoesNotCompleteADump(t *testing.T) {

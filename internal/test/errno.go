@@ -67,6 +67,9 @@ const ErrNoData = syscall.ENODATA
 // ErrNoDevice preserves Linux ENODEV for exact error assertions.
 const ErrNoDevice = syscall.ENODEV
 
+// ErrNetworkUnreachable preserves Linux ENETUNREACH for exact error assertions.
+const ErrNetworkUnreachable = syscall.ENETUNREACH
+
 // ErrNotExist preserves Linux ENOENT for exact error assertions.
 const ErrNotExist = syscall.ENOENT
 

@@ -39,6 +39,9 @@ const IPv4RuleGroup Group = unix.RTNLGRP_IPV4_RULE
 // IPv6RuleGroup subscribes to IPv6 policy-routing rules (RTNLGRP_IPV6_RULE).
 const IPv6RuleGroup Group = unix.RTNLGRP_IPV6_RULE
 
+// NexthopGroup subscribes to nexthop object changes (RTNLGRP_NEXTHOP).
+const NexthopGroup Group = unix.RTNLGRP_NEXTHOP
+
 // EventType preserves the Linux RTM_* notification message type.
 type EventType uint16
 
@@ -72,6 +75,12 @@ const NewRule EventType = unix.RTM_NEWRULE
 // DelRule reports removal of an IPv4 or IPv6 policy-routing rule.
 const DelRule EventType = unix.RTM_DELRULE
 
+// NewNexthop reports creation or replacement of a nexthop object.
+const NewNexthop EventType = unix.RTM_NEWNEXTHOP
+
+// DelNexthop reports removal of a nexthop object.
+const DelNexthop EventType = unix.RTM_DELNEXTHOP
+
 // ParseEvent decodes one supported routing notification. Exactly one record
 // pointer is set on success. Unsupported types match netlink.ErrUnexpectedReply;
 // malformed records match netlink.ErrMalformed. Attribute bytes borrow input.
@@ -92,6 +101,8 @@ func ParseEvent(message netlink.Message) (Event, error) {
 		event.Neighbor, err = parseEventRecord(message, ParseNeighbor)
 	case NewRule, DelRule:
 		event.Rule, err = parseEventRecord(message, ParseRule)
+	case NewNexthop, DelNexthop:
+		event.Nexthop, err = parseEventRecord(message, ParseNexthop)
 	default:
 		return Event{}, netlink.ErrUnexpectedReply
 	}
@@ -121,6 +132,8 @@ type Event struct {
 	Neighbor *Neighbor
 	// Rule is set only for NewRule/DelRule.
 	Rule *Rule
+	// Nexthop is set only for NewNexthop/DelNexthop.
+	Nexthop *Nexthop
 	// Type distinguishes NEW (including change) from DEL notifications.
 	Type EventType
 }
@@ -138,7 +151,7 @@ func Listen(options netlink.Options, groups ...Group) (*Listener, error) {
 	for _, group := range groups {
 		switch group {
 		case LinkGroup, IPv4AddressGroup, IPv6AddressGroup, IPv4RouteGroup, IPv6RouteGroup,
-			NeighborGroup, IPv4RuleGroup, IPv6RuleGroup:
+			NeighborGroup, IPv4RuleGroup, IPv6RuleGroup, NexthopGroup:
 			ids = append(ids, uint32(group))
 		default:
 			return nil, os.ErrInvalid
@@ -164,8 +177,9 @@ type Listener struct {
 // leave the listener open. ENOBUFS, netlink.ErrTruncated, or unsupported/malformed
 // notifications require resynchronization over a separate Conn. No atomic
 // subscribe-plus-dump handshake or automatic recovery is promised.
-// Bridge forwarding database messages share NeighborGroup and are skipped.
-// A datagram containing only those messages returns an empty slice.
+// It skips bridge forwarding database messages on NeighborGroup and resilient
+// nexthop bucket updates on NexthopGroup. A datagram containing only skipped
+// messages returns an empty slice.
 func (l *Listener) ReadEvents() ([]Event, error) {
 	if l.listener == nil {
 		return nil, os.ErrInvalid
@@ -176,7 +190,10 @@ func (l *Listener) ReadEvents() ([]Event, error) {
 		return nil, err
 	}
 
-	return parseMessages(slices.DeleteFunc(messages, bridgeNeighborMessage), ParseEvent)
+	messages = slices.DeleteFunc(messages, func(message netlink.Message) bool {
+		return bridgeNeighborMessage(message) || message.Header.Type == unix.RTM_NEWNEXTHOPBUCKET
+	})
+	return parseMessages(messages, ParseEvent)
 }
 
 func bridgeNeighborMessage(message netlink.Message) bool {
