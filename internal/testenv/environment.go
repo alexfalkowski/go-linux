@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/cgroup"
+	"github.com/alexfalkowski/go-linux/v2/seccomp"
 )
 
 // PrerequisitePolicy controls unavailable prerequisites for selected coverage.
@@ -29,7 +30,7 @@ const FailUnavailable PrerequisitePolicy = 1
 
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
-	// Profile selects rootless (the default), namespaces, or cgroup coverage.
+	// Profile selects rootless (the default), namespaces, cgroup, or seccomp-notify coverage.
 	Profile string
 
 	// Delegation is an explicitly supplied cgroup v2 subtree for live tests.
@@ -86,6 +87,9 @@ type Report struct {
 	// NamespaceError retains a failed creation/mapping probe's error, if any.
 	NamespaceError string `json:"namespace_error,omitempty"`
 
+	// SeccompNotifyProbe reports discovery of SECCOMP_RET_USER_NOTIF when selected.
+	SeccompNotifyProbe string `json:"seccomp_notify_probe,omitempty"`
+
 	// Skip explains an unavailable optional selected profile; otherwise it is empty.
 	Skip string `json:"skip,omitempty"`
 
@@ -115,12 +119,12 @@ func FromEnvironment() (Options, error) {
 	return normalize(options)
 }
 
-// Check observes the host and probes user/mount/network namespace creation in a
-// bounded subprocess, or inspects an explicitly selected cgroup delegation. It
-// never changes the calling process's namespaces, cgroup, or host policy. An
-// optional known prerequisite denial is recorded in Skip; unexpected errors and
-// runner identity mismatches always fail. Cgroup discovery establishes readable
-// identity/controller files only; live tests must verify mutation permissions.
+// Check observes the host and probes the selected profile's prerequisites.
+// The namespace probe runs in a bounded subprocess. Check never changes the
+// calling process's namespaces, cgroup, or host policy. Known unavailable
+// prerequisites can be recorded in Skip for optional runs. Unexpected errors
+// and runner identity mismatches always fail. Cgroup discovery checks readable
+// identity and controller files. Live tests verify mutation permissions.
 func Check(options Options) (Report, error) {
 	options, err := normalize(options)
 	if err != nil {
@@ -134,8 +138,11 @@ func Check(options Options) (Report, error) {
 	if err := checkRunner(report, options); err != nil {
 		return report, err
 	}
-	if options.Profile == "cgroup" {
+	switch options.Profile {
+	case "cgroup":
 		return checkDelegation(report, options)
+	case "seccomp-notify":
+		return checkSeccompNotify(report, options)
 	}
 
 	err = probeNamespaces()
@@ -172,9 +179,9 @@ func normalize(options Options) (Options, error) {
 		options.Kernel = "supported"
 	}
 	switch options.Profile {
-	case "rootless", "namespaces", "cgroup":
+	case "rootless", "namespaces", "cgroup", "seccomp-notify":
 	default:
-		return Options{}, errors.New("profile must be rootless, namespaces, or cgroup")
+		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, or seccomp-notify")
 	}
 	switch options.Architecture {
 	case "", "amd64", "arm64":
@@ -198,6 +205,26 @@ func checkDelegationPath(path string) error {
 		return errors.New("delegation must be an absolute cgroup v2 path")
 	}
 	return nil
+}
+
+func checkSeccompNotify(report Report, options Options) (Report, error) {
+	available, err := seccomp.ActionAvailable(seccomp.Notify)
+	if err != nil {
+		report.SeccompNotifyProbe = "error"
+		return report, err
+	}
+	if !available {
+		const reason = "profile=seccomp-notify requires SECCOMP_RET_USER_NOTIF"
+		report.SeccompNotifyProbe = "unavailable"
+		if options.Required() {
+			return report, errors.New(reason)
+		}
+		report.Skip = reason
+		return report, nil
+	}
+
+	report.SeccompNotifyProbe = "available"
+	return report, nil
 }
 
 func checkDelegation(report Report, options Options) (Report, error) {

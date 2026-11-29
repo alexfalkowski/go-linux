@@ -56,7 +56,8 @@ type Options struct {
 
 // Load attaches this filter using seccomp(SECCOMP_SET_MODE_FILTER). Lock the
 // goroutine before calling and never unlock it, even after failure. Nil/zero
-// filters and invalid options match os.ErrInvalid before any change.
+// filters, invalid options, and filters containing Notify match os.ErrInvalid
+// before any change. Use Listen for a filter containing Notify.
 // SetNoNewPrivileges can set the privilege bit even if Load fails. Successful
 // attachment is irreversible.
 // Repeated loads stack filters and can reach Linux's aggregate instruction limit.
@@ -64,6 +65,9 @@ type Options struct {
 // SynchronizationError. There is no retry or weaker-scope fallback.
 func (filter *Filter) Load(options Options) error {
 	if filter == nil || len(filter.program) == 0 {
+		return os.NewSyscallError("seccomp load", os.ErrInvalid)
+	}
+	if filter.notifies {
 		return os.NewSyscallError("seccomp load", os.ErrInvalid)
 	}
 
@@ -76,33 +80,41 @@ func (filter *Filter) Load(options Options) error {
 	default:
 		return os.NewSyscallError("seccomp load", os.ErrInvalid)
 	}
-	unknownFlags := options.Flags & ^LogNonAllow != 0
-	invalidPrivileges := options.Privileges > SetNoNewPrivileges
-	if unknownFlags || invalidPrivileges {
+	if !options.validPolicy() {
 		return os.NewSyscallError("seccomp load", os.ErrInvalid)
 	}
 	flags |= uintptr(options.Flags)
 
-	if options.Privileges == SetNoNewPrivileges {
-		if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
-			return os.NewSyscallError("prctl(PR_SET_NO_NEW_PRIVS)", err)
-		}
-	}
-
-	return filter.attach(flags)
-}
-
-func (filter *Filter) attach(flags uintptr) error {
-	program := unix.SockFprog{Len: uint16(len(filter.program)), Filter: &filter.program[0]} //nolint:gosec // New bounds length below 4096.
-	result, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, flags, uintptr(unsafe.Pointer(&program)))
-	runtime.KeepAlive(filter)
-	if errno != 0 {
-		return os.NewSyscallError("seccomp(SECCOMP_SET_MODE_FILTER)", errno)
+	result, err := filter.attach(flags, options.Privileges)
+	if err != nil {
+		return err
 	}
 	if result != 0 {
 		return &SynchronizationError{ThreadID: int(result)}
 	}
 	return nil
+}
+
+func (options Options) validPolicy() bool {
+	knownFlags := options.Flags & ^LogNonAllow == 0
+	validPrivileges := options.Privileges <= SetNoNewPrivileges
+	return knownFlags && validPrivileges
+}
+
+func (filter *Filter) attach(flags uintptr, privileges PrivilegePolicy) (uintptr, error) {
+	if privileges == SetNoNewPrivileges {
+		if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+			return 0, os.NewSyscallError("prctl(PR_SET_NO_NEW_PRIVS)", err)
+		}
+	}
+
+	program := unix.SockFprog{Len: uint16(len(filter.program)), Filter: &filter.program[0]} //nolint:gosec // New bounds length below 4096.
+	result, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, flags, uintptr(unsafe.Pointer(&program)))
+	runtime.KeepAlive(filter)
+	if errno != 0 {
+		return 0, os.NewSyscallError("seccomp(SECCOMP_SET_MODE_FILTER)", errno)
+	}
+	return result, nil
 }
 
 // SynchronizationError reports the thread whose filter tree refused TSYNC.

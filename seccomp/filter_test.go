@@ -50,7 +50,7 @@ func TestNewRejectsInvalidPrograms(t *testing.T) {
 		"ignored true field":   {{Code: seccomp.LoadConstant, Jt: 1}, allow},
 		"ignored false field":  {{Code: seccomp.Return, Jf: 1, K: uint32(seccomp.Allow)}},
 		"unknown action":       {{Code: seccomp.Return, K: 0x12340000}},
-		"user notification":    {{Code: seccomp.Return, K: 0x7fc00000}},
+		"notification data":    {{Code: seccomp.Return, K: uint32(seccomp.Notify) | 1}},
 		"ignored return data":  {{Code: seccomp.Return, K: uint32(seccomp.Allow) | 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -145,7 +145,9 @@ func TestLoadRejectsNilAndZeroFilters(t *testing.T) {
 }
 
 func TestActionAvailability(t *testing.T) {
-	for _, action := range []seccomp.Action{seccomp.KillProcess, seccomp.KillThread, seccomp.Trap, seccomp.Errno, seccomp.Trace, seccomp.Log, seccomp.Allow} {
+	for _, action := range []seccomp.Action{
+		seccomp.KillProcess, seccomp.KillThread, seccomp.Trap, seccomp.Errno, seccomp.Trace, seccomp.Log, seccomp.Allow,
+	} {
 		available, err := seccomp.ActionAvailable(action)
 		require.NoError(t, err, "action=%#x", action)
 		require.True(t, available, "baseline action=%#x", action)
@@ -153,7 +155,7 @@ func TestActionAvailability(t *testing.T) {
 }
 
 func TestActionAvailabilityRejectsDataAndUnknownActions(t *testing.T) {
-	for _, action := range []seccomp.Action{seccomp.Errno | 1, seccomp.Allow | 1, 0x12340000, 0x7fc00000} {
+	for _, action := range []seccomp.Action{seccomp.Errno | 1, seccomp.Allow | 1, seccomp.Notify | 1, 0x12340000} {
 		available, err := seccomp.ActionAvailable(action)
 		require.ErrorIs(t, err, os.ErrInvalid, "action=%#x", action)
 		require.False(t, available)

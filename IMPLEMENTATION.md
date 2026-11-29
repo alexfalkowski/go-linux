@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E15 — Add seccomp notification listeners and responses**.
+Next: **E16 — Add seccomp notification file injection**.
 
-Resume note: Before starting E15, confirm the final E14a revision's required CircleCI jobs and coverage merge. Both native Linux 7.0 rootless jobs must exercise subreaper state and inheritance, orphan adoption, and zombie collection. Both namespace jobs must pass the PID 1 signal-forwarding and descendant-reaping scenario.
+Resume note: Before starting E16, verify the final E15 revision in CircleCI. Both native Linux 7.0 seccomp notification jobs must exercise live supervisor/target exchange and listener shutdown. The required workflow and coverage merge must pass with both new coverage partitions.
 
 ## Objective and scope
 
@@ -36,7 +36,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | Items | Application or container outcome and home | Required verification route |
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
-| E15–E16 | Extend `seccomp` for syscall mediation and target file injection. | New required notification lane with real supervisor/target exchange and isolated container/native paths. |
+| E16 | Extend `seccomp` to inject open files into a waiting target. | Required seccomp notification lane with separate and atomic responses. |
 | E17–E19 | Extend `netlink/route` for private veth/bridge networks, neighbor/rule policy routing, lookups, and multiple next hops. Evaluate vishvananda/netlink internally. | Existing combined Netlink/native lane with independent connectivity and routing observations. |
 | E20–E23 | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane; disposable storage and configured hardware fixtures for enforcement. |
 | E23a | Extend `cgroup` to start a standard Go command directly in its owned delegation. Reuse Go's clone-into-cgroup startup internally. | Existing delegated lane, observing membership and accounting from the child's first action. |
@@ -70,7 +70,7 @@ For a proposed dependency, check current maintenance/release status, license, tr
 | Cgroup v2 | [containerd/cgroups](https://github.com/containerd/cgroups) | Evaluate v2 controller/resource operations for E20–E23. Preserve explicit delegation and prevent implicit systemd/ancestor/host-policy changes. |
 | Packet filtering and NAT | [google/nftables](https://github.com/google/nftables) | Compose for container/service networking beyond routing. A route API does not provide NAT/firewall policy; do not claim otherwise or silently build a policy engine into `netlink/route`. |
 | io_uring | Existing `x/sys/unix` bindings where available and upstream [liburing](https://github.com/axboe/liburing) as a reference | Implement queue/ABI work internally for E27–E29; do not use `giouring`. Establish Go buffer pinning, completion, concurrency, and close guarantees. liburing is an implementation/reference source, not permission to introduce a C runtime dependency. |
-| Seccomp | Existing project filter code; [libseccomp-golang](https://github.com/seccomp/libseccomp-golang) for comparison | Compare notification support for E15–E16, including native-library/cgo requirements. Preserve the current pure-Go support contract and existing filter semantics; an external binding is not automatically a suitable backend. |
+| Seccomp | Existing pure-Go filter and listener code; [libseccomp-golang](https://github.com/seccomp/libseccomp-golang) for comparison | Use the listener's existing ownership and ioctl conventions for file injection. Preserve the pure-Go build and existing filter semantics. |
 | Container lifecycle | [OCI Linux configuration](https://github.com/opencontainers/runtime-spec/blob/main/config-linux.md) and [runc](https://github.com/opencontainers/runc) | Use as contract/implementation references for isolation, resources, credentials, and root filesystems. Do not add a whole container runtime as a dependency merely to expose an individual kernel operation. |
 | Complete checkpoint/restore | [go-criu](https://github.com/checkpoint-restore/go-criu) and CRIU | Compose through the supported checkpoint interface if needed. E36–E37 own fault-handling primitives; they do not implement full process checkpoint/restore or make an external CRIU installation a default library requirement. |
 | eBPF | [cilium/ebpf](https://github.com/cilium/ebpf) | Selected long-term internal backend for E32–E33. Keep dependency types and descriptors private; own resource lifetimes, cgroup integration, verifier diagnostics, and bounded event reading. Reuse upstream loading/BTF/relocation support. |
@@ -110,12 +110,13 @@ make verify-rootless-container image=alexfalkowski/go:5.27 arch=amd64 package=fi
 make verify-mount-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-netlink-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-namespace-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-seccomp-notify-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-cgroup-container image=alexfalkowski/go:5.27 arch=amd64
 ```
 
 Select the matching launcher; these are alternatives for different scopes, not a checklist to run for every item. The existing fanotify and clock-change launchers remain available for changes affecting those packages. Clock changes require an explicitly disposable VM. Container launchers perform dependency setup and can write vendor/report files; use a writable disposable checkout if necessary, without changing ownership of unrelated work.
 
-Use `kernel=supported` for local runs on any supported newer kernel. Add `kernel=7.0` on an actual Linux 7.0 host to collect exact-baseline evidence. A container image does not supply a different kernel. The rootless, Netlink, namespace, cgroup, and mount CI matrices require exact Linux 7.0. All required native amd64 and arm64 matrices remain gates. New core facility lanes must also establish the Linux 7.0 baseline on both native architectures. Newer optional-feature runs supplement those results.
+Use `kernel=supported` for local runs on any supported newer kernel. Add `kernel=7.0` on an actual Linux 7.0 host to collect exact-baseline evidence. A container image does not supply a different kernel. The rootless, Netlink, namespace, seccomp notification, cgroup, and mount CI matrices require exact Linux 7.0. All required native amd64 and arm64 matrices remain gates. New core facility lanes must also establish the Linux 7.0 baseline on both native architectures. Newer optional-feature runs supplement those results.
 
 For a new facility whose live operations do not fit the existing lanes, its first implementation item must add a repository-defined verification target and matching local/container/CI path. Future names such as `verify-uring-container` are proposals, not currently available commands. Extend `internal/testenv`, explicit profile selection, container prerequisites, `.circleci/config.yml`, script lint inputs, and `scripts/coverage-workspace` together where needed. Keep new live suites selected deliberately so ordinary rootless runs do not acquire privileges or mutate shared state. Use narrowly justified syscall permissions; do not weaken the pinned rootless profile globally to obtain a pass.
 
@@ -124,12 +125,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing mount, process, and security facilities
-
-#### E15 — Add seccomp notification listeners and responses
-
-- **Implement:** Extend `seccomp` with USER_NOTIF filters, new-listener loading, notification-size negotiation, owned listeners, receive/respond, and ID validation using the [notification ABI](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html). Preserve existing filter-loading behavior and its synchronization rules.
-- **Contracts:** Keep notification IDs, target TIDs, scalar arguments, target exit, response errno/value encoding, and interruption explicit. Establish genuine close/interruption behavior before adding deadlines. Continuing a syscall does not provide a race-free pointer/path authorization mechanism.
-- **Evidence:** Use bounded supervisor/target processes for actual interception, synthetic returns/errors, continuation, stale IDs, target exit, and listener cleanup. Required CI must exercise live notification exchange, not only filter construction; use isolated security verification without filtering the parent test runner.
 
 #### E16 — Add seccomp notification file injection
 

@@ -4,7 +4,7 @@
 
 ## Good for
 
-Good for restricting the native syscalls a workload may invoke. [runc applies seccomp policies during container setup](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md); callers must choose filters that accommodate both the workload and the Go runtime.
+Good for restricting the native syscalls a workload may invoke and delegating selected syscalls to a userspace supervisor. Callers choose filters that accommodate both the workload and the Go runtime. [runc threat model](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md).
 
 ## Construct a native program
 
@@ -54,7 +54,7 @@ if err := filter.Load(options); err != nil {
 
 `Privileges: seccomp.SetNoNewPrivileges` requests that Load set the calling thread's irreversible bit before attaching the filter. That change persists even if the subsequent seccomp call fails, including a TSYNC conflict. Successful TSYNC propagates the bit when it is set on the loading thread. By default, Load preserves the bit and requires that it already be set or that the caller have CAP_SYS_ADMIN. Invalid filters or options fail before any change. `Flags: seccomp.LogNonAllow` requests SECCOMP_FILTER_FLAG_LOG. Actual audit records depend on administrator policy.
 
-Successful loads are irreversible. Repeated calls stack filters, subject to the kernel's aggregate instruction limit; an Allow result cannot override an earlier higher-precedence denial. There is no descriptor, `Close`, unload, automatic restoration, or success idempotency. `Filter` is immutable, owns a copy of its instructions, and may be shared by concurrent loads; kernel policy still needs caller coordination. Use a pointer and do not copy it after use. Nil and zero filters cannot be loaded.
+Successful loads are irreversible. Repeated calls stack filters, subject to the kernel's aggregate instruction limit. An Allow result leaves earlier higher-precedence denials in force. `Filter` is immutable, owns a copy of its instructions, and may be shared by concurrent loads. Kernel policy still needs caller coordination. Use a pointer and do not copy it after use. Nil and zero filters cannot be loaded.
 
 ## Instructions and actions
 
@@ -70,13 +70,46 @@ The bounded representation supports aligned native-endian 32-bit absolute loads,
 | `KillThread` | Terminate only the triggering thread. Data must be zero. This can strand locks and corrupt runtime state; prefer KillProcess for termination. |
 | `Trap` | Deliver synchronous SIGSYS without executing the syscall; data is si_errno. Go's synchronous fatal-signal path terminates the process; this package installs no signal handler. |
 | `Errno` | Skip the syscall and return data as errno, clamped by Linux to 4095. Zero reports success without performing the operation. |
+| `Notify` | Delegate the syscall to a userspace listener. Data must be zero. Load through `Listen`. |
 | `Trace` | Notify an external PTRACE_O_TRACESECCOMP tracer with data, or return ENOSYS when no tracer is attached. This package manages no tracer. |
 | `Log` | Allow and request logging, subject to host policy. Data must be zero. |
 | `Allow` | Allow unless another stacked filter has higher precedence. Data must be zero. |
 
-`ActionAvailable` probes a single named action without data; it returns false without an error for kernel EOPNOTSUPP, and preserves other failures. Unknown actions and user notification are rejected during construction instead of relying on Linux's fatal unknown-action behavior. Notification listeners/brokers, strict mode, speculative-execution opt-out, and a policy compiler remain outside this package.
+`ActionAvailable` probes a single named action without data. It returns false without an error for kernel EOPNOTSUPP and preserves other failures. Construction rejects unknown actions.
 
-Against the [Linux 7.0 seccomp UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/seccomp.h), the loader exposes TSYNC and LOG only. NEW_LISTENER, notification-size queries, receive/respond/ID-validation/ADDFD ioctls, listener flags, and WAIT_KILLABLE_RECV are absent. TSYNC_ESRCH is not selected: synchronization conflicts retain the documented refusing-TID result. There is no notification descriptor hidden behind an existing `Filter` operation.
+## Supervise selected syscalls
+
+To adapt the filter above, set `K` in the `seccomp.Errno` return instruction to `uint32(seccomp.Notify)`. Replace the entire old value, including the `unix.EACCES` bits, because Notify requires zero return data. Use `Filter.Listen` for a program containing Notify and `Filter.Load` for programs without it. For a separate workload, a dedicated locked goroutine can install the filter and start an ordinary `exec.Cmd` synchronously, then exit while the supervisor retains the listener:
+
+```go
+// Run startWorker on a dedicated goroutine.
+func startWorker(filter *seccomp.Filter, command *exec.Cmd) (*seccomp.Listener, error) {
+    runtime.LockOSThread() // Keep the thread locked until this goroutine exits.
+    listener, err := filter.Listen(seccomp.Options{
+        Synchronization: seccomp.CallingThread,
+        Privileges:      seccomp.SetNoNewPrivileges,
+    })
+    if err != nil {
+        return nil, err
+    }
+    if err := command.Start(); err != nil {
+        return nil, errors.Join(err, listener.Close())
+    }
+    return listener, nil
+}
+```
+
+The workload inherits the filter during clone and exec. The listener stays in the supervisor because it is close-on-exec. Keep the supervisor and its loader's startup path able to perform their own system calls. The loader negotiates the kernel notification ABI before changing no-new-privileges or installing the filter. Listener creation requires `CallingThread` and preserves kernel errors, including EBUSY if the loading thread's filter ancestry already has a listener.
+
+Call `Receive` to obtain a notification ID, the target TID as seen in the receiver's PID namespace, the audit architecture and syscall number, the instruction pointer, and six raw scalar registers. The TID is zero when the target is outside that namespace's view. `ValidateID` checks whether a received request still awaits a reply. A successful check is a point-in-time observation, and target exit or signal interruption can make a later reply return ENOENT.
+
+- `Respond(id, value)` skips the syscall and returns a signed 64-bit value. Linux reserves values from -4095 through -1 for errno.
+- `RespondError(id, errno)` skips the syscall and returns a positive Linux errno from 1 through 4095 to the target.
+- `Continue(id)` lets the kernel execute the original syscall. A target may change bytes addressed by its arguments while the syscall is intercepted. Keep authorization in the kernel and use independent policy to enforce memory- or path-sensitive restrictions. When Notify and Trace both match, Notify takes precedence and continuing produces no seccomp event for the tracer. Keep Trace-mediated syscalls outside overlapping Notify rules or enforce required denials with a higher-precedence kernel action.
+
+The caller coordinates single replies when workers share a listener. `Receive` blocks an OS thread and preserves EINTR if the kernel interrupts it. ENOENT can mean a request vanished before delivery or the filter has no remaining target threads. `Close` makes the local listener unusable for new operations. An already blocked `Receive` retains its reference until the ioctl returns, so arrange for the workload to exit or another kernel event to release the wait. When the final reference is released, pending and future Notify results return ENOSYS. The filter stays installed.
+
+Notification file injection, listener flags, WAIT_KILLABLE_RECV, TSYNC_ESRCH, strict mode, speculative-execution opt-out, and policy compilation are outside the exposed operations. [Linux 7.0 seccomp UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/seccomp.h), [seccomp_unotify(2)](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html).
 
 ## Runtime, inheritance, and errors
 
@@ -84,6 +117,6 @@ A valid filter can crash or deadlock Go by denying scheduler, futex, memory, sig
 
 When clone/fork and exec are allowed, descendants inherit the creating thread's filter tree; exec preserves it, and no-new-privileges prevents ordinary exec privilege gains. Existing separate processes are unaffected. Use standard `os/exec`, synchronously on the locked goroutine when inheritance depends on that thread. There is no raw fork wrapper or child-start hook in this package.
 
-Package validation errors match `os.ErrInvalid` through `os.SyscallError`. Kernel EPERM, EACCES, EINVAL, ENOSYS, resource errors, and policy-denied probes remain distinguishable with `errors.Is`/`errors.As`. A positive refusing TID is a `SynchronizationError`, not successful loading or a fabricated errno. The package never retries a failed irreversible operation or weakens the requested policy.
+Use `errors.Is(err, os.ErrInvalid)` to identify package validation errors. Kernel EPERM, EACCES, EINVAL, ENOSYS, resource errors, and policy-denied probes remain distinguishable with `errors.Is`/`errors.As`. Use `errors.As` to obtain a `SynchronizationError` and its refusing TID. The package never retries a failed irreversible operation or weakens the requested policy.
 
 See [design decisions](agents/accepted-design/seccomp.md) and [verification](verification.md#seccomp-verification).
