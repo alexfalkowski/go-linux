@@ -34,6 +34,21 @@ func OpenNamespace(t *testing.T, path string) *namespace.Handle {
 	return handle
 }
 
+// RefuseNamespaceTypeQuery returns EPERM for NS_GET_NSTYPE on the current
+// thread of a bounded MoveLink fixture child. The thread stays locked on exit.
+func RefuseNamespaceTypeQuery(t *testing.T) {
+	t.Helper()
+	require.Equal(t, "move-link-namespace-type-denied", os.Args[len(os.Args)-1], "namespace type restriction requires a dedicated child")
+	restrictThread(t, []unix.SockFilter{
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 0}, // seccomp_data.nr
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SYS_IOCTL, Jf: 3},
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 24}, // ioctl request argument
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.NS_GET_NSTYPE, Jf: 1},
+		{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)},
+		{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ALLOW},
+	})
+}
+
 // FIFO creates a test-owned named pipe with no writer for nonblocking lookup
 // scenarios. A blocking read-only open would wait indefinitely.
 func FIFO(t *testing.T) string {
@@ -85,6 +100,21 @@ func NamespaceChild(t *testing.T, kind namespace.Type) (*exec.Cmd, io.WriteClose
 		command.SysProcAttr.GidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}
 	}
 	return command, StartWithInput(t, command)
+}
+
+// NamespaceWaitingChild serves NamespaceChild's wait-for-EOF fixture.
+func NamespaceWaitingChild(t *testing.T) {
+	t.Helper()
+	switch os.Args[len(os.Args)-1] {
+	case "namespace-init":
+		require.Equal(t, 1, os.Getpid(), "the intended first child must become the namespace init")
+	case "namespace-wait":
+	default:
+		return
+	}
+	var data [1]byte
+	_, err := io.ReadFull(os.Stdin, data[:])
+	require.ErrorIs(t, err, io.EOF)
 }
 
 // NamespacePath returns a child process's procfs namespace path for a known

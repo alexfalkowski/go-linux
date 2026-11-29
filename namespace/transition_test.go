@@ -3,7 +3,6 @@
 package namespace_test
 
 import (
-	"io"
 	"os"
 	"testing"
 
@@ -362,14 +361,5 @@ func TestRelatedNamespacesWithoutAvailableDescriptors(t *testing.T) {
 }
 
 func TestNamespaceWaitingChild(t *testing.T) {
-	switch os.Args[len(os.Args)-1] {
-	case "namespace-init":
-		require.Equal(t, 1, os.Getpid(), "the intended first child must become the namespace init")
-	case "namespace-wait":
-	default:
-		return
-	}
-	var data [1]byte
-	_, err := io.ReadFull(os.Stdin, data[:])
-	require.ErrorIs(t, err, io.EOF)
+	test.NamespaceWaitingChild(t)
 }

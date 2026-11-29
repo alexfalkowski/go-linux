@@ -58,8 +58,8 @@ func Adopt(file *os.File) (*Handle, error) {
 		return nil, os.ErrInvalid
 	}
 
-	handle := (*Handle)(nsfd.New(file))
-	err := handle.control("adopt", func(fd int) error {
+	var kind int
+	err := controlFile(file, "adopt", func(fd int) error {
 		var stat unix.Statfs_t
 		if err := unix.Fstatfs(fd, &stat); err != nil {
 			return err
@@ -84,7 +84,7 @@ func Adopt(file *os.File) (*Handle, error) {
 			return os.ErrInvalid
 		}
 
-		_, err = unix.IoctlRetInt(fd, unix.NS_GET_NSTYPE)
+		kind, err = unix.IoctlRetInt(fd, unix.NS_GET_NSTYPE)
 		if errors.Is(err, unix.ENOTTY) {
 			return os.ErrInvalid
 		}
@@ -94,7 +94,7 @@ func Adopt(file *os.File) (*Handle, error) {
 		file.Close()
 		return nil, err
 	}
-	return handle, nil
+	return (*Handle)(nsfd.New(file, kind)), nil
 }
 
 // Handle owns a namespace reference and implements io.Closer. Do not copy it
@@ -217,7 +217,11 @@ func (h *Handle) related(op string, request uint) (*Handle, error) {
 }
 
 func (h *Handle) control(op string, operation func(int) error) error {
-	conn, err := (*nsfd.Handle)(h).File().SyscallConn()
+	return controlFile((*nsfd.Handle)(h).File(), op, operation)
+}
+
+func controlFile(file *os.File, op string, operation func(int) error) error {
+	conn, err := file.SyscallConn()
 	if err != nil {
 		return &os.PathError{Op: op, Path: "namespace", Err: err}
 	}

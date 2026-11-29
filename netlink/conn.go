@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/socket"
@@ -75,8 +76,8 @@ func Open(protocol socket.Protocol, options Options) (*Conn, error) {
 // serially on each connection; use separate connections for parallel requests.
 // Close and deadline setters are safe during an exchange. A deadline applies to
 // I/O, not time waiting for the request lock. No hidden goroutine is started.
-// The zero value returns os.ErrInvalid; valid operations after Close match
-// os.ErrClosed. Do not copy after use.
+// The zero value returns os.ErrInvalid from operations on the socket. Valid
+// operations on the socket after Close match os.ErrClosed. Do not copy after use.
 type Conn struct {
 	conn     *socket.Conn
 	options  Options
@@ -84,6 +85,7 @@ type Conn struct {
 	mu       sync.Mutex
 	portID   uint32
 	sequence uint32
+	closed   atomic.Bool
 }
 
 // Execute sends one protocol-specific request and waits for its acknowledgement
@@ -120,7 +122,14 @@ func (c *Conn) Close() error {
 	if c.conn == nil {
 		return os.ErrInvalid
 	}
+	defer c.closed.Store(true)
 	return c.conn.Close()
+}
+
+// Closed reports whether Close or an incomplete exchange closed the connection.
+// It returns false for the zero value and is safe to call concurrently with Close.
+func (c *Conn) Closed() bool {
+	return c.closed.Load()
 }
 
 // SetDeadline bounds pending/future request I/O. Zero clears both deadlines;
