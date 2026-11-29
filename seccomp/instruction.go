@@ -71,8 +71,7 @@ type Instruction struct {
 }
 
 // Action identifies a Linux SECCOMP_RET_* result. Use uint32 to combine it
-// with data in an Instruction's K. Unknown actions and SECCOMP_RET_USER_NOTIF
-// are rejected.
+// with data in an Instruction's K. Unknown actions are rejected.
 type Action uint32
 
 // KillProcess terminates the entire thread group with SIGSYS.
@@ -90,6 +89,10 @@ const Trap Action = unix.SECCOMP_RET_TRAP
 // to 4095. Zero data reports success without performing the syscall.
 const Errno Action = unix.SECCOMP_RET_ERRNO
 
+// Notify sends the syscall to a user-space Listener created by Filter.Listen.
+// Return data must be zero. Without a listener the syscall returns ENOSYS.
+const Notify Action = unix.SECCOMP_RET_USER_NOTIF
+
 // Trace invokes a PTRACE_O_TRACESECCOMP tracer, or returns ENOSYS without one.
 // The low 16-bit data is available to the tracer. Tracer management is external.
 const Trace Action = unix.SECCOMP_RET_TRACE
@@ -105,7 +108,7 @@ func validReturn(value uint32) bool {
 	switch action {
 	case Errno, Trap, Trace:
 		return true
-	case KillProcess, KillThread, Log, Allow:
+	case KillProcess, KillThread, Notify, Log, Allow:
 		return value&unix.SECCOMP_RET_DATA == 0
 	default:
 		return false

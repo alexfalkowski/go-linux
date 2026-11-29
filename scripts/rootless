@@ -6,8 +6,11 @@ set -eo pipefail
 # shellcheck source=scripts/container.sh
 source "$(dirname "$0")/container.sh"
 
-if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ]]; then
+rootless_suite=${3:-rootless}
+if [[ $# -lt 2 || $# -gt 3 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ||
+  ( $rootless_suite != rootless && $rootless_suite != seccomp-notify ) ]]; then
   printf 'usage: make verify-rootless-container image=<tag> arch=<amd64|arm64> [package=<path>]\n' >&2
+  printf '       make verify-seccomp-notify-container image=<tag> arch=<amd64|arm64>\n' >&2
   exit 2
 fi
 
@@ -30,6 +33,13 @@ curl --fail --silent --show-error --location \
 printf '%s  %s\n' 3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406 "$rootless_profile" | sha256sum --check --status
 
 printf 'executor=machine container=%s arch=%s privileged=false uid=%s seccomp=moby-f862455\n' "$rootless_image" "$rootless_arch" "$(id -u)"
+
+if [[ $rootless_suite == seccomp-notify ]]; then
+  run_nonroot_container "$rootless_image" seccomp-notify \
+    --security-opt "seccomp=$rootless_profile" \
+    -- make verify-seccomp-notify "arch=$rootless_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
+  exit
+fi
 
 run_nonroot_container "$rootless_image" rootless \
   --security-opt "seccomp=$rootless_profile" \

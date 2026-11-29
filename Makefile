@@ -45,7 +45,7 @@ coverage-workspace-stage: export partition := $(value partition)
 coverage-workspace-stage:
 	@bash scripts/coverage-workspace stage "$$partition"
 
-# Merge all fourteen CI workspace profiles into profile.cov before running coverage.
+# Merge all required CI workspace profiles into profile.cov before running coverage.
 coverage-workspace-merge:
 	@bash scripts/coverage-workspace merge
 
@@ -68,6 +68,16 @@ verify-namespace:
 verify-namespace-container: export image := $(value image)
 verify-namespace-container:
 	@bash scripts/namespace "$$image" "$$GO_LINUX_TEST_ARCH"
+
+# Record prerequisites and run required seccomp supervisor and target scenarios.
+verify-seccomp-notify: dep
+	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=seccomp-notify required=true | tee test/reports/environment.json'
+	@$(MAKE) specs package=seccomp profile=seccomp-notify required=true
+
+# Run seccomp notification verification in a nonroot Docker container (image and native arch required).
+verify-seccomp-notify-container: export image := $(value image)
+verify-seccomp-notify-container:
+	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" seccomp-notify
 
 # Record prerequisites and run required cgroup tests in an explicitly delegated subtree.
 verify-cgroup:

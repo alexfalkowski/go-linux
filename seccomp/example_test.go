@@ -4,7 +4,10 @@ package seccomp_test
 
 import (
 	"fmt"
+	"runtime"
+	"testing"
 
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/seccomp"
 )
 
@@ -35,4 +38,57 @@ func ExampleActionAvailable() {
 	}
 	fmt.Println(available)
 	// Output: true
+}
+
+func ExampleFilter_Listen() { //nolint:testableexamples // TestListenExample runs the irreversible example in a bounded child.
+	architecture, err := seccomp.NativeArchitecture()
+	if err != nil {
+		panic(err)
+	}
+	filter, err := seccomp.New(architecture, []seccomp.Instruction{
+		{Code: seccomp.LoadWord, K: seccomp.SyscallOffset},
+		{Code: seccomp.JumpEqual, K: test.ProcessGroupSyscall, Jf: 1}, // Native getpgid number.
+		{Code: seccomp.Return, K: uint32(seccomp.Notify)},
+		{Code: seccomp.Return, K: uint32(seccomp.Allow)},
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	listeners := make(chan *seccomp.Listener, 1)
+	values := make(chan int, 1)
+	go func() {
+		runtime.LockOSThread() // Keep policy on this worker until it exits.
+		listener, err := filter.Listen(seccomp.Options{
+			Synchronization: seccomp.CallingThread,
+			Privileges:      seccomp.SetNoNewPrivileges,
+		})
+		if err != nil {
+			panic(err)
+		}
+		listeners <- listener
+		value, err := test.ProcessGroup(0) // Calls getpgid on the restricted thread.
+		if err != nil {
+			panic(err)
+		}
+		values <- value
+	}()
+
+	listener := <-listeners
+	defer listener.Close()
+	request, err := listener.Receive()
+	if err != nil {
+		panic(err)
+	}
+	if err := listener.Respond(request.ID, 12345); err != nil {
+		panic(err)
+	}
+	fmt.Println(<-values) // 12345
+}
+
+func TestListenExample(t *testing.T) {
+	if !test.NotificationProcess(t) {
+		return
+	}
+	ExampleFilter_Listen()
 }

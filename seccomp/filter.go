@@ -54,6 +54,7 @@ func New(architecture Architecture, instructions []Instruction) (*Filter, error)
 	}
 
 	program := architectureGuard(native)
+	var notifies bool
 	for index, instruction := range instructions {
 		if !validInstruction(instruction, len(instructions)-index-1) {
 			return nil, os.NewSyscallError("seccomp program", os.ErrInvalid)
@@ -61,17 +62,21 @@ func New(architecture Architecture, instructions []Instruction) (*Filter, error)
 		program = append(program, unix.SockFilter{
 			Code: uint16(instruction.Code), Jt: instruction.Jt, Jf: instruction.Jf, K: instruction.K,
 		})
+		if instruction.Code == Return && instruction.K == uint32(Notify) {
+			notifies = true
+		}
 	}
-	return &Filter{program: program}, nil
+	return &Filter{program: program, notifies: notifies}, nil
 }
 
 // Filter holds an immutable validated program. New copies caller storage;
 // subsequent mutations cannot alter the filter. Use through a pointer without
-// copying. The zero value owns nothing and cannot be loaded. It acquires no
-// descriptors and needs no Close; discarding it cannot remove loaded policy.
-// Concurrent Loads may share this value, but callers coordinate kernel policy.
+// copying. The zero value cannot be loaded. Discarding a Filter cannot remove
+// installed policy. Concurrent loads may share it, and callers coordinate
+// kernel policy. Listen returns a separately owned listener.
 type Filter struct {
-	program []unix.SockFilter
+	program  []unix.SockFilter
+	notifies bool
 }
 
 func architectureGuard(architecture Architecture) []unix.SockFilter {

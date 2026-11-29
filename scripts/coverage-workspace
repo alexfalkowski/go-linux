@@ -10,6 +10,7 @@ readonly facilities=(
   rootless
   netlink
   namespace
+  seccomp-notify
   cgroup
   mount
   fanotify
