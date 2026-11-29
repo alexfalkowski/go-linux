@@ -120,7 +120,7 @@ func (listener *Listener) Receive() (Notification, error) {
 	}
 
 	request := (*notificationRequest)(notificationBuffer(listener.sizes.request))
-	err := listener.ioctl("seccomp notification receive", unix.SECCOMP_IOCTL_NOTIF_RECV, unsafe.Pointer(request))
+	_, err := listener.ioctl("seccomp notification receive", unix.SECCOMP_IOCTL_NOTIF_RECV, unsafe.Pointer(request))
 	if err != nil {
 		return Notification{}, err
 	}
@@ -135,7 +135,8 @@ func (listener *Listener) Receive() (Notification, error) {
 // a response. A stale or unknown ID matches ENOENT. The target can exit or
 // abandon the syscall immediately after a successful check.
 func (listener *Listener) ValidateID(id NotificationID) error {
-	return listener.ioctl("seccomp notification ID", unix.SECCOMP_IOCTL_NOTIF_ID_VALID, unsafe.Pointer(&id))
+	_, err := listener.ioctl("seccomp notification ID", unix.SECCOMP_IOCTL_NOTIF_ID_VALID, unsafe.Pointer(&id))
+	return err
 }
 
 // Respond skips the syscall and returns value to the target. The Linux
@@ -178,28 +179,29 @@ func (listener *Listener) respond(response notificationResponse) error {
 
 	buffer := (*notificationResponse)(notificationBuffer(listener.sizes.response))
 	*buffer = response
-	return listener.ioctl("seccomp notification respond", unix.SECCOMP_IOCTL_NOTIF_SEND, unsafe.Pointer(buffer))
+	_, err := listener.ioctl("seccomp notification respond", unix.SECCOMP_IOCTL_NOTIF_SEND, unsafe.Pointer(buffer))
+	return err
 }
 
-func (listener *Listener) ioctl(operation string, request uintptr, argument unsafe.Pointer) error {
+func (listener *Listener) ioctl(operation string, request uintptr, argument unsafe.Pointer) (int, error) {
 	if listener == nil || !listener.initialized {
-		return os.ErrInvalid
+		return -1, os.ErrInvalid
 	}
 
 	listener.mu.Lock()
 	if listener.closed {
 		listener.mu.Unlock()
-		return os.NewSyscallError(operation, os.ErrClosed)
+		return -1, os.NewSyscallError(operation, os.ErrClosed)
 	}
 	listener.active++
 	listener.mu.Unlock()
 	defer listener.finishIoctl()
 
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(listener.descriptor), request, uintptr(argument))
+	result, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(listener.descriptor), request, uintptr(argument))
 	if errno != 0 {
-		return os.NewSyscallError(operation, errno)
+		return -1, os.NewSyscallError(operation, errno)
 	}
-	return nil
+	return int(result), nil
 }
 
 func (listener *Listener) finishIoctl() {

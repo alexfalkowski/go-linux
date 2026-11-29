@@ -22,9 +22,11 @@
 //
 // Listen attaches a Notify filter to the calling thread and returns a
 // separately owned Listener. A supervisor receives one syscall at a time and
-// can return a value, report an errno, or continue the syscall. Close releases
-// the listener reference. Installed filters persist, and a blocking Receive
-// needs a kernel event or target exit to return.
+// can return a value, report an errno, continue the syscall, or add an open
+// file to the target. AddFileAndRespond atomically installs the file and
+// returns its descriptor to the target. Close releases the listener reference.
+// Installed filters persist, and a blocking Receive needs a kernel event or
+// target exit to return.
 //
 // Programs must permit the syscalls needed by Go's scheduler, allocator,
 // garbage collector, signals, I/O, and thread/process teardown. A policy valid
@@ -34,6 +36,6 @@
 //
 // Invalid package inputs match os.ErrInvalid. Kernel errors preserve errno
 // through os.SyscallError; synchronization conflicts return SynchronizationError
-// with the refusing thread ID. Strict mode, file injection, a policy compiler,
+// with the refusing thread ID. Strict mode, a policy compiler,
 // and ptrace or signal-handler management are outside this package.
 package seccomp

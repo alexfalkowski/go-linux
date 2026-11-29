@@ -17,10 +17,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const notificationTarget = "seccomp-notification-target"
+const (
+	notificationTarget     = "seccomp-notification-target"
+	notificationFileTarget = "seccomp-notification-file-target"
+)
 
 // FcntlSyscall is the native fcntl syscall number for listener setup fixtures.
 const FcntlSyscall = unix.SYS_FCNTL
+
+// DupSyscall is the native dup syscall number for file injection fixtures.
+const DupSyscall = unix.SYS_DUP
 
 // NotificationProcess selects the seccomp notification lane and confines its
 // listener-loading thread to a bounded supervisor process.
@@ -51,12 +57,16 @@ type NotificationTarget struct {
 
 // NotificationResult carries the target's observed syscall registers.
 type NotificationResult struct {
+	// FileContent is what the target reads from the injected file after dup.
+	FileContent string `json:"file_content,omitempty"`
 	// Value is the signed syscall return value when Errno is zero.
 	Value int64 `json:"value"`
 	// Errno is the errno observed by the target, or zero for success.
 	Errno unix.Errno `json:"errno"`
 	// ThreadID is the target's independently observed Linux calling TID.
 	ThreadID int `json:"thread_id"`
+	// CloseOnExec is the target's observed descriptor flag after dup.
+	CloseOnExec bool `json:"close_on_exec,omitempty"`
 }
 
 // StartNotificationTarget installs the filter on a dedicated locked thread
@@ -64,11 +74,31 @@ type NotificationResult struct {
 // before the caller invokes Receive, so target exit removes the last user.
 func StartNotificationTarget(t *testing.T) (*seccomp.Listener, NotificationTarget) {
 	t.Helper()
+	return startNotificationTarget(t, notificationTarget, ProcessGroupSyscall)
+}
+
+// StartNotificationFileTarget starts a bounded target that uses the file
+// descriptor returned by an intercepted dup call.
+func StartNotificationFileTarget(t *testing.T) (*seccomp.Listener, NotificationTarget) {
+	t.Helper()
+	return startNotificationTarget(t, notificationFileTarget, DupSyscall)
+}
+
+// NotificationFileSource opens a read-only source for a file injection test.
+func NotificationFileSource(t *testing.T, content string) *os.File {
+	t.Helper()
+	path := t.TempDir() + "/source"
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	return OpenFile(t, path)
+}
+
+func startNotificationTarget(t *testing.T, marker string, number uint32) (*seccomp.Listener, NotificationTarget) {
+	t.Helper()
 	require.Equal(t, "seccomp-isolated", os.Args[len(os.Args)-1])
-	_, command := Command(t, "TestNotificationTarget", "--", notificationTarget)
+	_, command := Command(t, "TestNotificationTarget", "--", marker)
 	reader, writer := Pipe(t)
 	command.Stdin = reader
-	filter := SeccompSyscallFilter(t, ProcessGroupSyscall, uint32(seccomp.Notify))
+	filter := SeccompSyscallFilter(t, number, uint32(seccomp.Notify))
 
 	var listener *seccomp.Listener
 	var output *os.File
@@ -86,7 +116,7 @@ func StartNotificationTarget(t *testing.T) (*seccomp.Listener, NotificationTarge
 	return listener, NotificationTarget{Command: command, input: writer, output: output}
 }
 
-// Call lets the child invoke its intercepted getpgid syscall.
+// Call lets the child invoke its intercepted syscall.
 func (target NotificationTarget) Call(t *testing.T) {
 	t.Helper()
 	_, err := target.input.WriteString("!")
@@ -102,18 +132,42 @@ func (target NotificationTarget) Result(t *testing.T) NotificationResult {
 	return result
 }
 
-// RunNotificationTarget runs a single getpgid on the selected fixture child.
+// RunNotificationTarget runs one intercepted syscall in the selected child.
 func RunNotificationTarget(t *testing.T) {
 	t.Helper()
-	if os.Args[len(os.Args)-1] != notificationTarget {
+	marker := os.Args[len(os.Args)-1]
+	if marker != notificationTarget && marker != notificationFileTarget {
 		return
 	}
 
 	threadID := LockThread()
 	require.Equal(t, byte('!'), ChildMarker(t, os.Stdin))
-	value, _, errno := unix.Syscall(unix.SYS_GETPGID, uintptr(os.Getpid()), 0, 0)
-	result := NotificationResult{Value: int64(value), Errno: errno, ThreadID: threadID} //nolint:gosec // Interpret the native result as signed.
+	result := NotificationResult{ThreadID: threadID}
+	if marker == notificationTarget {
+		value, _, errno := unix.Syscall(unix.SYS_GETPGID, uintptr(os.Getpid()), 0, 0)
+		result.Value = int64(value) //nolint:gosec // Interpret the native result as signed.
+		result.Errno = errno
+	} else {
+		descriptor, err := DupMissingDescriptor()
+		require.NoError(t, err)
+		result.Value = int64(descriptor)
+		flags, err := unix.FcntlInt(uintptr(descriptor), unix.F_GETFD, 0)
+		require.NoError(t, err)
+		result.CloseOnExec = flags&unix.FD_CLOEXEC != 0
+
+		var data [3]byte
+		count, err := unix.Read(descriptor, data[:])
+		require.NoError(t, err)
+		result.FileContent = string(data[:count])
+		require.NoError(t, unix.Close(descriptor))
+	}
 	require.NoError(t, json.NewEncoder(os.Stdout).Encode(result))
+}
+
+// DupMissingDescriptor invokes dup with an invalid descriptor. A supervisor
+// can intercept the call and supply an installed descriptor as its result.
+func DupMissingDescriptor() (int, error) {
+	return unix.Dup(-1)
 }
 
 // StartNotificationReceive starts a listener receive and waits for its

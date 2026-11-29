@@ -109,7 +109,24 @@ Call `Receive` to obtain a notification ID, the target TID as seen in the receiv
 
 The caller coordinates single replies when workers share a listener. `Receive` blocks an OS thread and preserves EINTR if the kernel interrupts it. ENOENT can mean a request vanished before delivery or the filter has no remaining target threads. `Close` makes the local listener unusable for new operations. An already blocked `Receive` retains its reference until the ioctl returns, so arrange for the workload to exit or another kernel event to release the wait. When the final reference is released, pending and future Notify results return ENOSYS. The filter stays installed.
 
-Notification file injection, listener flags, WAIT_KILLABLE_RECV, TSYNC_ESRCH, strict mode, speculative-execution opt-out, and policy compilation are outside the exposed operations. [Linux 7.0 seccomp UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/seccomp.h), [seccomp_unotify(2)](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html).
+## Supply an open file to the target
+
+A supervisor can answer a workload's intercepted file-opening syscall with a file it already opened, such as a read-only configuration file. The supervisor chooses the file using application policy. It should grant only the access the target needs because the target receives a reference to the same open file description, with shared status flags and offset.
+
+```go
+// From the supervisor, after receiving the request and selecting the file.
+targetDescriptor, err := listener.AddFileAndRespond(request.ID, source, seccomp.FileOptions{})
+```
+
+`AddFileAndRespond` installs the file and returns the target descriptor as the intercepted syscall's result in one Linux operation. The original syscall is skipped. `AddFile` installs the file immediately and leaves the request awaiting a reply. To return the descriptor separately, call `Respond(request.ID, int64(targetDescriptor))`. Once `AddFile` succeeds, a failed reply, an error reply, or closing the listener leaves the installed descriptor in the target. The target owns its descriptor, and the caller remains responsible for closing `source`.
+
+Zero `FileOptions` use the lowest unused target descriptor and set close-on-exec atomically. Use `InheritOnExec` in `Flags` when the file should survive a target exec. `Placement: seccomp.ReplaceDescriptor` installs the file at `TargetDescriptor`, including slot zero, and closes a file already in that slot. A slot reserved by a concurrent allocation can cause EBUSY. Use exact placement only when the workload coordinates use of the selected slot.
+
+Both operations can block until the target handles the request. They preserve kernel errors, including ENOENT for a stale ID, ESRCH if the target disappears with an installation queued, and EINTR if the kernel interrupts the ioctl. A failed atomic installation can leave a live request available for a reply. Coordinate workers handling the same ID and reconcile its state before retrying an interrupted operation. Closing the listener leaves an in-flight operation holding its reference. [Linux 7.0 seccomp implementation](https://github.com/torvalds/linux/blob/v7.0/kernel/seccomp.c).
+
+On kernels without the atomic installation interruption fix, including Linux 7.0, a signal that interrupts a queued `AddFileAndRespond` can cause the target syscall to return success with descriptor `0` without installing a file. If Linux restarts the supervisor's ioctl, the supervisor can receive EINPROGRESS or ENOENT instead of EINTR. [Upstream Linux fix](https://github.com/torvalds/linux/commit/832b9b176be06a20747a267db6bc0010a24b74f4).
+
+Listener flags, WAIT_KILLABLE_RECV, TSYNC_ESRCH, strict mode, speculative-execution opt-out, and policy compilation are outside the exposed operations. [Linux 7.0 seccomp UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/seccomp.h), [seccomp_unotify(2)](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html).
 
 ## Runtime, inheritance, and errors
 

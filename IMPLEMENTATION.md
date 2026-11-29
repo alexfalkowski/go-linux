@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E16 — Add seccomp notification file injection**.
+Next: **E17 — Add virtual links, bridges, and namespace moves**.
 
-Resume note: Before starting E16, verify the final E15 revision in CircleCI. Both native Linux 7.0 seccomp notification jobs must exercise live supervisor/target exchange and listener shutdown. The required workflow and coverage merge must pass with both new coverage partitions.
+Resume note: Before starting E17, verify the final E16 revision in CircleCI. Both native Linux 7.0 seccomp notification jobs must run live file injection with separate and atomic replies. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -36,7 +36,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | Items | Application or container outcome and home | Required verification route |
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
-| E16 | Extend `seccomp` to inject open files into a waiting target. | Required seccomp notification lane with separate and atomic responses. |
 | E17–E19 | Extend `netlink/route` for private veth/bridge networks, neighbor/rule policy routing, lookups, and multiple next hops. Evaluate vishvananda/netlink internally. | Existing combined Netlink/native lane with independent connectivity and routing observations. |
 | E20–E23 | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane; disposable storage and configured hardware fixtures for enforcement. |
 | E23a | Extend `cgroup` to start a standard Go command directly in its owned delegation. Reuse Go's clone-into-cgroup startup internally. | Existing delegated lane, observing membership and accounting from the child's first action. |
@@ -70,7 +69,6 @@ For a proposed dependency, check current maintenance/release status, license, tr
 | Cgroup v2 | [containerd/cgroups](https://github.com/containerd/cgroups) | Evaluate v2 controller/resource operations for E20–E23. Preserve explicit delegation and prevent implicit systemd/ancestor/host-policy changes. |
 | Packet filtering and NAT | [google/nftables](https://github.com/google/nftables) | Compose for container/service networking beyond routing. A route API does not provide NAT/firewall policy; do not claim otherwise or silently build a policy engine into `netlink/route`. |
 | io_uring | Existing `x/sys/unix` bindings where available and upstream [liburing](https://github.com/axboe/liburing) as a reference | Implement queue/ABI work internally for E27–E29; do not use `giouring`. Establish Go buffer pinning, completion, concurrency, and close guarantees. liburing is an implementation/reference source, not permission to introduce a C runtime dependency. |
-| Seccomp | Existing pure-Go filter and listener code; [libseccomp-golang](https://github.com/seccomp/libseccomp-golang) for comparison | Use the listener's existing ownership and ioctl conventions for file injection. Preserve the pure-Go build and existing filter semantics. |
 | Container lifecycle | [OCI Linux configuration](https://github.com/opencontainers/runtime-spec/blob/main/config-linux.md) and [runc](https://github.com/opencontainers/runc) | Use as contract/implementation references for isolation, resources, credentials, and root filesystems. Do not add a whole container runtime as a dependency merely to expose an individual kernel operation. |
 | Complete checkpoint/restore | [go-criu](https://github.com/checkpoint-restore/go-criu) and CRIU | Compose through the supported checkpoint interface if needed. E36–E37 own fault-handling primitives; they do not implement full process checkpoint/restore or make an external CRIU installation a default library requirement. |
 | eBPF | [cilium/ebpf](https://github.com/cilium/ebpf) | Selected long-term internal backend for E32–E33. Keep dependency types and descriptors private; own resource lifetimes, cgroup integration, verifier diagnostics, and bounded event reading. Reuse upstream loading/BTF/relocation support. |
@@ -123,14 +121,6 @@ For a new facility whose live operations do not fit the existing lanes, its firs
 New required native jobs must retain environment JSON, test events, JUnit, and raw atomic coverage, participate in coverage staging/merging, and gate the existing downstream workflow. Reports stay directly in `test/reports/`; use filename prefixes when retaining multiple local runs. Do not leave newly added jobs out of the coverage job's dependencies or merger facility list. A representative software/kernel scenario must run even where optional hardware or configuration-specific variants are unavailable. If no available runner can establish a promised core operation, keep that item pending and identify the required runner.
 
 ## Remaining work
-
-### Existing mount, process, and security facilities
-
-#### E16 — Add seccomp notification file injection
-
-- **Implement:** Add typed notification `ADDFD` operations, including baseline-supported atomic add-and-respond behavior and explicit target-file placement choices. Borrow the source file and preserve listener/target ownership.
-- **Contracts:** Handle vanished notifications, occupied target positions, close-on-exec, partial success, and shared open descriptions. Keep injection and response atomic only when Linux supplies that operation. Do not promise rollback after successful injection.
-- **Evidence:** Have the intercepted target use the injected file, observe resulting flags/offset behavior independently, and verify stale-ID/error cleanup. Exercise the atomic path and ordinary separate response path in the same required notification lane.
 
 ### Existing network and cgroup facilities
 
