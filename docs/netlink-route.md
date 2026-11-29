@@ -1,6 +1,6 @@
 # Routing Netlink
 
-`netlink/route` provides typed interface, IPv4/IPv6 address, and routing-table operations over [netlink](netlink.md). It owns request and notification sockets internally. Use standard `net` for ordinary network I/O; use this package for Linux interface configuration, routing identifiers, and multicast changes. See the [package reference](https://pkg.go.dev/github.com/alexfalkowski/go-linux/v2/netlink/route) and [rtnetlink(7)](https://man7.org/linux/man-pages/man7/rtnetlink.7.html).
+`netlink/route` provides typed interface, IPv4/IPv6 address and neighbor, route, and policy-rule operations over [netlink](netlink.md). It owns request and notification sockets internally. Use standard `net` for ordinary network I/O; use this package for Linux interface configuration, routing identifiers, and multicast changes. See the [package reference](https://pkg.go.dev/github.com/alexfalkowski/go-linux/v2/netlink/route) and [rtnetlink(7)](https://man7.org/linux/man-pages/man7/rtnetlink.7.html).
 
 ## Good for
 
@@ -27,13 +27,13 @@ for _, link := range links {
 }
 ```
 
-Import `github.com/alexfalkowski/go-linux/v2/netlink/route` and `github.com/alexfalkowski/go-linux/v2/netlink`, plus the standard packages used above. `Addresses(route.IPv4)` and `Routes(route.IPv6)` select exactly one IP family; zero and other families are invalid. `Links` lists interfaces independently of IP configuration. The executable examples cover interface and route listing.
+Import `github.com/alexfalkowski/go-linux/v2/netlink/route` and `github.com/alexfalkowski/go-linux/v2/netlink`, plus the standard packages used above. `Addresses`, `Routes`, `Neighbors`, and `Rules` each select one IP family. Use `route.IPv4` or `route.IPv6`. `Links` lists interfaces independently of IP configuration. The executable examples cover interface and route listing.
 
 Each list is a separate kernel dump, not an atomic snapshot or transaction. A failed, interrupted, oversized, or malformed dump returns a nil list. An empty successful dump returns an empty slice. Results remain valid after subsequent calls and Close. Interface indices and other identifiers can be reused after removal.
 
 `Link.Flags` preserves Linux `IFF_*` values, which differ from `net.Flags`. `Link.MasterIndex` identifies the master interface in the same namespace, with zero indicating no reported master. `Address.Prefix` retains the local host bits: `192.0.2.1/24` is an address, not the masked route prefix `192.0.2.0/24`. Linux `IFA_LOCAL` wins over `IFA_ADDRESS`; a differing `IFA_ADDRESS` appears as `Peer`. The full `IFA_FLAGS` attribute overrides the header's eight-bit fallback. `Route.Source` is a source selector, distinct from `PreferredSource`. `Table` retains full 32-bit IDs, including an `RTA_TABLE` override of the fixed header.
 
-Records retain all original `Attributes`, including unknown IDs, output flags, nested route data, cache lifetimes, and link-kind metadata. The typed fields interpret a bounded subset. In particular, an absent route `Gateway` or zero `Index` does not mean there are no next hops: advanced route forms remain in Attributes. `ParseLink`, `ParseAddress`, `ParseRoute`, and `ParseEvent` also decode messages obtained through the base Netlink package. These parsers borrow attribute bytes from the input; they reject malformed interpreted fields and duplicate interpreted attributes while preserving unknown attributes and repetitions. They do not validate the schemas of opaque attributes.
+Records retain all original `Attributes`, including unknown IDs, output flags, nested route data, cache lifetimes, and link-kind metadata. The typed fields interpret a bounded subset. In particular, an absent route `Gateway` or zero `Index` does not mean there are no next hops: advanced route forms remain in Attributes. `ParseLink`, `ParseAddress`, `ParseRoute`, `ParseNeighbor`, `ParseRule`, and `ParseEvent` also decode messages obtained through the base Netlink package. These parsers borrow attribute bytes from the input; they reject malformed interpreted fields and duplicate interpreted attributes while preserving unknown attributes and repetitions. They do not validate the schemas of opaque attributes.
 
 ## Change configuration
 
@@ -94,9 +94,43 @@ if err := conn.DeleteAddress(config); err != nil {
 
 Route add uses `CREATE|EXCL`; change uses `REPLACE` without CREATE. Linux chooses replacement identity, including the route metric. This does not implement a userspace delete/recreate sequence or an existence preflight. Deletion can match unspecified fields as wildcards; provide enough identity to select the intended route. Separate request configs prevent accidentally replaying opaque multipath or encapsulated observations as simpler routes.
 
+### Manage ARP and NDP entries
+
+Use `Neighbors(route.IPv4)` for the ARP cache and `Neighbors(route.IPv6)` for the NDP cache. Records preserve Linux state and flag bits and the reported hardware address. The hardware address can be absent while resolution is incomplete or has failed. Cache information and probe counts remain available in `Attributes`.
+
+Use `AddNeighbor` to claim a new address/interface pair and `ChangeNeighbor` to update an existing pair. Both take a `NeighborConfig` with a positive interface index, an unzoned IP address, and one reachability state. Use `NeighborPermanent` for a static mapping. Linux validates the hardware address for the interface. An add can leave an entry in the cache when initial configuration fails. When changing an entry, omitting its hardware address lets Linux retain it where the requested state permits. Zero protocol leaves the installer unchanged on update.
+
+Use `ChangeNeighbor` for entries whose administrative flags you manage. Replacement can clear omitted router and externally learned flags. It can also clear managed and externally validated flags, which are observation-only in this API. A kernel rejection can still change flags or the installer protocol. Use a fresh dump to reconcile the observed state.
+
+An existing pair causes `EEXIST` on add and a missing pair causes `ENOENT` on change. `DeleteNeighbor(index, address)` matches the exact pair in the address's family. Entries still in use can remain in the failed state after deletion. All three operations act on ordinary neighbors. `ParseNeighbor` can also decode proxy ARP/NDP records obtained through base Netlink proxy queries or dumps. A proxy that applies to all interfaces has index zero. [Neighbor example](../netlink/route/example_test.go).
+
+### Select a routing table with a policy rule
+
+Populate the target table with `AddRoute`, then add a rule that selects it. For example, a workload manager can route traffic sourced from one workload prefix through table 1001:
+
+```go
+config := route.RuleConfig{
+    Family: route.IPv4, Priority: 100, Action: route.RuleLookup, Table: 1001,
+    Selector: route.RuleSelector{Source: netip.MustParsePrefix("192.0.2.0/24")},
+}
+if err := conn.AddRule(config); err != nil {
+    return err
+}
+```
+
+`Rules(family)` lists rules, including the kernel's default rules. Lower priorities are evaluated first. `RuleConfig` sends its priority even when it is zero. Choose a distinct priority for each managed rule. `AddRule` requests exclusive creation according to Linux's duplicate predicate. Different rules can share a priority. `DeleteRule` removes the first kernel match and reports `ENOENT` when none matches. It always supplies a priority and action. Omitted selectors can match any value, and Linux's deletion predicate ignores inversion and goto target. For a masked mark, Linux compares a supplied nonzero mark and mask independently when deleting. A nonzero mark with an omitted mask uses all bits for both add and delete. A zero mark can match another rule with the same mask and otherwise matching fields. Linux exposes add and delete as separate rule operations.
+
+A rule supports masked source and destination prefixes, input and output interface names, the legacy TOS field, netfilter mark and mask, socket-owner UID range, IP protocol, and source or destination port selectors. Rule actions include table lookup, forward goto, no-op, and blackhole, unreachable, and prohibited results. A goto without a present target is reported with `RuleUnresolved`. An interface name can remain in a rule while its device is absent. Use `RuleInvert` to invert the selectors. The rule installer protocol is separate from the packet's IP protocol. Kernel attributes outside this configuration surface, including L3 master, tunnel ID, dedicated DSCP/flow-label, and suppression selectors, remain available in `Rule.Attributes`. [Policy-rule example](../netlink/route/example_test.go).
+
+Leave a prefix selector at its zero value to omit it. Supplied prefixes must be valid, masked, and belong to the rule's IP family. A `netip.PrefixFrom` result with an out-of-range length is rejected with `os.ErrInvalid` when it retains an address.
+
+To add or delete a rule with a UID range, the calling thread must be in the user namespace that owns the connection's network namespace. Both endpoints must map to UIDs in that user namespace.
+
 ## Observe changes
 
-`Listen(netlink.Options{}, route.LinkGroup, route.IPv4AddressGroup, route.IPv6AddressGroup, route.IPv4RouteGroup, route.IPv6RouteGroup)` opens a separate socket with numeric memberships. Supply at least one supported group. SetReadDeadline bounds `ReadEvents`, which returns one datagram's events. Exactly one of Event.Link, Address, or Route is set. `NewLink`, `NewAddress`, and `NewRoute` report both creation and changes; the corresponding `Del*` types report removal. A notification is not a transaction boundary, and one mutation may emit multiple notifications.
+`Listen` opens a separate socket in the calling thread's current network namespace. Choose one or more supported groups. `NeighborGroup` covers both IP families, while `IPv4RuleGroup` and `IPv6RuleGroup` subscribe separately. Existing link, address, and route groups can be combined with these groups. Use `SetReadDeadline` to bound `ReadEvents`, which consumes one datagram per call. Each event has one populated record pointer among `Link`, `Address`, `Route`, `Neighbor`, and `Rule`. Use keyed fields when constructing `Event` literals.
+
+`NewLink`, `NewAddress`, `NewRoute`, and `NewNeighbor` report creation or later changes. `NewRule` reports insertion. The corresponding `Del*` types report removal. A mutation can emit several events. The kernel sends bridge forwarding database events on the neighbor group. `ReadEvents` skips those events and can return an empty batch when they fill a datagram.
 
 Notifications can be lost. `ENOBUFS`, `netlink.ErrTruncated`, and unsupported or malformed records return an error with no partial batch. The listener stays open, including after deadline expiration; rebuild state over a separate request connection when continuity is lost. Returned records remain valid after later reads and Close. There is no atomic subscribe-and-dump handshake or automatic reconciliation. Consumers own scheduling and any channels; concurrent readers compete for datagrams.
 
@@ -106,6 +140,6 @@ Open/Listen return nil and release all acquired sockets/memberships on failure. 
 
 Requests serialize per connection. Close and deadline setters can interrupt active I/O; deadlines do not bound waiting for the request lock. An incomplete exchange closes the underlying request connection, preventing unread replies from affecting later requests. A fully drained dump with a typed-decoding error leaves it open. Completed kernel rejections preserve errno and extended error diagnostics through `*netlink.Error`, and leave it usable. Receive timeout matches `os.ErrDeadlineExceeded`. No transport error proves a mutation was not applied, and the package never retries or rolls back mutations.
 
-Traffic control, neighbors and rules, route lookup, other virtual link types, bridge tuning, multipath and nexthop-object mutations, route encapsulation and metrics nests, finite address lifetimes, and transactions are outside this operation set. The [design note](agents/accepted-design/netlink-route.md) explains the boundaries. [Verification](verification.md#netlink-isolation) owns runner commands and isolation, and [verification limits](verification-limits.md) records missing execution evidence.
+Traffic control, proxy ARP/NDP configuration, bridge forwarding database management, route lookup, other virtual link types, bridge tuning, multipath and nexthop-object mutations, route encapsulation and metrics nests, finite address lifetimes, and transactions are outside this operation set. The [design note](agents/accepted-design/netlink-route.md) explains the boundaries. [Verification](verification.md#netlink-isolation) owns runner commands and isolation, and [verification limits](verification-limits.md) records missing execution evidence.
 
-Neighbor, rule, and nexthop messages have distinct Linux message formats. NAT and firewall policy belong to a separate Netfilter integration. [Linux 7.0 routing UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/rtnetlink.h), [container lifecycle composition](support.md#compose-a-container-lifecycle).
+NAT and firewall policy belong to a separate Netfilter integration. [Linux 7.0 routing UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/rtnetlink.h), [container lifecycle composition](support.md#compose-a-container-lifecycle).

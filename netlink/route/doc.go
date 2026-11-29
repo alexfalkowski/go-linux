@@ -1,8 +1,8 @@
 //go:build linux
 
 // Package route provides typed Linux rtnetlink operations for links, IPv4/IPv6
-// addresses, and routes. Request connections and multicast listeners own separate
-// sockets; no descriptor or syscall management is required by callers.
+// addresses, routes, neighbors, and policy rules. Request connections and
+// multicast listeners own separate sockets and manage their descriptors.
 //
 // Dumps are observations, not atomic snapshots. Notifications can be lost; use a
 // separate Conn to rebuild state after loss. Mutations require applicable network

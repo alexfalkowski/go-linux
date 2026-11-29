@@ -122,6 +122,13 @@ func parsePrefix(address netip.Addr, bits uint8) (netip.Prefix, error) {
 	return prefix, nil
 }
 
+func parseByte[T ~uint8](data []byte) (T, error) {
+	if len(data) != 1 {
+		return 0, netlink.ErrMalformed
+	}
+	return T(data[0]), nil
+}
+
 func scalar(kind netlink.AttributeType, value uint32) netlink.Attribute {
 	return netlink.Attribute{Type: kind, Data: binary.NativeEndian.AppendUint32(nil, value)}
 }

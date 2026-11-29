@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/alexfalkowski/go-linux/v2/netlink"
@@ -19,6 +20,9 @@ const RouteEthernetHardwareType uint16 = unix.ARPHRD_ETHER
 
 // RouteSecondaryAddressFlag is the legacy fixed-header IFA_F_SECONDARY bit.
 const RouteSecondaryAddressFlag route.AddressFlags = unix.IFA_F_SECONDARY
+
+// RouteStickyNeighborFlag is the Linux 7.0 NTF_STICKY bit from neighbour.h.
+const RouteStickyNeighborFlag route.NeighborFlags = 0x40
 
 // RouteLinkRecord encodes a link with future flags/kind and duplicate unknown attributes.
 func RouteLinkRecord(tb testing.TB) (netlink.Message, []netlink.Attribute) {
@@ -226,4 +230,86 @@ func malformedRouteHeaders(tb testing.TB) []RouteFixture {
 	}
 	fixtures = append(fixtures, RouteFixture{Name: "zero link index", Message: routeMessage(tb, unix.RTM_NEWLINK, make([]byte, unix.SizeofIfInfomsg))})
 	return fixtures
+}
+
+// RouteNeighborRecord encodes a future neighbor state and opaque nested attributes.
+func RouteNeighborRecord(tb testing.TB) (netlink.Message, []netlink.Attribute) {
+	tb.Helper()
+	header := make([]byte, unix.SizeofNdMsg)
+	header[0], header[10], header[11] = unix.AF_INET6, byte(unix.NTF_EXT_LEARNED|RouteStickyNeighborFlag), unix.RTN_UNICAST
+	binary.NativeEndian.PutUint32(header[4:], 42)
+	binary.NativeEndian.PutUint16(header[8:], unix.NUD_STALE|1<<15)
+	attributes := []netlink.Attribute{
+		{Type: unix.NDA_DST, Data: netip.MustParseAddr("2001:db8::2").AsSlice()},
+		{Type: unix.NDA_LLADDR, Data: []byte{2, 1, 0, 0, 0, 1}},
+		{Type: 12, Data: []byte{unix.RTPROT_STATIC}},                     // NDA_PROTOCOL
+		{Type: 15, Data: binary.NativeEndian.AppendUint32(nil, 1<<31|1)}, // NDA_FLAGS_EXT
+		{Type: 300 | netlink.Nested, Data: []byte{1}},
+		{Type: 300, Data: []byte{2}},
+	}
+	return routeMessage(tb, unix.RTM_NEWNEIGH, header, attributes...), attributes
+}
+
+// RouteRuleRecord encodes variable selectors, an unknown action and flags, and
+// an extended table ID that overrides the header.
+func RouteRuleRecord(tb testing.TB) (netlink.Message, []netlink.Attribute) {
+	tb.Helper()
+	const fibRuleHeaderSize = 12
+	header := make([]byte, fibRuleHeaderSize)
+	header[0], header[1], header[2], header[3] = unix.AF_INET, 24, 16, 8
+	header[4], header[7] = unix.RT_TABLE_COMPAT, 250
+	binary.NativeEndian.PutUint32(header[8:], unix.FIB_RULE_INVERT|1<<31)
+	attributes := []netlink.Attribute{
+		{Type: unix.FRA_DST, Data: []byte{198, 51, 100, 0}},
+		{Type: unix.FRA_SRC, Data: []byte{192, 0, 0, 0}},
+		{Type: unix.FRA_TABLE, Data: binary.NativeEndian.AppendUint32(nil, 1001)},
+		{Type: unix.FRA_PRIORITY, Data: binary.NativeEndian.AppendUint32(nil, 42)},
+		{Type: unix.FRA_IIFNAME, Data: []byte("fixture0\x00")},
+		{Type: unix.FRA_OIFNAME, Data: []byte("fixture1\x00")},
+		{Type: unix.FRA_FWMASK, Data: binary.NativeEndian.AppendUint32(nil, 0xff00)},
+		{Type: unix.FRA_UID_RANGE, Data: binary.NativeEndian.AppendUint32(make([]byte, 4), 1000)},
+		{Type: unix.FRA_PROTOCOL, Data: []byte{unix.RTPROT_STATIC}},
+		{Type: unix.FRA_IP_PROTO, Data: []byte{unix.IPPROTO_UDP}},
+		{Type: unix.FRA_SPORT_RANGE, Data: binary.NativeEndian.AppendUint16(binary.NativeEndian.AppendUint16(nil, 1000), 2000)},
+		{Type: unix.FRA_DPORT_RANGE, Data: binary.NativeEndian.AppendUint16(binary.NativeEndian.AppendUint16(nil, 512), 512)},
+		{Type: 29, Data: binary.NativeEndian.AppendUint16(nil, 0xfff0)}, // FRA_DPORT_MASK
+		{Type: 300 | netlink.Nested, Data: []byte{9}},
+		{Type: 300, Data: []byte{8}},
+	}
+	return routeMessage(tb, unix.RTM_DELRULE, header, attributes...), attributes
+}
+
+// MalformedNeighborRuleRecords supplies fixed-header and attribute policy violations.
+func MalformedNeighborRuleRecords(tb testing.TB) []RouteFixture {
+	tb.Helper()
+	neighbor, attributes := RouteNeighborRecord(tb)
+	neighborHeader := neighbor.Data[:unix.SizeofNdMsg:unix.SizeofNdMsg]
+	rule, ruleAttributes := RouteRuleRecord(tb)
+	const fibRuleHeaderSize = 12
+	const maxNeighborHardwareAddress = 32 // Linux MAX_ADDR_LEN.
+	ruleHeader := rule.Data[:fibRuleHeaderSize:fibRuleHeaderSize]
+	truncatedRule := rule
+	truncatedRule.Data = ruleHeader[:fibRuleHeaderSize-1]
+	longInterfaceName := []byte(strings.Repeat("a", unix.IFNAMSIZ) + "\x00")
+
+	return []RouteFixture{
+		{Name: "neighbor missing address", Message: routeMessage(tb, unix.RTM_NEWNEIGH, neighborHeader)},
+		{Name: "neighbor wrong address width", Message: routeMessage(tb, unix.RTM_NEWNEIGH, neighborHeader,
+			netlink.Attribute{Type: unix.NDA_DST, Data: []byte{192, 0, 2, 1}})},
+		{Name: "neighbor duplicate address", Message: routeMessage(tb, unix.RTM_NEWNEIGH, neighborHeader, attributes[0], attributes[0])},
+		{Name: "neighbor overlength hardware address", Message: routeMessage(tb, unix.RTM_NEWNEIGH, neighborHeader, attributes[0],
+			netlink.Attribute{Type: unix.NDA_LLADDR, Data: make([]byte, maxNeighborHardwareAddress+1)})},
+		{Name: "neighbor malformed extended flags", Message: routeMessage(tb, unix.RTM_NEWNEIGH, neighborHeader, attributes[0],
+			netlink.Attribute{Type: 15, Data: []byte{0}})},
+		{Name: "rule truncated header", Message: truncatedRule},
+		{Name: "rule missing prefix attributes", Message: routeMessage(tb, unix.RTM_NEWRULE, ruleHeader)},
+		{Name: "rule overlength input interface name", Message: routeMessage(tb, unix.RTM_NEWRULE, ruleHeader, ruleAttributes[0], ruleAttributes[1],
+			netlink.Attribute{Type: unix.FRA_IIFNAME, Data: longInterfaceName})},
+		{Name: "rule overlength output interface name", Message: routeMessage(tb, unix.RTM_NEWRULE, ruleHeader, ruleAttributes[0], ruleAttributes[1],
+			netlink.Attribute{Type: unix.FRA_OIFNAME, Data: longInterfaceName})},
+		{Name: "rule malformed port range", Message: routeMessage(tb, unix.RTM_NEWRULE, ruleHeader,
+			netlink.Attribute{Type: unix.FRA_SPORT_RANGE, Data: []byte{0, 1}})},
+		{Name: "rule wrong table byte order", Message: routeMessage(tb, unix.RTM_NEWRULE, ruleHeader,
+			netlink.Attribute{Type: unix.FRA_TABLE | netlink.NetworkByteOrder, Data: make([]byte, 4)})},
+	}
 }

@@ -4,6 +4,7 @@ package route
 
 import (
 	"os"
+	"slices"
 	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/netlink"
@@ -29,6 +30,15 @@ const IPv4RouteGroup Group = unix.RTNLGRP_IPV4_ROUTE
 // IPv6RouteGroup subscribes to IPv6 route changes (RTNLGRP_IPV6_ROUTE).
 const IPv6RouteGroup Group = unix.RTNLGRP_IPV6_ROUTE
 
+// NeighborGroup subscribes to IPv4 and IPv6 neighbor changes (RTNLGRP_NEIGH).
+const NeighborGroup Group = unix.RTNLGRP_NEIGH
+
+// IPv4RuleGroup subscribes to IPv4 policy-routing rules (RTNLGRP_IPV4_RULE).
+const IPv4RuleGroup Group = unix.RTNLGRP_IPV4_RULE
+
+// IPv6RuleGroup subscribes to IPv6 policy-routing rules (RTNLGRP_IPV6_RULE).
+const IPv6RuleGroup Group = unix.RTNLGRP_IPV6_RULE
+
 // EventType preserves the Linux RTM_* notification message type.
 type EventType uint16
 
@@ -50,34 +60,53 @@ const NewRoute EventType = unix.RTM_NEWROUTE
 // DelRoute reports RTM_DELROUTE.
 const DelRoute EventType = unix.RTM_DELROUTE
 
+// NewNeighbor reports creation or a change to an IPv4 or IPv6 neighbor.
+const NewNeighbor EventType = unix.RTM_NEWNEIGH
+
+// DelNeighbor reports removal of an IPv4 or IPv6 neighbor.
+const DelNeighbor EventType = unix.RTM_DELNEIGH
+
+// NewRule reports addition of an IPv4 or IPv6 policy-routing rule.
+const NewRule EventType = unix.RTM_NEWRULE
+
+// DelRule reports removal of an IPv4 or IPv6 policy-routing rule.
+const DelRule EventType = unix.RTM_DELRULE
+
 // ParseEvent decodes one supported routing notification. Exactly one record
 // pointer is set on success. Unsupported types match netlink.ErrUnexpectedReply;
 // malformed records match netlink.ErrMalformed. Attribute bytes borrow input.
 func ParseEvent(message netlink.Message) (Event, error) {
 	event := Event{Type: EventType(message.Header.Type)}
+	var err error
 	switch event.Type {
 	case NewLink, DelLink:
-		link, err := ParseLink(message)
-		if err != nil {
-			return Event{}, err
-		}
-		event.Link = &link
+		event.Link, err = parseEventRecord(message, ParseLink)
 	case NewAddress, DelAddress:
-		address, err := ParseAddress(message)
-		if err != nil {
-			return Event{}, err
-		}
-		event.Address = &address
+		event.Address, err = parseEventRecord(message, ParseAddress)
 	case NewRoute, DelRoute:
-		route, err := ParseRoute(message)
-		if err != nil {
-			return Event{}, err
+		event.Route, err = parseEventRecord(message, ParseRoute)
+	case NewNeighbor, DelNeighbor:
+		if bridgeNeighborMessage(message) {
+			return Event{}, netlink.ErrUnexpectedReply
 		}
-		event.Route = &route
+		event.Neighbor, err = parseEventRecord(message, ParseNeighbor)
+	case NewRule, DelRule:
+		event.Rule, err = parseEventRecord(message, ParseRule)
 	default:
 		return Event{}, netlink.ErrUnexpectedReply
 	}
+	if err != nil {
+		return Event{}, err
+	}
 	return event, nil
+}
+
+func parseEventRecord[T any](message netlink.Message, parse func(netlink.Message) (T, error)) (*T, error) {
+	record, err := parse(message)
+	if err != nil {
+		return nil, err
+	}
+	return &record, nil
 }
 
 // Event is one notification, not a transaction boundary or a complete history.
@@ -88,11 +117,16 @@ type Event struct {
 	Address *Address
 	// Route is set only for NewRoute/DelRoute.
 	Route *Route
+	// Neighbor is set only for NewNeighbor/DelNeighbor.
+	Neighbor *Neighbor
+	// Rule is set only for NewRule/DelRule.
+	Rule *Rule
 	// Type distinguishes NEW (including change) from DEL notifications.
 	Type EventType
 }
 
-// Listen binds a separate socket and joins one or more named Group values.
+// Listen binds a separate socket in the calling thread's current network
+// namespace and joins one or more named Group values.
 // Empty groups or unnamed group IDs match os.ErrInvalid before acquisition.
 // Failure closes all acquired resources; Options follows netlink.Listen.
 func Listen(options netlink.Options, groups ...Group) (*Listener, error) {
@@ -103,7 +137,8 @@ func Listen(options netlink.Options, groups ...Group) (*Listener, error) {
 	ids := make([]uint32, 0, len(groups))
 	for _, group := range groups {
 		switch group {
-		case LinkGroup, IPv4AddressGroup, IPv6AddressGroup, IPv4RouteGroup, IPv6RouteGroup:
+		case LinkGroup, IPv4AddressGroup, IPv6AddressGroup, IPv4RouteGroup, IPv6RouteGroup,
+			NeighborGroup, IPv4RuleGroup, IPv6RuleGroup:
 			ids = append(ids, uint32(group))
 		default:
 			return nil, os.ErrInvalid
@@ -129,6 +164,8 @@ type Listener struct {
 // leave the listener open. ENOBUFS, netlink.ErrTruncated, or unsupported/malformed
 // notifications require resynchronization over a separate Conn. No atomic
 // subscribe-plus-dump handshake or automatic recovery is promised.
+// Bridge forwarding database messages share NeighborGroup and are skipped.
+// A datagram containing only those messages returns an empty slice.
 func (l *Listener) ReadEvents() ([]Event, error) {
 	if l.listener == nil {
 		return nil, os.ErrInvalid
@@ -139,7 +176,13 @@ func (l *Listener) ReadEvents() ([]Event, error) {
 		return nil, err
 	}
 
-	return parseMessages(messages, ParseEvent)
+	return parseMessages(slices.DeleteFunc(messages, bridgeNeighborMessage), ParseEvent)
+}
+
+func bridgeNeighborMessage(message netlink.Message) bool {
+	kind := EventType(message.Header.Type)
+	isNeighbor := kind == NewNeighbor || kind == DelNeighbor
+	return isNeighbor && len(message.Data) >= unix.SizeofNdMsg && message.Data[0] == unix.AF_BRIDGE
 }
 
 // SetReadDeadline bounds pending/future reads; zero clears it. Expiry matches

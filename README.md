@@ -75,7 +75,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [fanotify](docs/fanotify.md) | Inspecting accessed files and answering permission requests | [ClamAV on-access scanning](https://docs.clamav.net/manual/OnAccess.html) |
 | [socket](docs/socket.md) | Exchanging Unix messages, open files, and credentials | [systemd service notifications](https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html) |
 | [netlink](docs/netlink.md) | Building kernel requests and discovering Generic Netlink families | [iw wireless configuration](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html) |
-| [netlink/route](docs/netlink-route.md) | Inspecting and configuring interfaces, addresses, and routes | [iproute2 routing commands](https://github.com/iproute2/iproute2/blob/main/ip/iproute.c) |
+| [netlink/route](docs/netlink-route.md) | Inspecting and configuring interfaces, addresses, routes, neighbors, and policy rules | [iproute2 routing commands](https://github.com/iproute2/iproute2/blob/main/ip/iproute.c) |
 | [namespace](docs/namespace.md) | Inspecting or entering isolated Linux resource views | [runc namespaces](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [cgroup](docs/cgroup.md) | Applying CPU, memory, and task limits in a delegated v2 hierarchy | [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) |
 | [capability](docs/capability.md) | Inspecting and reducing Linux thread privileges | [runc capability policy](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
