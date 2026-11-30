@@ -14,6 +14,8 @@ Behavior selectors use named values or operations so a caller can read the selec
 
 Facility owners keep descriptors private. Typed operations perform borrowing, duplication, and polling internally; exported raw callbacks, descriptor accessors, and embedded files would make those implementation details permanent caller responsibilities. Selected standard interfaces remain available where their contracts fit. The `file` package deliberately borrows and returns standard files because it adds individual file operations rather than another resource owner.
 
+Fixture-dependent usage examples stay in Go’s named `Example` form so readers find them alongside the documented symbol. When kernel privileges, workload state, or isolation preclude unconditional execution, a fixture test invokes the example after establishing its prerequisites.
+
 ## Ownership and lifetime
 
 Creation and adoption return no resource on error and close every resource acquired or consumed. Callers arrange cleanup only after success. `Adopt` consumes its input even when validation fails, avoiding conditional ownership and caller error-path cleanup. Borrowing leaves inputs caller-owned on both success and failure. An operation failing on an existing owner does not transfer its cleanup responsibility.

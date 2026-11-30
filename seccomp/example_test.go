@@ -89,10 +89,8 @@ func ExampleFilter_Listen() { //nolint:testableexamples // TestListenExample run
 }
 
 func TestListenExample(t *testing.T) {
-	if !test.NotificationProcess(t) {
-		return
-	}
-	ExampleFilter_Listen()
+	test.RequireNotification(t)
+	test.RequireExampleOutput(t, ExampleFilter_Listen, "12345")
 }
 
 func ExampleListener_AddFileAndRespond() { //nolint:testableexamples // TestAddFileAndRespondExample runs the example in a bounded child.
@@ -156,8 +154,6 @@ func ExampleListener_AddFileAndRespond() { //nolint:testableexamples // TestAddF
 }
 
 func TestAddFileAndRespondExample(t *testing.T) {
-	if !test.NotificationProcess(t) {
-		return
-	}
-	ExampleListener_AddFileAndRespond()
+	test.RequireNotification(t)
+	test.RequireExampleOutput(t, ExampleListener_AddFileAndRespond, "0")
 }

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/alexfalkowski/go-linux/v2/cgroup"
 	"github.com/alexfalkowski/go-linux/v2/seccomp"
+	"golang.org/x/sys/unix"
 )
 
 // PrerequisitePolicy controls unavailable prerequisites for selected coverage.
@@ -49,6 +51,10 @@ type Options struct {
 	// CgroupIODevice selects a disposable block device for direct-read testing.
 	// Empty leaves storage-backed coverage unselected.
 	CgroupIODevice string
+
+	// CgroupRDMADevice selects a disposable Soft-RoCE uverbs character device.
+	// Empty leaves live RDMA coverage unselected.
+	CgroupRDMADevice string
 
 	// Architecture optionally requires both Go and uname to match amd64 or arm64.
 	Architecture string
@@ -85,6 +91,12 @@ type Report struct {
 
 	// CgroupIODevice identifies the selected disposable block device, if any.
 	CgroupIODevice string `json:"cgroup_io_device,omitempty"`
+
+	// CgroupRDMADevice records the selected uverbs device path, if any.
+	CgroupRDMADevice string `json:"cgroup_rdma_device,omitempty"`
+
+	// CgroupRDMAName records the fixture's kernel device name in RDMA records.
+	CgroupRDMAName cgroup.RDMADevice `json:"cgroup_rdma_name,omitempty"`
 
 	// Go is the executing Go runtime version.
 	Go string `json:"go"`
@@ -124,11 +136,12 @@ type Report struct {
 // validates them without echoing unrecognized inherited values into diagnostics.
 func FromEnvironment() (Options, error) {
 	options := Options{
-		Profile:        os.Getenv("GO_LINUX_TEST_PROFILE"),
-		Architecture:   os.Getenv("GO_LINUX_TEST_ARCH"),
-		Kernel:         os.Getenv("GO_LINUX_TEST_KERNEL"),
-		Delegation:     os.Getenv("GO_LINUX_TEST_CGROUP"),
-		CgroupIODevice: os.Getenv("GO_LINUX_TEST_CGROUP_IO_DEVICE"),
+		Profile:          os.Getenv("GO_LINUX_TEST_PROFILE"),
+		Architecture:     os.Getenv("GO_LINUX_TEST_ARCH"),
+		Kernel:           os.Getenv("GO_LINUX_TEST_KERNEL"),
+		Delegation:       os.Getenv("GO_LINUX_TEST_CGROUP"),
+		CgroupIODevice:   os.Getenv("GO_LINUX_TEST_CGROUP_IO_DEVICE"),
+		CgroupRDMADevice: os.Getenv("GO_LINUX_TEST_CGROUP_RDMA_DEVICE"),
 	}
 	if value := os.Getenv("GO_LINUX_TEST_REQUIRED"); value != "" {
 		required, err := strconv.ParseBool(value)
@@ -238,6 +251,9 @@ func checkCgroupOptions(options Options) error {
 	if options.CgroupIODevice != "" && !filepath.IsAbs(options.CgroupIODevice) {
 		return errors.New("io-device must be an absolute disposable block device path")
 	}
+	if options.CgroupRDMADevice != "" && !filepath.IsAbs(options.CgroupRDMADevice) {
+		return errors.New("rdma-device must be an absolute uverbs character device path")
+	}
 	if options.HugeTLBCoverage > IncludePoolAccounting {
 		return errors.New("invalid HugeTLB coverage")
 	}
@@ -278,26 +294,80 @@ func checkDelegation(report Report, options Options) (Report, error) {
 		return report, fmt.Errorf("open explicit cgroup delegation: %w", err)
 	}
 	defer group.Close()
-	for _, name := range []string{"cgroup.controllers", "cgroup.subtree_control"} {
-		var controllers []cgroup.Controller
-		if name == "cgroup.controllers" {
-			controllers, err = group.Controllers()
-		} else {
-			controllers, err = group.SubtreeControl()
-		}
-		if err != nil {
-			return report, err
-		}
-		report.Controllers["delegation/"+name] = fmt.Sprint(controllers)
+	controllers, err := group.Controllers()
+	if err != nil {
+		return report, err
 	}
+	report.Controllers["delegation/cgroup.controllers"] = fmt.Sprint(controllers)
+	subtree, err := group.SubtreeControl()
+	if err != nil {
+		return report, err
+	}
+	report.Controllers["delegation/cgroup.subtree_control"] = fmt.Sprint(subtree)
+	return checkCgroupFixtures(report, options, subtree)
+}
+
+func checkCgroupFixtures(report Report, options Options, subtree []cgroup.Controller) (Report, error) {
 	if options.CgroupIODevice != "" {
 		if err := checkCgroupIODevice(options.CgroupIODevice); err != nil {
 			return report, err
 		}
 		report.CgroupIODevice = options.CgroupIODevice
 	}
+	if options.CgroupRDMADevice != "" {
+		if !slices.Contains(subtree, cgroup.RDMA) {
+			return report, errors.New("rdma-device requires rdma enabled for children of the test delegation")
+		}
+		device, name, err := OpenRDMADevice(options.CgroupRDMADevice)
+		if err != nil {
+			return report, err
+		}
+		if err := device.Close(); err != nil {
+			return report, err
+		}
+		report.CgroupRDMADevice = options.CgroupRDMADevice
+		report.CgroupRDMAName = name
+	}
 	report.CgroupHugeTLBPool = options.HugeTLBCoverage == IncludePoolAccounting
 	return report, nil
+}
+
+// OpenRDMADevice pins the selected uverbs node and resolves its controller name
+// through sysfs. The caller owns the O_PATH file. Acquisition opens no context.
+func OpenRDMADevice(path string) (*os.File, cgroup.RDMADevice, error) {
+	fd, err := unix.Open(path, unix.O_PATH|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, "", &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	name, err := rdmaDeviceName(fd)
+	if err != nil {
+		return nil, "", errors.Join(err, unix.Close(fd))
+	}
+	return os.NewFile(uintptr(fd), path), name, nil
+}
+
+func rdmaDeviceName(fd int) (cgroup.RDMADevice, error) {
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return "", fmt.Errorf("stat cgroup RDMA fixture: %w", err)
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFCHR {
+		return "", errors.New("cgroup RDMA fixture must be a uverbs character device")
+	}
+	device := fmt.Sprintf("/sys/dev/char/%d:%d", unix.Major(stat.Rdev), unix.Minor(stat.Rdev))
+	subsystem, err := os.Readlink(filepath.Join(device, "subsystem"))
+	if err != nil {
+		return "", fmt.Errorf("read cgroup RDMA fixture subsystem: %w", err)
+	}
+	// InfiniBand management devices also have an ibdev attribute.
+	if filepath.Base(subsystem) != "infiniband_verbs" {
+		return "", errors.New("cgroup RDMA fixture must belong to the infiniband_verbs subsystem")
+	}
+	name, err := os.ReadFile(filepath.Join(device, "ibdev"))
+	if err != nil {
+		return "", fmt.Errorf("read cgroup RDMA fixture identity: %w", err)
+	}
+	return cgroup.RDMADevice(strings.TrimSuffix(string(name), "\n")), nil
 }
 
 func checkCgroupIODevice(path string) error {

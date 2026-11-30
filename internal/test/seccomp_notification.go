@@ -32,6 +32,13 @@ const DupSyscall = unix.SYS_DUP
 // listener-loading thread to a bounded supervisor process.
 func NotificationProcess(t *testing.T) bool {
 	t.Helper()
+	RequireNotification(t)
+	return SeccompProcess(t)
+}
+
+// RequireNotification selects tests that need the seccomp notification profile and kernel action.
+func RequireNotification(t *testing.T) {
+	t.Helper()
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
 	if options.Profile != "seccomp-notify" {
@@ -44,7 +51,6 @@ func NotificationProcess(t *testing.T) bool {
 		require.False(t, options.Required(), reason)
 		t.Skip(reason)
 	}
-	return SeccompProcess(t)
 }
 
 // NotificationTarget holds the bounded child and its one-call fixture pipes.

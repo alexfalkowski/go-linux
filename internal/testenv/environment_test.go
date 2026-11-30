@@ -169,6 +169,7 @@ func TestUnsetVerificationSettingsSelectOptionalRootlessCoverage(t *testing.T) {
 	for _, name := range []string{
 		"GO_LINUX_TEST_PROFILE", "GO_LINUX_TEST_REQUIRED", "GO_LINUX_TEST_ARCH", "GO_LINUX_TEST_KERNEL",
 		"GO_LINUX_TEST_CGROUP", "GO_LINUX_TEST_CGROUP_HUGETLB_POOL",
+		"GO_LINUX_TEST_CGROUP_RDMA_DEVICE", "GO_LINUX_TEST_CGROUP_IO_DEVICE",
 	} {
 		t.Setenv(name, "")
 	}
@@ -205,6 +206,20 @@ func TestCgroupProfileRejectsInvalidStorageFixture(t *testing.T) {
 
 	_, err = testenv.Check(testenv.Options{Profile: "cgroup", Delegation: "/sys/fs/cgroup", CgroupIODevice: "/dev/null"})
 	require.ErrorContains(t, err, "must be a disposable block device")
+}
+
+func TestCgroupProfileRejectsRelativeRDMAFixture(t *testing.T) {
+	_, err := testenv.Check(testenv.Options{Profile: "cgroup", CgroupRDMADevice: "uverbs0"})
+	require.ErrorContains(t, err, "absolute uverbs character device path")
+}
+
+func TestOpenRDMADeviceRejectsOtherCharacterDevices(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "uverbs0")
+	require.NoError(t, os.Symlink(os.DevNull, path))
+
+	device, _, err := testenv.OpenRDMADevice(path)
+	require.ErrorContains(t, err, "must belong to the infiniband_verbs subsystem")
+	require.Nil(t, device)
 }
 
 func TestCgroupDiscoveryReadsWithoutMutation(t *testing.T) {

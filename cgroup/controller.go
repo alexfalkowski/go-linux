@@ -32,6 +32,9 @@ const Memory Controller = "memory"
 // the process leaders returned by Processes.
 const PIDs Controller = "pids"
 
+// RDMA selects the v2 RDMA controller for per-device resource accounting.
+const RDMA Controller = "rdma"
+
 // Controllers returns names from cgroup.controllers, including unknown names.
 // Availability for children depends on the parent's enabled controllers and
 // kernel configuration. It does not establish delegated write permission.
@@ -56,7 +59,7 @@ func (g *Group) SetControllers(enable, disable []Controller) error {
 	seen := make(map[Controller]bool)
 	for index, controllers := range [][]Controller{enable, disable} {
 		for _, controller := range controllers {
-			supported := slices.Contains([]Controller{CPU, CPUSet, HugeTLB, IO, Memory, PIDs}, controller)
+			supported := slices.Contains([]Controller{CPU, CPUSet, HugeTLB, IO, Memory, PIDs, RDMA}, controller)
 			duplicate := seen[controller]
 			if !supported || duplicate {
 				return &os.PathError{Op: "write", Path: "cgroup.subtree_control", Err: os.ErrInvalid}

@@ -69,11 +69,15 @@ load_disposable_scsi_disk() {
 # Run inside the launcher's private cgroup namespace to keep the delegation
 # isolated. The runner leaf keeps both domain parents free of internal tasks.
 verify_cgroup_delegation() {
-  local arch=$1 kernel=$2 io_device=$3
+  local arch=$1 kernel=$2 io_device=$3 rdma_rxe=$4
   local cgroup_root=/sys/fs/cgroup
   local runner=$cgroup_root/runner delegation=$cgroup_root/delegation
   local controller_updates=(+cpu +cpuset +hugetlb +io +memory +pids)
-  local controllers update controller
+  local controllers update controller rdma_device=
+
+  if [[ $rdma_rxe == true ]]; then
+    controller_updates+=(+rdma)
+  fi
 
   if ! grep -qx "0::/" /proc/self/cgroup; then
     printf 'cgroup verification requires a private v2 namespace rooted at the container\n' >&2
@@ -98,8 +102,56 @@ verify_cgroup_delegation() {
   mkdir "$delegation"
   printf '%s\n' "${controller_updates[*]}" > "$delegation/cgroup.subtree_control"
 
+  if [[ $rdma_rxe == true ]]; then
+    rdma_device=$(
+      set -e
+      prepare_cgroup_rdma_device
+    )
+  fi
+
   prepare_verification_checkout
-  exec make verify-cgroup delegation="$delegation" arch="$arch" kernel="$kernel" io-device="$io_device"
+  exec make verify-cgroup delegation="$delegation" arch="$arch" kernel="$kernel" io-device="$io_device" rdma-device="$rdma_device"
+}
+
+# Register Soft-RoCE on an isolated veth pair. Network namespace teardown
+# unregisters the veth and its RDMA device, including after a failed run.
+prepare_cgroup_rdma_device() {
+  local uuid device verbs path numbers
+
+  if ! command -v rdma >/dev/null || ! command -v ip >/dev/null; then
+    apt-get -qq update >&2
+    DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends iproute2 >&2
+  fi
+  ip link add golinux-rdma0 type veth peer name golinux-rdma1
+  ip link set golinux-rdma0 up
+  ip link set golinux-rdma1 up
+  # The cgroup controller lists RDMA devices across network namespaces.
+  read -r uuid < /proc/sys/kernel/random/uuid
+  uuid=${uuid//-/}
+  device="rxe${uuid:0:12}"
+  rdma link add "$device" type rxe netdev golinux-rdma0
+
+  for verbs in /sys/class/infiniband_verbs/uverbs*; do
+    if [[ ! -r $verbs/ibdev || $(<"$verbs/ibdev") != "$device" ]]; then
+      continue
+    fi
+    path="/dev/infiniband/${verbs##*/}"
+    if [[ ! -c $path ]]; then
+      # Docker's /dev may have been populated before the uverbs node existed.
+      numbers=$(<"$verbs/dev")
+      if [[ ! $numbers =~ ^[0-9]+:[0-9]+$ ]]; then
+        printf 'The Soft-RoCE uverbs device has an invalid device number\n' >&2
+        return 2
+      fi
+      mkdir -p /dev/infiniband
+      mknod "$path" c "${numbers%:*}" "${numbers#*:}"
+    fi
+    printf '%s\n' "$path"
+    return
+  done
+
+  printf 'The Soft-RoCE uverbs device did not appear\n' >&2
+  return 2
 }
 
 # Run a command as the checkout owner with empty capability sets. After image

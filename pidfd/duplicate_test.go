@@ -213,7 +213,7 @@ func TestDuplicateFileCanRaceWithClosingProcessHandle(t *testing.T) {
 
 func TestDuplicateFileExample(t *testing.T) {
 	test.RequireFileChildDuplication(t)
-	ExampleProcess_DuplicateFile()
+	test.RequireExampleOutput(t, ExampleProcess_DuplicateFile, "worker report")
 }
 
 func TestFileChild(t *testing.T) {

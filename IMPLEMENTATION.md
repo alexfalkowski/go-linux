@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E23b — Add cgroup v2 RDMA controls**.
+Next: **E23c — Add cgroup v2 misc resource controls**.
 
-Resume note: Verify the final E23 revision in CircleCI before starting E23b. Both native Linux 7.0 cgroup jobs must pass HugeTLB limit readback and refusal scenarios. The coverage merge and required workflow must pass.
+Resume note: Verify the final E23b revision in CircleCI before starting E23c. Both native Linux 7.0 cgroup jobs must pass Soft-RoCE limit readback, handle and object refusal, and charge release. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -121,12 +121,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing cgroup facilities
-
-#### E23b — Add cgroup v2 RDMA controls
-
-- **Implement:** Expose typed limits and usage for each RDMA device and resource, preserving device names and unknown counters. Keep grouped updates scoped to one device.
-- **Contracts:** Distinguish absent devices or controller files, permission denial, and unsupported resource updates. Discovery leaves hardware configuration and ancestor delegation alone.
-- **Evidence:** Verify native records and delegated read/write/enforcement against a configured disposable RDMA device, using a software RDMA fixture where it establishes real accounting.
 
 #### E23c — Add cgroup v2 misc resource controls
 

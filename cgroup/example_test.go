@@ -84,6 +84,17 @@ func ExampleParseIOMax() {
 	// Output: 1048576 200
 }
 
+func ExampleParseRDMAMax() {
+	limits, err := cgroup.ParseRDMAMax([]byte("rxe0 hca_handle=2 hca_object=128 \n"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	device := cgroup.RDMADevice("rxe0")
+	fmt.Println(limits[device][cgroup.HCAHandle], limits[device][cgroup.HCAObject])
+	// Output: 2 128
+}
+
 func ExampleOpen() {
 	group, err := cgroup.Open("/sys/fs/cgroup")
 	if err != nil {
