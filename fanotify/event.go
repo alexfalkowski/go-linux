@@ -38,12 +38,11 @@ type Event struct {
 	Mask Mask
 	// PID is the originating process ID in the listener's PID namespace, or
 	// zero if unavailable. It is an observation, not a stable process handle.
-	PID        int
-	fd         int
-	mu         sync.Mutex
-	permission bool
-	answered   bool
-	closed     bool
+	PID             int
+	fd              int
+	mu              sync.Mutex
+	responsePending bool
+	closed          bool
 }
 
 // ReadAt reads the event's file without sharing or changing its offset. It
@@ -91,7 +90,7 @@ func (e *Event) Respond(decision Decision) error {
 	if err := e.fileError(); err != nil {
 		return err
 	}
-	if !e.permission || e.answered {
+	if !e.responsePending {
 		return os.ErrInvalid
 	}
 	return e.respond(decision)
@@ -116,7 +115,7 @@ func (e *Event) Close() error {
 	e.closed = true
 
 	var responseErr, closeErr error
-	if e.permission && !e.answered {
+	if e.responsePending {
 		responseErr = e.respond(Deny)
 		if responseErr != nil {
 			e.group.Close()
@@ -152,6 +151,6 @@ func (e *Event) respond(decision Decision) error {
 	} else if n != len(response) {
 		return io.ErrShortWrite
 	}
-	e.answered = true
+	e.responsePending = false
 	return nil
 }

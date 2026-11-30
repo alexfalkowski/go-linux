@@ -140,6 +140,7 @@ func TestInvalidVerificationSettingsFailBeforeProbing(t *testing.T) {
 		{name: "architecture", setting: "GO_LINUX_TEST_ARCH"},
 		{name: "kernel", setting: "GO_LINUX_TEST_KERNEL"},
 		{name: "delegation", setting: "GO_LINUX_TEST_CGROUP"},
+		{name: "hugetlb pool", setting: "GO_LINUX_TEST_CGROUP_HUGETLB_POOL"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Setenv(scenario.setting, "invalid-setting")
@@ -165,7 +166,10 @@ func TestMissingProbeExecutableFailsInsteadOfSkipping(t *testing.T) {
 }
 
 func TestUnsetVerificationSettingsSelectOptionalRootlessCoverage(t *testing.T) {
-	for _, name := range []string{"GO_LINUX_TEST_PROFILE", "GO_LINUX_TEST_REQUIRED", "GO_LINUX_TEST_ARCH", "GO_LINUX_TEST_KERNEL", "GO_LINUX_TEST_CGROUP"} {
+	for _, name := range []string{
+		"GO_LINUX_TEST_PROFILE", "GO_LINUX_TEST_REQUIRED", "GO_LINUX_TEST_ARCH", "GO_LINUX_TEST_KERNEL",
+		"GO_LINUX_TEST_CGROUP", "GO_LINUX_TEST_CGROUP_HUGETLB_POOL",
+	} {
 		t.Setenv(name, "")
 	}
 

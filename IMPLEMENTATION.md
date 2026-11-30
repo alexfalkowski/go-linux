@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E23 — Cover additional cgroup v2 controllers**.
+Next: **E23b — Add cgroup v2 RDMA controls**.
 
-Resume note: Before starting E23, verify the final E22b revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass the PIDs peak and event attribution scenarios. The coverage merge and required workflow must pass.
+Resume note: Verify the final E23 revision in CircleCI before starting E23b. Both native Linux 7.0 cgroup jobs must pass HugeTLB limit readback and refusal scenarios. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -36,7 +36,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | Items | Application or container outcome and home | Required verification route |
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
-| E20–E23 | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane; disposable storage and configured hardware fixtures for enforcement. |
+| E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
 | E23a | Extend `cgroup` to start a standard Go command directly in its owned delegation. Reuse Go's clone-into-cgroup startup internally. | Existing delegated lane, observing membership and accounting from the child's first action. |
 | E24 | Proposed `sched`: place worker threads on permitted CPUs. | Rootless bounded affinity children and native architecture lanes. |
 | E25 | Extend `sched` for worker policy, deadline budgets, and I/O priority. | Rootless permitted transitions plus a new explicitly selected required scheduling lane for privileged policies. |
@@ -122,11 +122,23 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 
 ### Existing cgroup facilities
 
-#### E23 — Cover additional cgroup v2 controllers
+#### E23b — Add cgroup v2 RDMA controls
 
-- **Implement:** Add typed operations for remaining baseline controllers identified by E01, including hugetlb, RDMA, and misc/device-memory resources where configured. Keep device/resource identities and unknown observation fields intact; do not create a generic arbitrary-path write escape hatch.
-- **Contracts:** Separate kernel/configuration absence, delegation denial, and unsupported controller operations. Discover available resources without changing global pools, hardware configuration, or ancestor delegation. Configuration-specific omissions need technical explanations in the usage guide.
-- **Evidence:** Provide record fixtures and actual delegated read/write/enforcement evidence for selected required controllers. Hardware-backed variants need appropriate isolated runners; parser coverage is insufficient to claim those live operations verified. Keep unavailable promised core variants pending rather than declaring this item complete through broad skips.
+- **Implement:** Expose typed limits and usage for each RDMA device and resource, preserving device names and unknown counters. Keep grouped updates scoped to one device.
+- **Contracts:** Distinguish absent devices or controller files, permission denial, and unsupported resource updates. Discovery leaves hardware configuration and ancestor delegation alone.
+- **Evidence:** Verify native records and delegated read/write/enforcement against a configured disposable RDMA device, using a software RDMA fixture where it establishes real accounting.
+
+#### E23c — Add cgroup v2 misc resource controls
+
+- **Implement:** Expose typed resource identity, limits, usage, capacity, and event observations provided by `misc`. Preserve unknown resource fields and retain each file's kernel-defined scope.
+- **Contracts:** Distinguish missing resources or controller files from permission errors and unsupported operations. Discovery leaves global capacity and ancestor delegation alone.
+- **Evidence:** Verify native records and real delegated read/write/enforcement on an isolated runner with a configured resource. Keep unavailable promised variants pending.
+
+#### E23d — Add cgroup v2 device-memory controls
+
+- **Implement:** Expose typed device-memory region identity, capacities, usage, limits, and protection controls provided by `dmem`, preserving unknown observation fields.
+- **Contracts:** Preserve device/region identity without accepting arbitrary paths. Distinguish absent regions or controller files, unsupported operations, and delegation denial. Discovery leaves device configuration and ancestor delegation alone.
+- **Evidence:** Verify native records and real delegated read/write/enforcement for a configured device-memory region on an isolated runner. Document configuration-specific exclusions in the usage guide.
 
 #### E23a — Start commands atomically in a delegated cgroup
 

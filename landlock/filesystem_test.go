@@ -125,36 +125,30 @@ func TestTruncateIsIndependentOfWritePermission(t *testing.T) {
 }
 
 func TestCrossDirectoryRenameRequiresRefer(t *testing.T) {
-	for _, allowRefer := range []bool{false, true} {
-		var name string
-		if allowRefer {
-			name = "handled and allowed"
-		} else {
-			name = "unhandled is denied"
-		}
-		t.Run(name, func(t *testing.T) {
+	const renameRights = landlock.MakeReg | landlock.RemoveFile
+	for _, scenario := range []struct {
+		name    string
+		access  landlock.FilesystemAccess
+		wantErr error
+	}{
+		{name: "unhandled is denied", access: renameRights, wantErr: test.ErrCrossDevice},
+		{name: "handled and allowed", access: renameRights | landlock.Refer},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
 			test.LandlockAvailable(t, 8)
 			if !test.LandlockProcess(t) {
 				return
 			}
 			test.LockThread()
 			allowed, denied := test.LandlockFiles(t)
-			access := landlock.MakeReg | landlock.RemoveFile
-			if allowRefer {
-				access |= landlock.Refer
-			}
-			ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: access})
-			require.NoError(t, ruleset.AddPath(filepath.Dir(allowed), access))
-			require.NoError(t, ruleset.AddPath(filepath.Dir(denied), access))
+			ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: scenario.access})
+			require.NoError(t, ruleset.AddPath(filepath.Dir(allowed), scenario.access))
+			require.NoError(t, ruleset.AddPath(filepath.Dir(denied), scenario.access))
 
 			require.NoError(t, ruleset.Restrict(landlock.Options{Synchronization: landlock.CallingThread, Privileges: landlock.SetNoNewPrivileges}))
 
 			err := os.Rename(allowed, denied)
-			if allowRefer {
-				require.NoError(t, err)
-				return
-			}
-			require.ErrorIs(t, err, test.ErrCrossDevice)
+			require.ErrorIs(t, err, scenario.wantErr)
 		})
 	}
 }

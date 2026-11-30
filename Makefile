@@ -10,6 +10,7 @@ export GO_LINUX_TEST_KERNEL := $(kernel)
 export GO_LINUX_TEST_CGROUP := $(delegation)
 export GO_LINUX_TEST_CGROUP_IO_DEVICE := $(value io-device)
 export GO_LINUX_TEST_CGROUP_IO_STORAGE := $(value io-storage)
+export GO_LINUX_TEST_CGROUP_HUGETLB_POOL := $(value hugetlb-pool)
 export GO_LINUX_TEST_WRITE_ZEROES := $(value write-zeroes)
 
 include bin/build/make/help.mak
@@ -81,7 +82,7 @@ verify-seccomp-notify-container: export image := $(value image)
 verify-seccomp-notify-container:
 	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" seccomp-notify
 
-# Record prerequisites and run required cgroup tests (delegation and optional io-device).
+# Run required cgroup tests (delegation, optional io-device and hugetlb-pool=true).
 verify-cgroup:
 	@bash -eo pipefail -c '$(MAKE) test-environment profile=cgroup required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package=cgroup profile=cgroup required=true

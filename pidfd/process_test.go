@@ -172,15 +172,21 @@ func TestConcurrentObserversShareReadinessAndOnlyOneWaiterReaps(t *testing.T) {
 }
 
 func TestClosingAHandleInterruptsWaitersWithoutKillingTheChild(t *testing.T) {
+	type waitOperation uint8
+	const (
+		waitForReadiness waitOperation = iota
+		reapChild
+	)
+
 	for _, scenario := range []struct {
-		name string
-		mode test.PidfdMode
-		reap bool
+		name      string
+		mode      test.PidfdMode
+		operation waitOperation
 	}{
-		{name: "blocking handle waiting for readiness"},
-		{name: "blocking handle waiting for child status", reap: true},
-		{name: "nonblocking handle waiting for readiness", mode: test.NonblockingPidfd},
-		{name: "nonblocking handle waiting for child status", mode: test.NonblockingPidfd, reap: true},
+		{name: "blocking handle waiting for readiness", mode: test.BlockingPidfd, operation: waitForReadiness},
+		{name: "blocking handle waiting for child status", mode: test.BlockingPidfd, operation: reapChild},
+		{name: "nonblocking handle waiting for readiness", mode: test.NonblockingPidfd, operation: waitForReadiness},
+		{name: "nonblocking handle waiting for child status", mode: test.NonblockingPidfd, operation: reapChild},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			child, _ := test.Child(t)
@@ -191,11 +197,12 @@ func TestClosingAHandleInterruptsWaitersWithoutKillingTheChild(t *testing.T) {
 			results := make(chan error, 4)
 			for range 4 {
 				go func() {
-					if scenario.reap {
+					switch scenario.operation {
+					case waitForReadiness:
+						results <- process.WaitReady()
+					case reapChild:
 						_, err := process.Wait()
 						results <- err
-					} else {
-						results <- process.WaitReady()
 					}
 				}()
 			}
