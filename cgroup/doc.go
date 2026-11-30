@@ -5,9 +5,9 @@
 // Open an explicitly selected hierarchy root or delegated subtree with Open.
 // New creates one child, Open opens one child, and Remove removes an empty
 // child. Close releases only a local handle; it never removes groups, moves
-// processes, disables controllers, or restores limits. Handles are independent
-// of the path used to acquire them. No descriptors or raw file operations are
-// exposed.
+// processes, undoes controller or freezer state, or terminates workloads.
+// Handles are independent of the path used to acquire them. No descriptors
+// or raw file operations are exposed.
 //
 // Controller enablement is explicit through SetControllers. The caller must
 // arrange delegation, permissions, and any no-internal-process constraint;
@@ -21,6 +21,11 @@
 // PIDs can race with exit and reuse. Threaded subtree management, v1, mounting,
 // permission delegation, systemd integration, and process startup are omitted.
 // Use os/exec for startup and explicitly coordinate migration with the child.
+//
+// Freeze and Thaw request a pause or resume of a workload subtree.
+// FreezeRequested reads the group's local request, and Event.Frozen reports
+// completion. Kill sends SIGKILL through cgroup.kill to the subtree. Use Events
+// or WatchEvents to reconcile asynchronous changes.
 //
 // See the [cgroup v2 interface] and the package usage guide for prerequisites.
 // The library targets Linux 7.0 or later; kernel configuration, enabled parent

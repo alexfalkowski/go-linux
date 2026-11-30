@@ -125,6 +125,47 @@ func (g *Group) AddProcess(pid int) error {
 	return g.write("cgroup.procs", []byte(strconv.Itoa(pid)))
 }
 
+// Freeze requests that the group and its descendants stop executing. Linux
+// completes freezing asynchronously. Use Events or WatchEvents to observe
+// completion through Event.Frozen. Run the controlling process outside the
+// target subtree so it can observe and reverse the freeze.
+func (g *Group) Freeze() error {
+	return g.write("cgroup.freeze", []byte("1"))
+}
+
+// Thaw clears the group's own freeze request. An ancestor's freeze request
+// still applies. Use Events or WatchEvents to observe the resulting state.
+func (g *Group) Thaw() error {
+	return g.write("cgroup.freeze", []byte("0"))
+}
+
+// FreezeRequested reports the group's own request from cgroup.freeze.
+// Event.Frozen reports the observed state, including inherited freezes.
+// These are separate snapshots. On error FreezeRequested returns false.
+func (g *Group) FreezeRequested() (bool, error) {
+	data, err := g.read("cgroup.freeze")
+	if err != nil {
+		return false, err
+	}
+
+	switch strings.TrimSpace(string(data)) {
+	case "0":
+		return false, nil
+	case "1":
+		return true, nil
+	default:
+		return false, &os.PathError{Op: "decode", Path: "cgroup.freeze", Err: os.ErrInvalid}
+	}
+}
+
+// Kill requests SIGKILL for processes in the group and its descendants through
+// cgroup.kill. Use Event.Populated to observe when the subtree empties, and reap
+// any children separately. Processes may enter after the operation completes.
+// Threaded groups fail with EOPNOTSUPP. The hierarchy root lacks this file.
+func (g *Group) Kill() error {
+	return g.write("cgroup.kill", []byte("1"))
+}
+
 // Close releases only the local directory reference. Repeated Close matches
 // os.ErrClosed. It does not remove the group or undo any kernel changes.
 func (g *Group) Close() error {

@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E20 — Add cgroup freezing and recursive kill**.
+Next: **E21 — Add cgroup I/O and cpuset controllers**.
 
-Resume note: Before starting E20, verify the final E19 revision in CircleCI. Both native Linux 7.0 Netlink jobs must pass policy-aware lookup, inline multipath lifecycle and partial IPv6 deletion, and nexthop object and notification scenarios. The coverage merge and required workflow must pass.
+Resume note: Before starting E21, verify the final E20 revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass the freezer and recursive kill scenarios. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -121,12 +121,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing cgroup facilities
-
-#### E20 — Add cgroup freezing and recursive kill
-
-- **Implement:** Extend `cgroup` with explicit freezer and `cgroup.kill` operations, using the existing delegated-hierarchy ownership and event snapshots. Expose requested versus observed frozen state where the kernel distinguishes them.
-- **Contracts:** Preserve asynchronous completion, populated descendants, delegation/topology permissions, and kill scope. Closing a group does not thaw or kill it. A state write alone does not establish that every target task has reached the resulting state.
-- **Evidence:** Use disposable delegated groups and test-owned children to observe execution stop/resume and descendant termination. Bound reconciliation/waits, retain cleanup after failures, and run in the existing required cgroup/native lane.
 
 #### E21 — Add cgroup I/O and cpuset controllers
 

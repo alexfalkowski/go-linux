@@ -17,6 +17,7 @@ import (
 	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
 	"github.com/alexfalkowski/go-linux/v2/mmap"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 )
 
 // CurrentCgroup opens the current process's v2 group without changing it.
@@ -65,6 +66,22 @@ func CgroupWithEvents(t *testing.T) *cgroup.Group {
 // after selecting a valid directory always fail.
 func DelegatedCgroup(t *testing.T) *cgroup.Group {
 	t.Helper()
+	group, _ := newDelegatedCgroup(t, cgroupDelegation(t))
+	return group
+}
+
+// DelegatedCgroupWithPath also returns a path anchored to the open delegation
+// for fixtures using native files or examples that acquire their own handle.
+func DelegatedCgroupWithPath(t *testing.T) (*cgroup.Group, string) {
+	t.Helper()
+	directory := openCgroupDirectory(t, cgroupDelegation(t))
+	path := "/proc/self/fd/" + strconv.FormatUint(uint64(directory.Fd()), 10)
+	group, name := newDelegatedCgroup(t, path)
+	return group, path + "/" + name
+}
+
+func cgroupDelegation(t *testing.T) string {
+	t.Helper()
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
 	if options.Profile != "cgroup" {
@@ -74,7 +91,12 @@ func DelegatedCgroup(t *testing.T) *cgroup.Group {
 		require.False(t, options.Required(), "profile=cgroup requires delegation=/absolute/delegated/path")
 		t.Skip("profile=cgroup has no explicitly delegated subtree")
 	}
-	parent, err := cgroup.Open(options.Delegation)
+	return options.Delegation
+}
+
+func newDelegatedCgroup(t *testing.T, path string) (*cgroup.Group, string) {
+	t.Helper()
+	parent, err := cgroup.Open(path)
 	require.NoError(t, err)
 	Cleanup(t, parent)
 	controllers, err := parent.SubtreeControl()
@@ -89,7 +111,39 @@ func DelegatedCgroup(t *testing.T) *cgroup.Group {
 		require.NoError(t, parent.Remove(name), "test-owned subtree must be empty after cleanup")
 	})
 	Cleanup(t, group)
-	return group
+	return group, name
+}
+
+// ThreadedCgroup creates a test-owned threaded child for native topology checks.
+func ThreadedCgroup(t *testing.T) *cgroup.Group {
+	t.Helper()
+	parent, path := DelegatedCgroupWithPath(t)
+	child := CgroupChild(t, parent, "threaded")
+	directory := openCgroupDirectory(t, path+"/threaded")
+	fd, err := unix.Openat(int(directory.Fd()), "cgroup.type", unix.O_WRONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	require.NoError(t, err)
+	control := os.NewFile(uintptr(fd), "cgroup.type")
+	Cleanup(t, control)
+
+	const threaded = "threaded"
+	written, err := io.WriteString(control, threaded)
+	require.NoError(t, err)
+	require.Equal(t, len(threaded), written)
+	require.NoError(t, control.Close())
+	return child
+}
+
+func openCgroupDirectory(t *testing.T, path string) *os.File {
+	t.Helper()
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	require.NoError(t, err)
+	directory := os.NewFile(uintptr(fd), path)
+	Cleanup(t, directory)
+
+	var stat unix.Statfs_t
+	require.NoError(t, unix.Fstatfs(fd, &stat))
+	require.EqualValues(t, unix.CGROUP2_SUPER_MAGIC, stat.Type, "the fixture directory must be on cgroup v2")
+	return directory
 }
 
 // CgroupChild creates a child and registers handle/directory cleanup in order.
