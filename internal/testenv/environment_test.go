@@ -195,6 +195,14 @@ func TestCgroupProfileRejectsInvalidDelegation(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
+func TestCgroupProfileRejectsInvalidStorageFixture(t *testing.T) {
+	_, err := testenv.Check(testenv.Options{Profile: "cgroup", CgroupIODevice: "relative-device"})
+	require.ErrorContains(t, err, "absolute disposable block device")
+
+	_, err = testenv.Check(testenv.Options{Profile: "cgroup", Delegation: "/sys/fs/cgroup", CgroupIODevice: "/dev/null"})
+	require.ErrorContains(t, err, "must be a disposable block device")
+}
+
 func TestCgroupDiscoveryReadsWithoutMutation(t *testing.T) {
 	before, err := os.ReadFile("/sys/fs/cgroup/cgroup.subtree_control")
 	require.NoError(t, err)

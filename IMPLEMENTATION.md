@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E21 — Add cgroup I/O and cpuset controllers**.
+Next: **E22 — Deepen existing cgroup controller observations**.
 
-Resume note: Before starting E21, verify the final E20 revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass the freezer and recursive kill scenarios. The coverage merge and required workflow must pass.
+Resume note: Before starting E22, verify the final E21 revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass cpuset placement and partition-state checks, per-device I/O readback, and storage-backed throttling and accounting. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -121,12 +121,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing cgroup facilities
-
-#### E21 — Add cgroup I/O and cpuset controllers
-
-- **Implement:** Add typed I/O limits/weights/statistics and cpuset CPU/memory-node configuration, effective sets, and partition controls present in the baseline. Represent device major/minor identities and sparse CPU/node sets without lossy string shortcuts.
-- **Contracts:** Preserve per-device record updates, max/unlimited values, configured versus effective sets, controller delegation, and parent/topology constraints. Do not assume every runner has multiple CPUs/NUMA nodes or an accountably writable test block device.
-- **Evidence:** Exercise live configuration/readback in disposable delegations and independent workload effects where the runner supports them. Provision a disposable storage fixture for I/O enforcement; preserve explicit missing evidence if only parsing/readback runs. Use the existing cgroup lane, extended prerequisites, and suitable native hosts.
 
 #### E22 — Deepen existing cgroup controller observations
 

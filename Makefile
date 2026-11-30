@@ -8,6 +8,8 @@ export GO_LINUX_TEST_REQUIRED := $(required)
 export GO_LINUX_TEST_ARCH := $(arch)
 export GO_LINUX_TEST_KERNEL := $(kernel)
 export GO_LINUX_TEST_CGROUP := $(delegation)
+export GO_LINUX_TEST_CGROUP_IO_DEVICE := $(value io-device)
+export GO_LINUX_TEST_CGROUP_IO_STORAGE := $(value io-storage)
 export GO_LINUX_TEST_WRITE_ZEROES := $(value write-zeroes)
 
 include bin/build/make/help.mak
@@ -79,12 +81,12 @@ verify-seccomp-notify-container: export image := $(value image)
 verify-seccomp-notify-container:
 	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" seccomp-notify
 
-# Record prerequisites and run required cgroup tests in an explicitly delegated subtree.
+# Record prerequisites and run required cgroup tests (delegation and optional io-device).
 verify-cgroup:
 	@bash -eo pipefail -c '$(MAKE) test-environment profile=cgroup required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package=cgroup profile=cgroup required=true
 
-# Run required cgroup verification in a private Docker subtree (image and native arch required).
+# Run required cgroup verification in Docker (image, arch required; io-storage=true on a disposable host).
 verify-cgroup-container: export image := $(value image)
 verify-cgroup-container:
 	@bash scripts/cgroup "$$image" "$$GO_LINUX_TEST_ARCH"

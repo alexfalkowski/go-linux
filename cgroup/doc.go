@@ -15,9 +15,9 @@
 // Operations preserve kernel errno, including unavailable-controller and
 // delegation errors. Separate calls are not a transaction and have no rollback.
 //
-// The bounded controller surface covers cpu.weight, cpu.max, memory.high,
-// memory.max, memory.current, memory.events, pids.max, pids.current, and
-// pids.events. Membership uses whole processes through cgroup.procs; numeric
+// The controller surface covers CPU bandwidth and weight, memory boundaries,
+// task limits, per-device I/O limits and accounting, and cpuset placement.
+// Membership uses whole processes through cgroup.procs. Numeric
 // PIDs can race with exit and reuse. Threaded subtree management, v1, mounting,
 // permission delegation, systemd integration, and process startup are omitted.
 // Use os/exec for startup and explicitly coordinate migration with the child.

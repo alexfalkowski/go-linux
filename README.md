@@ -77,7 +77,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [netlink](docs/netlink.md) | Building kernel requests and discovering Generic Netlink families | [iw wireless configuration](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html) |
 | [netlink/route](docs/netlink-route.md) | Inspecting and configuring interfaces, addresses, multipath routes, nexthop objects, neighbors, and policy rules | [iproute2 routing commands](https://github.com/iproute2/iproute2/blob/main/ip/iproute.c) |
 | [namespace](docs/namespace.md) | Inspecting or entering isolated Linux resource views | [runc namespaces](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
-| [cgroup](docs/cgroup.md) | Applying CPU, memory, and task limits in a delegated v2 hierarchy | [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) |
+| [cgroup](docs/cgroup.md) | Applying CPU, memory, task, and block I/O limits and placing workloads in a delegated v2 hierarchy | [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) |
 | [capability](docs/capability.md) | Inspecting and reducing Linux thread privileges | [runc capability policy](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [seccomp](docs/seccomp.md) | Restricting the syscalls a workload may invoke | [runc syscall filters](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [landlock](docs/landlock.md) | Restricting filesystem access and TCP ports without a privileged helper | [Landrun sandboxing](https://landlock.io/integrations/) |

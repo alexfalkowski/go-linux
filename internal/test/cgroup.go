@@ -233,3 +233,37 @@ func CgroupWorkloadChild(t *testing.T) {
 	_, err = io.Copy(io.Discard, os.Stdin)
 	require.NoError(t, err)
 }
+
+// CgroupAllowedIDs reads the kernel's placement mask for a managed process.
+func CgroupAllowedIDs(t *testing.T, pid int, field string) cgroup.IDSet {
+	t.Helper()
+
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	require.NoError(t, err)
+	for line := range strings.SplitSeq(string(data), "\n") {
+		name, value, found := strings.Cut(line, ":")
+		if found && name == field {
+			var ids cgroup.IDSet
+			require.NoError(t, ids.UnmarshalText([]byte(value)))
+			return ids
+		}
+	}
+	require.FailNow(t, "missing Linux placement mask", "%s", field)
+	return nil
+}
+
+// CgroupIOFixture returns the explicitly selected disposable block device.
+func CgroupIOFixture(t *testing.T) (string, cgroup.Device) {
+	t.Helper()
+
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	if options.Profile != "cgroup" || options.CgroupIODevice == "" {
+		t.Skip("storage-backed I/O coverage requires a selected disposable block device")
+	}
+
+	var stat unix.Stat_t
+	require.NoError(t, unix.Stat(options.CgroupIODevice, &stat))
+	require.EqualValues(t, unix.S_IFBLK, stat.Mode&unix.S_IFMT)
+	return options.CgroupIODevice, cgroup.Device{Major: unix.Major(stat.Rdev), Minor: unix.Minor(stat.Rdev)}
+}
