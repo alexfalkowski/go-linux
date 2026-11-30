@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E22a — Extend cgroup memory controls and observations**.
+Next: **E22b — Extend cgroup PIDs observations**.
 
-Resume note: Before starting E22a, verify the final E22 revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass the CPU control readback, local throttling, and pressure scenarios. The coverage merge and required workflow must pass.
+Resume note: Before starting E22b, verify the final E22a revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass the memory protection, peak, event scope, swap readback, and proactive reclaim scenarios. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -121,12 +121,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing cgroup facilities
-
-#### E22a — Extend cgroup memory controls and observations
-
-- **Implement:** Add useful memory limits/counters, local versus hierarchical events, and swap, protection, and reclaim controls. Keep each operation faithful to its native file and units.
-- **Contracts:** Preserve optional-field availability, counter scope, kernel rounding, nonblocking limit updates, and partial proactive reclaim and multi-file changes. Event snapshots cover separate observations of live counters.
-- **Evidence:** Combine public record parsers with bounded test-owned memory workloads in the required delegated lane. Exercise actual effects without exhausting host resources or changing ancestor policy. State precise limits for nondeterministic reclaim behavior and swap-dependent evidence.
 
 #### E22b — Extend cgroup PIDs observations
 

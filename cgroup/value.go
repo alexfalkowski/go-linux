@@ -122,10 +122,10 @@ func (b *CPUBandwidth) UnmarshalText(data []byte) error {
 }
 
 // ParseCounters decodes a cgroup flat-keyed unsigned counter snapshot, such as
-// cpu.stat, memory.events, or pids.events. Unknown keys are retained. Empty
-// input, duplicate keys, nondecimal/overflowing values, and records with other
-// than two fields match os.ErrInvalid and return no partial result. Blank lines
-// are ignored; keys and their units retain the named Linux file's meaning.
+// cpu.stat, memory.stat, memory.events, or pids.events. Unknown keys are kept.
+// Empty input, duplicate keys, nondecimal or overflowing values, and records
+// with other than two fields match os.ErrInvalid and return no partial result.
+// Blank lines are ignored. Keys and units retain the named Linux file's meaning.
 func ParseCounters(data []byte) (map[string]uint64, error) {
 	values := make(map[string]uint64)
 	for line := range strings.SplitSeq(string(data), "\n") {

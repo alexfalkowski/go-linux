@@ -19,6 +19,9 @@ const ErrAddressInUse = syscall.EADDRINUSE
 // ErrTryAgain preserves Linux EAGAIN for exact error assertions.
 const ErrTryAgain = syscall.EAGAIN
 
+// ErrInterrupted preserves Linux EINTR for interrupted operation assertions.
+const ErrInterrupted = syscall.EINTR
+
 // ErrWouldBlock preserves Linux EWOULDBLOCK for nonblocking lock contention.
 const ErrWouldBlock = syscall.EWOULDBLOCK
 

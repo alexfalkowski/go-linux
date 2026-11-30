@@ -202,6 +202,17 @@ func SeccompErrnoFilter(t *testing.T, number uint32, errno syscall.Errno) *secco
 	return SeccompSyscallFilter(t, number, uint32(seccomp.Errno)|uint32(errno)) //nolint:gosec // Asserted 16-bit data above.
 }
 
+// InterruptWrites makes write return EINTR on the calling thread. Use a
+// dedicated locked thread in a bounded child so test reporting can still write.
+func InterruptWrites(t *testing.T) {
+	t.Helper()
+	filter := SeccompErrnoFilter(t, unix.SYS_WRITE, unix.EINTR)
+	require.NoError(t, filter.Load(seccomp.Options{
+		Synchronization: seccomp.CallingThread,
+		Privileges:      seccomp.SetNoNewPrivileges,
+	}))
+}
+
 // ProcessGroupThread starts a locked thread with an optional preinstalled
 // thread-local filter. It returns that thread's ID and a one-shot getpgid probe.
 // The thread stays alive until the probe or test cleanup; cleanup waits for its

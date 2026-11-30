@@ -21,6 +21,22 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ResidentPages counts pages currently resident in region without faulting them in.
+func ResidentPages(t *testing.T, region *mmap.Region) int {
+	t.Helper()
+
+	snapshot, err := region.Residency()
+	require.NoError(t, err)
+
+	var count int
+	for _, resident := range snapshot.Resident {
+		if resident {
+			count++
+		}
+	}
+	return count
+}
+
 // MappingPermissions finds the live mapping containing view without reading its
 // contents. The caller must keep the view mapped throughout the inspection.
 func MappingPermissions(t *testing.T, view []byte) string {
