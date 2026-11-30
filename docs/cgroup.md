@@ -1,10 +1,10 @@
 # Cgroup v2
 
-`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, child creation/removal, process membership, subtree freezing and termination, controller enablement, CPU bandwidth/weight, memory boundaries, task limits, and event snapshots. It targets Linux 7.0+. Mounting, delegating permissions, v1, systemd D-Bus, threaded subtree setup, and controllers beyond CPU, memory, and PIDs are outside this surface.
+`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory boundaries, task limits, per-device I/O controls, and cpuset placement. It targets Linux 7.0+.
 
 ## Good for
 
-Good for workload managers that apply CPU, memory, and task limits within an explicitly delegated cgroup v2 subtree. [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) uses cgroups to organize and constrain services.
+Workload managers can pin a worker to selected CPUs or memory nodes and cap its bandwidth on a backing block device within an explicitly delegated cgroup v2 subtree. [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) uses cgroups to organize and constrain services.
 
 ## Open and inspect
 
@@ -77,6 +77,48 @@ The caller still removes `worker` after all its processes and descendants have g
 
 `Limit` and `CPUBandwidth` implement text marshaling/unmarshaling for persisted native records. `ParseCounters` and `ParseEvents` decode captured snapshots without opening a hierarchy; malformed input returns no partial result, and failed text unmarshaling leaves its receiver unchanged. Unknown unsigned counter/event fields are preserved. Decimal counts outside the supported type's range are rejected.
 
+## Limit and observe block I/O
+
+Enable `cgroup.IO` for the workload's parent. Use the backing whole block device's major and minor numbers. For a device node, `file.Stat` reports `RdevMajor` and `RdevMinor`. Layered storage can account I/O on a different device from the one visible to the application. Inspect `IOStat` after a representative workload to identify where Linux charges the I/O.
+
+```go
+device := cgroup.Device{Major: 259, Minor: 0} // Use the workload's actual backing device.
+if err := worker.SetIOMax(device, cgroup.IOLimits{ReadBPS: 16 << 20, WriteIOPS: 500}); err != nil {
+    return err
+}
+stats, err := worker.IOStat()
+if err != nil {
+    return err
+}
+fmt.Println(stats[device].ReadBytes)
+```
+
+`SetIOMax` sends one update for one device. Zero fields leave the corresponding limits in place. `UnlimitedIORate` clears a field at this level while ancestor limits still apply. `IOMax` returns all four fields for each configured device. Linux omits devices with every field unlimited. The kernel can allow short bursts. Buffered writeback attribution depends on filesystem and device support. `IOStat` preserves extra policy fields as text, including fractional values. [Linux 7.0 I/O controller](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#io).
+
+`SetIOWeight` writes the group default from 1 to 10000. `SetDeviceIOWeight` adds a device override or removes it with `InheritIOWeight`. `IOWeights` returns the default and explicit overrides. Weight enforcement depends on the active block policy and competing I/O. The API preserves missing-file and unsupported-device errors from Linux.
+
+## Place workloads with cpuset
+
+Enable `cgroup.CPUSet` for the workload's parent. Choose CPU and memory-node IDs using the parent's `EffectiveCPUs` and `EffectiveMemoryNodes`. For example, this selects the first effective CPU for a worker.
+
+```go
+cpus, err := group.EffectiveCPUs()
+if err != nil {
+    return err
+}
+if len(cpus) == 0 {
+    return errors.New("parent has no effective CPUs")
+}
+cpu := cpus[0].First
+if err := worker.SetCPUs(cgroup.IDSet{{First: cpu, Last: cpu}}); err != nil {
+    return err
+}
+```
+
+`CPUs` and `MemoryNodes` report the configured lists. An empty list requests inheritance. The effective lists show the online resources Linux granted under the parent hierarchy. Read them after configuration since topology and parent policy can affect the result. Use `SetMemoryNodes` before starting or attaching a worker when possible. Changing the list for running tasks can migrate pages. `IDSet` implements the sparse Linux list text format using inclusive ranges.
+
+`SetExclusiveCPUs` configures CPUs for partition use. `ExclusiveCPUs` and `EffectiveExclusiveCPUs` expose the request and the eligible CPUs. `SetPartition` writes `PartitionMember`, `PartitionRoot`, or `PartitionIsolated`. The partition file is controlled by the parent and Linux excludes it from delegation. Read `Partition` after changing it because Linux can accept a request and report a degraded partition with a reason. Promotion depends on the parent, sibling exclusivity, and online CPU topology. `IsolatedCPUs` reports isolated CPUs at the actual hierarchy root. Each control is a separate write. [Linux 7.0 cpuset controller](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#cpuset).
+
 ## Observe membership changes
 
 `Events()` reads `cgroup.events` once. For notifications, call `WatchEvents()` before taking the initial snapshot, set a read deadline, then call `Read()` or iterate `Events()` on the returned watcher. Watch registration uses the event file's pinned identity through `/proc/self/fd`; procfs at `/proc` and inotify support are prerequisites. There is no background goroutine.
@@ -99,10 +141,10 @@ The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kerne
 
 ## Coverage boundary
 
-The named mutation controllers are exactly CPU, memory, and PIDs. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html) also defines I/O, cpuset, hugetlb, RDMA, misc, and device-memory controls; those are not typed operations here. Unknown controller names can be observed but cannot be enabled by casting them into `Controller`. Configured/effective CPU and memory-node sets, per-device I/O limits/statistics, and controller-specific resource identities are absent.
+The named mutation controllers are CPU, cpuset, I/O, memory, and PIDs. The I/O surface covers `io.max`, `io.weight`, and `io.stat`. I/O pressure, device policy setup, latency and priority controls, hugetlb, RDMA, misc, and device-memory controllers remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
 
 `cpu.stat` and the represented event maps retain unknown unsigned counters. CPU burst/idle/utilization controls and pressure, memory min/low/swap/reclaim/stat/pressure and local-event files, and additional PIDs observations are outside the current set. There is no typed command-start integration, so post-start migration cannot establish first-instruction resource placement/accounting. Go's cgroup startup fields require an internal bridge to this owned handle before callers can use that guarantee without raw access.
 
-Threaded hierarchies, ancestor/systemd management, and BPF device-access policy remain separate from the supported delegated domain-group operations. Closing a group neither kills descendants nor removes their groups.
+The package targets delegated v2 domain groups. Mounting, managing ancestors or systemd, delegating permissions, configuring threaded hierarchies, and BPF device-access policy belong to callers and their host tools. Closing a group releases its local handle.
 
 See [executable examples](../cgroup/example_test.go), the [design rationale](agents/accepted-design/cgroup.md), and [verification requirements and delegated runtime evidence](verification.md#cgroup-verification). Known defensive execution limits are recorded in [verification limits](verification-limits.md).

@@ -10,11 +10,17 @@ import (
 )
 
 // Controller is a Linux controller name. Inspection preserves unknown names;
-// mutation currently accepts only CPU, Memory, and PIDs.
+// mutation accepts the named controllers.
 type Controller string
 
 // CPU selects the v2 CPU controller (cpu), including fair-class bandwidth.
 const CPU Controller = "cpu"
+
+// CPUSet selects the v2 cpuset controller for CPU and memory-node placement.
+const CPUSet Controller = "cpuset"
+
+// IO selects the v2 I/O controller for block-device bandwidth and accounting.
+const IO Controller = "io"
 
 // Memory selects the v2 memory controller (memory), with byte-valued limits.
 const Memory Controller = "memory"
@@ -47,7 +53,7 @@ func (g *Group) SetControllers(enable, disable []Controller) error {
 	seen := make(map[Controller]bool)
 	for index, controllers := range [][]Controller{enable, disable} {
 		for _, controller := range controllers {
-			supported := slices.Contains([]Controller{CPU, Memory, PIDs}, controller)
+			supported := slices.Contains([]Controller{CPU, CPUSet, IO, Memory, PIDs}, controller)
 			duplicate := seen[controller]
 			if !supported || duplicate {
 				return &os.PathError{Op: "write", Path: "cgroup.subtree_control", Err: os.ErrInvalid}

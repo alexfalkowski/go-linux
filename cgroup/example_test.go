@@ -35,6 +35,31 @@ func ExampleParseEvents() {
 	// Output: true false
 }
 
+func ExampleIDSet() {
+	cpus := cgroup.IDSet{
+		{First: 2, Last: 3},
+		{First: 6, Last: 6},
+	}
+	text, err := cpus.MarshalText()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println(string(text))
+	// Output: 2-3,6
+}
+
+func ExampleParseIOMax() {
+	device := cgroup.Device{Major: 259, Minor: 0}
+	limits, err := cgroup.ParseIOMax([]byte("259:0 rbps=1048576 wbps=max riops=max wiops=200\n"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println(limits[device].ReadBPS, limits[device].WriteIOPS)
+	// Output: 1048576 200
+}
+
 func ExampleOpen() {
 	group, err := cgroup.Open("/sys/fs/cgroup")
 	if err != nil {

@@ -37,6 +37,10 @@ type Options struct {
 	// Empty means no delegation is selected; discovery never changes the subtree.
 	Delegation string
 
+	// CgroupIODevice selects a disposable block device for direct-read testing.
+	// Empty leaves storage-backed coverage unselected.
+	CgroupIODevice string
+
 	// Architecture optionally requires both Go and uname to match amd64 or arm64.
 	Architecture string
 
@@ -65,6 +69,9 @@ type Report struct {
 
 	// Controllers records cgroup v2 controller and subtree-control observations.
 	Controllers map[string]string `json:"controllers"`
+
+	// CgroupIODevice identifies the selected disposable block device, if any.
+	CgroupIODevice string `json:"cgroup_io_device,omitempty"`
 
 	// Go is the executing Go runtime version.
 	Go string `json:"go"`
@@ -101,10 +108,11 @@ type Report struct {
 // validates them without echoing unrecognized inherited values into diagnostics.
 func FromEnvironment() (Options, error) {
 	options := Options{
-		Profile:      os.Getenv("GO_LINUX_TEST_PROFILE"),
-		Architecture: os.Getenv("GO_LINUX_TEST_ARCH"),
-		Kernel:       os.Getenv("GO_LINUX_TEST_KERNEL"),
-		Delegation:   os.Getenv("GO_LINUX_TEST_CGROUP"),
+		Profile:        os.Getenv("GO_LINUX_TEST_PROFILE"),
+		Architecture:   os.Getenv("GO_LINUX_TEST_ARCH"),
+		Kernel:         os.Getenv("GO_LINUX_TEST_KERNEL"),
+		Delegation:     os.Getenv("GO_LINUX_TEST_CGROUP"),
+		CgroupIODevice: os.Getenv("GO_LINUX_TEST_CGROUP_IO_DEVICE"),
 	}
 	if value := os.Getenv("GO_LINUX_TEST_REQUIRED"); value != "" {
 		required, err := strconv.ParseBool(value)
@@ -197,12 +205,15 @@ func normalize(options Options) (Options, error) {
 		return Options{}, errors.New("invalid prerequisite policy")
 	}
 
-	return options, checkDelegationPath(options.Delegation)
+	return options, checkCgroupPaths(options)
 }
 
-func checkDelegationPath(path string) error {
-	if path != "" && !filepath.IsAbs(path) {
+func checkCgroupPaths(options Options) error {
+	if options.Delegation != "" && !filepath.IsAbs(options.Delegation) {
 		return errors.New("delegation must be an absolute cgroup v2 path")
+	}
+	if options.CgroupIODevice != "" && !filepath.IsAbs(options.CgroupIODevice) {
+		return errors.New("io-device must be an absolute disposable block device path")
 	}
 	return nil
 }
@@ -253,7 +264,25 @@ func checkDelegation(report Report, options Options) (Report, error) {
 		}
 		report.Controllers["delegation/"+name] = fmt.Sprint(controllers)
 	}
+	if options.CgroupIODevice != "" {
+		if err := checkCgroupIODevice(options.CgroupIODevice); err != nil {
+			return report, err
+		}
+		report.CgroupIODevice = options.CgroupIODevice
+	}
 	return report, nil
+}
+
+func checkCgroupIODevice(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat cgroup I/O fixture: %w", err)
+	}
+	mode := info.Mode()
+	if mode&os.ModeDevice == 0 || mode&os.ModeCharDevice != 0 {
+		return errors.New("cgroup I/O fixture must be a disposable block device")
+	}
+	return nil
 }
 
 func checkRunner(report Report, options Options) error {
