@@ -1,6 +1,6 @@
 # Cgroup v2
 
-`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits, per-device I/O controls, and cpuset placement. It targets Linux 7.0+.
+`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, and cpuset placement. It targets Linux 7.0+.
 
 ## Good for
 
@@ -73,9 +73,12 @@ The caller still removes `worker` after all its processes and descendants have g
 | `CPUStat` | `cpu.stat`, preserving unsigned keys and Linux units such as `usage_usec`. |
 | `CPUStatLocal` | `cpu.stat.local`, with local `throttled_usec` on Linux 7.0 when available. An empty file returns a nil map. Both stat methods preserve unknown counters and leave missing keys absent. |
 | `PIDsMax` / `SetPIDsMax` | `pids.max`, counting tasks/threads. Zero prevents new task creation; migration can exceed the limit. |
-| `PIDsCurrent` / `PIDsEvents` | Hierarchical task count and `pids.events` counters; `pids_localevents` can change event scope. |
+| `PIDsCurrent` / `PIDsPeak` | `pids.current` task count and `pids.peak` lifetime watermark, including descendants. The peak is approximate under concurrent task changes. |
+| `PIDsEvents` / `PIDsEventsLocal` | `pids.events` and `pids.events.local`. By default `max` attributes task creation failures to the group whose limit caused the refusal. The hierarchical file also includes hits on descendant limits. |
 
-`Limit` is a finite nonnegative int64 byte/task count or `Max`, encoded as `max`. Zero is a finite value. Values below `Max` are invalid. Ancestor limits continue to apply. Every method call takes a separate observation or applies one control. See the [CPU](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu) and [PID](https://docs.kernel.org/admin-guide/cgroup-v2.html#pid) controller specifications.
+`Limit` is a finite nonnegative int64 byte/task count or `Max`, encoded as `max`. Zero is a finite value. Values below `Max` are invalid. Ancestor limits continue to apply. Every method call takes a separate observation or applies one control. See the [CPU controller specification](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#cpu).
+
+Use `PIDsPeak` to size a workload's task limit. To diagnose a refused fork or clone, check the relevant ancestor limits and counters. With the `pids_localevents` mount option, both event files count attempts that originated in the current group and failed due to its own or an ancestor's limit. Each call reads its file independently. Event maps retain unknown counters and leave unavailable keys absent. When the kernel omits a control file, the read error matches `os.ErrNotExist`. [Linux 7.0 PIDs controller](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#pid), [event accounting implementation](https://github.com/torvalds/linux/blob/v7.0/kernel/cgroup/pids.c).
 
 `Limit` and `CPUBandwidth` implement text marshaling/unmarshaling for persisted native records. `ParseCounters` and `ParseEvents` decode captured snapshots without opening a hierarchy; malformed input returns no partial result, and failed text unmarshaling leaves its receiver unchanged. Unknown unsigned counter/event fields are preserved. Decimal counts outside the supported type's range are rejected.
 
@@ -186,7 +189,7 @@ The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kerne
 
 The named mutation controllers are CPU, cpuset, I/O, memory, and PIDs. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup, latency and priority controls, hugetlb, RDMA, misc, and device-memory controllers remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
 
-Memory NUMA breakdown, OOM group policy, peak reset, zswap controls, and additional PIDs observations are outside the current set. Startup uses standard Go commands followed by explicit migration. First-instruction resource placement and accounting require atomic command placement.
+Memory NUMA breakdown, OOM group policy, memory peak reset, and zswap controls are outside the current set. Startup uses standard Go commands followed by explicit migration. First-instruction resource placement and accounting require atomic command placement.
 
 The package targets delegated v2 domain groups. Mounting, managing ancestors or systemd, delegating permissions, configuring threaded hierarchies, and BPF device-access policy belong to callers and their host tools. Closing a group releases its local handle.
 

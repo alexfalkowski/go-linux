@@ -125,6 +125,36 @@ func TestMemoryStatExample(t *testing.T) {
 	ExampleGroup_MemoryStat()
 }
 
+func ExampleGroup_PIDsPeak() { //nolint:testableexamples // Executed by TestPIDsPeakExample in a delegated group.
+	// CGROUP_WORKLOAD names a group with the pids controller enabled.
+	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
+	if err != nil {
+		panic(err)
+	}
+	defer group.Close()
+
+	peak, err := group.PIDsPeak()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("peak tasks: %d\n", peak)
+
+	events, err := group.PIDsEventsLocal()
+	if err != nil {
+		panic(err)
+	}
+	if hits, available := events["max"]; available {
+		fmt.Printf("local task limit hits: %d\n", hits)
+	}
+}
+
+func TestPIDsPeakExample(t *testing.T) {
+	_, path := test.DelegatedCgroupWithPath(t)
+	t.Setenv("CGROUP_WORKLOAD", path)
+
+	ExampleGroup_PIDsPeak()
+}
+
 func ExampleGroup_Freeze() { //nolint:testableexamples // Executed in an explicitly delegated group by TestFreezeExample.
 	// Set CGROUP_WORKLOAD to the target group. Run outside its subtree and
 	// coordinate all writes to its local freeze request until the operation ends.

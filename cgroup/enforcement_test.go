@@ -3,7 +3,6 @@
 package cgroup_test
 
 import (
-	"context"
 	"io"
 	"os/exec"
 	"testing"
@@ -96,10 +95,7 @@ func TestPIDsMaxRejectsForkAndAllowsItAfterReset(t *testing.T) {
 	for _, limit := range []cgroup.Limit{0, cgroup.Max} {
 		require.NoError(t, leaf.SetPIDsMax(limit))
 		before := test.Value(t, leaf.PIDsEvents)
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		t.Cleanup(cancel)
-		command := exec.CommandContext(ctx, "/bin/sh", "-c", `printf '\001'; read -r start; /bin/true & wait "$!"`)
-		input := test.StartCgroupWorkload(t, command)
+		ctx, command, input := test.StartCgroupForkWorkload(t)
 		require.NoError(t, leaf.AddProcess(command.Process.Pid))
 
 		_, err := io.WriteString(input, "\n")
