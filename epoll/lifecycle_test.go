@@ -184,24 +184,22 @@ func TestRepeatedRegistrationLifecyclesReleaseEveryDescriptor(t *testing.T) {
 	require.Equal(t, before, test.Descriptors(t))
 }
 
-func TestAcquisitionFailuresReleaseDescriptorsAndRetainBorrowedFiles(t *testing.T) {
-	scenarios := map[string]struct {
-		addSource   bool
-		releaseSlot bool
-	}{
-		"epoll allocation":   {},
-		"wake allocation":    {releaseSlot: true},
-		"source duplication": {addSource: true},
-	}
-	if argument := os.Args[len(os.Args)-1]; strings.HasPrefix(argument, "epoll-limit=") {
-		scenario, ok := scenarios[strings.TrimPrefix(argument, "epoll-limit=")]
-		require.True(t, ok, "resource-limit subprocess must select a known scenario")
+type acquisitionFailure string
 
-		checkAcquisitionFailure(t, scenario.addSource, scenario.releaseSlot)
+const (
+	epollAllocation   acquisitionFailure = "epoll allocation"
+	wakeAllocation    acquisitionFailure = "wake allocation"
+	sourceDuplication acquisitionFailure = "source duplication"
+)
+
+func TestAcquisitionFailuresReleaseDescriptorsAndRetainBorrowedFiles(t *testing.T) {
+	if name, ok := strings.CutPrefix(os.Args[len(os.Args)-1], "epoll-limit="); ok {
+		checkAcquisitionFailure(t, acquisitionFailure(name))
 		return
 	}
 
-	for name := range scenarios {
+	for _, failure := range []acquisitionFailure{epollAllocation, wakeAllocation, sourceDuplication} {
+		name := string(failure)
 		t.Run(name, func(t *testing.T) {
 			ctx, command := test.Command(t, "TestAcquisitionFailuresReleaseDescriptorsAndRetainBorrowedFiles", "-test.v", "--", "epoll-limit="+name)
 			output, err := command.CombinedOutput()
@@ -212,18 +210,27 @@ func TestAcquisitionFailuresReleaseDescriptorsAndRetainBorrowedFiles(t *testing.
 	}
 }
 
-func checkAcquisitionFailure(t *testing.T, addSource, releaseSlot bool) {
+func checkAcquisitionFailure(t *testing.T, failure acquisitionFailure) {
 	t.Helper()
 
-	reader, writer := test.Pipe(t)
-	var poller *epoll.Poller
-	if addSource {
-		poller = test.Poller(t)
-	}
+	switch failure {
+	case epollAllocation:
+		test.ExhaustDescriptors(t)
 
-	freeSlot := test.ExhaustDescriptors(t)
+		created, err := epoll.New()
+		test.NoResource(t, created, err, test.ErrTooManyOpenFiles)
+	case wakeAllocation:
+		freeSlot := test.ExhaustDescriptors(t)
+		slot := freeSlot()
 
-	if poller != nil {
+		created, err := epoll.New()
+		test.NoResource(t, created, err, test.ErrTooManyOpenFiles)
+		require.Equal(t, slot, test.DescriptorSlot(t), "wake allocation failure must release the epoll descriptor")
+	case sourceDuplication:
+		reader, writer := test.Pipe(t)
+		poller := test.Poller(t)
+		test.ExhaustDescriptors(t)
+
 		registration, err := poller.Add(reader, epoll.Readable)
 		test.NoResource(t, registration, err, test.ErrTooManyOpenFiles)
 
@@ -233,20 +240,8 @@ func checkAcquisitionFailure(t *testing.T, addSource, releaseSlot bool) {
 		var value [1]byte
 		_, err = io.ReadFull(reader, value[:])
 		require.NoError(t, err, "failed registration must leave borrowed input usable")
-	} else {
-		var slot int
-		if releaseSlot {
-			slot = freeSlot()
-		} else {
-			slot = -1
-		}
-
-		created, err := epoll.New()
-		test.NoResource(t, created, err, test.ErrTooManyOpenFiles)
-
-		if slot >= 0 {
-			require.Equal(t, slot, test.DescriptorSlot(t), "wake allocation failure must release the epoll descriptor")
-		}
+	default:
+		require.FailNowf(t, "unknown acquisition failure", "%q", failure)
 	}
 
 	t.Log("verified acquisition failure cleanup")

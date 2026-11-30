@@ -269,6 +269,14 @@ func CgroupWatcher(t *testing.T, group *cgroup.Group) *cgroup.EventWatcher {
 // to release its workload. Closing input releases any final memory hold.
 func StartCgroupWorkload(t *testing.T, command *exec.Cmd) io.WriteCloser {
 	t.Helper()
+	input, _ := StartCgroupWorkloadWithOutput(t, command)
+	return input
+}
+
+// StartCgroupWorkloadWithOutput retains the output to read later workload
+// milestones after the initial readiness byte and migration.
+func StartCgroupWorkloadWithOutput(t *testing.T, command *exec.Cmd) (io.WriteCloser, *os.File) {
+	t.Helper()
 	input, err := command.StdinPipe()
 	require.NoError(t, err)
 	Cleanup(t, input)
@@ -277,7 +285,7 @@ func StartCgroupWorkload(t *testing.T, command *exec.Cmd) io.WriteCloser {
 	_, err = io.ReadFull(output, ready[:])
 	require.NoError(t, err, "workload must announce readiness before migration")
 	require.Equal(t, byte(1), ready[0], "workload must use the readiness protocol")
-	return input
+	return input, output
 }
 
 // StartCgroupForkWorkload starts a bounded shell that attempts child creation

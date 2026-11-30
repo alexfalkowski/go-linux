@@ -58,7 +58,7 @@ func (g *Group) decodeEvent(p []byte) (*Event, error) {
 		event.file = os.NewFile(uintptr(fd), "fanotify-event")
 	}
 
-	event.permission = event.Mask&permissions != 0
+	event.responsePending = event.Mask&permissions != 0
 	if p[4] != unix.FANOTIFY_METADATA_VERSION {
 		return event, unix.EPROTO
 	}
@@ -66,7 +66,7 @@ func (g *Group) decodeEvent(p []byte) (*Event, error) {
 	metadata := int(binary.NativeEndian.Uint16(p[6:8]))
 	invalidMetadata := metadata < unix.FAN_EVENT_METADATA_LEN || metadata > len(p)
 	missingDescriptor := fd < 0
-	validOverflow := fd == unix.FAN_NOFD && event.Mask&QueueOverflow != 0 && !event.permission
+	validOverflow := fd == unix.FAN_NOFD && event.Mask&QueueOverflow != 0 && !event.responsePending
 	if invalidMetadata || (missingDescriptor && !validOverflow) {
 		return event, os.ErrInvalid
 	}

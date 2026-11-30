@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -153,6 +154,41 @@ func TestPIDsPeakExample(t *testing.T) {
 	t.Setenv("CGROUP_WORKLOAD", path)
 
 	ExampleGroup_PIDsPeak()
+}
+
+func ExampleGroup_SetHugeTLBMax() { //nolint:testableexamples // Executed by TestHugeTLBMaxExample in a delegated group.
+	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
+	if err != nil {
+		panic(err)
+	}
+	defer group.Close()
+
+	sizes, err := group.HugeTLBPageSizes()
+	if err != nil {
+		panic(err)
+	}
+	for _, size := range sizes {
+		// Forbid new explicit huge-page reservations by this workload.
+		if err := group.SetHugeTLBMax(size, cgroup.HugePageReservation, 0); err != nil {
+			panic(err)
+		}
+	}
+}
+
+func TestHugeTLBMaxExample(t *testing.T) {
+	parent, path := test.DelegatedCgroupWithPath(t)
+	require.NoError(t, parent.SetControllers([]cgroup.Controller{cgroup.HugeTLB}, nil))
+	test.CgroupChild(t, parent, "example")
+	workloadPath := filepath.Join(path, "example")
+	t.Setenv("CGROUP_WORKLOAD", workloadPath)
+
+	ExampleGroup_SetHugeTLBMax()
+
+	limits := test.HugeTLBReservationLimits(t, workloadPath)
+	require.NotEmpty(t, limits)
+	for name, limit := range limits {
+		require.Equal(t, "0", limit, "reservation limit in %s", name)
+	}
 }
 
 func ExampleGroup_Freeze() { //nolint:testableexamples // Executed in an explicitly delegated group by TestFreezeExample.

@@ -19,6 +19,9 @@ const CPU Controller = "cpu"
 // CPUSet selects the v2 cpuset controller for CPU and memory-node placement.
 const CPUSet Controller = "cpuset"
 
+// HugeTLB selects the v2 HugeTLB controller for explicit huge-page memory.
+const HugeTLB Controller = "hugetlb"
+
 // IO selects the v2 I/O controller for block-device bandwidth and accounting.
 const IO Controller = "io"
 
@@ -53,7 +56,7 @@ func (g *Group) SetControllers(enable, disable []Controller) error {
 	seen := make(map[Controller]bool)
 	for index, controllers := range [][]Controller{enable, disable} {
 		for _, controller := range controllers {
-			supported := slices.Contains([]Controller{CPU, CPUSet, IO, Memory, PIDs}, controller)
+			supported := slices.Contains([]Controller{CPU, CPUSet, HugeTLB, IO, Memory, PIDs}, controller)
 			duplicate := seen[controller]
 			if !supported || duplicate {
 				return &os.PathError{Op: "write", Path: "cgroup.subtree_control", Err: os.ErrInvalid}

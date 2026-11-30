@@ -28,6 +28,15 @@ const SkipUnavailable PrerequisitePolicy = 0
 // FailUnavailable requires all selected prerequisites.
 const FailUnavailable PrerequisitePolicy = 1
 
+// HugeTLBCoverage selects which HugeTLB accounting scenarios to run.
+type HugeTLBCoverage uint8
+
+// SkipPoolAccounting runs only scenarios that work with an empty pool.
+const SkipPoolAccounting HugeTLBCoverage = 0
+
+// IncludePoolAccounting also exercises reservation and fault accounting with a preprovisioned page.
+const IncludePoolAccounting HugeTLBCoverage = 1
+
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
 	// Profile selects rootless (the default), namespaces, cgroup, or seccomp-notify coverage.
@@ -49,6 +58,10 @@ type Options struct {
 
 	// Prerequisites selects how missing prerequisites are handled. Zero permits skips.
 	Prerequisites PrerequisitePolicy
+
+	// HugeTLBCoverage selects pool-backed accounting for the cgroup profile.
+	// The zero value skips tests that consume a huge page.
+	HugeTLBCoverage HugeTLBCoverage
 }
 
 // Required reports whether unavailable selected prerequisites must fail.
@@ -102,6 +115,9 @@ type Report struct {
 
 	// UID is the executing process's real user ID.
 	UID int `json:"uid"`
+
+	// CgroupHugeTLBPool records selection of the preprovisioned pool fixture.
+	CgroupHugeTLBPool bool `json:"cgroup_hugetlb_pool,omitempty"`
 }
 
 // FromEnvironment reads only the documented GO_LINUX_TEST settings. It
@@ -122,6 +138,14 @@ func FromEnvironment() (Options, error) {
 		if required {
 			options.Prerequisites = FailUnavailable
 		}
+	}
+	switch os.Getenv("GO_LINUX_TEST_CGROUP_HUGETLB_POOL") {
+	case "", "false":
+		options.HugeTLBCoverage = SkipPoolAccounting
+	case "true":
+		options.HugeTLBCoverage = IncludePoolAccounting
+	default:
+		return Options{}, errors.New("hugetlb-pool must be true or false")
 	}
 
 	return normalize(options)
@@ -204,16 +228,18 @@ func normalize(options Options) (Options, error) {
 	if options.Prerequisites > FailUnavailable {
 		return Options{}, errors.New("invalid prerequisite policy")
 	}
-
-	return options, checkCgroupPaths(options)
+	return options, checkCgroupOptions(options)
 }
 
-func checkCgroupPaths(options Options) error {
+func checkCgroupOptions(options Options) error {
 	if options.Delegation != "" && !filepath.IsAbs(options.Delegation) {
 		return errors.New("delegation must be an absolute cgroup v2 path")
 	}
 	if options.CgroupIODevice != "" && !filepath.IsAbs(options.CgroupIODevice) {
 		return errors.New("io-device must be an absolute disposable block device path")
+	}
+	if options.HugeTLBCoverage > IncludePoolAccounting {
+		return errors.New("invalid HugeTLB coverage")
 	}
 	return nil
 }
@@ -270,6 +296,7 @@ func checkDelegation(report Report, options Options) (Report, error) {
 		}
 		report.CgroupIODevice = options.CgroupIODevice
 	}
+	report.CgroupHugeTLBPool = options.HugeTLBCoverage == IncludePoolAccounting
 	return report, nil
 }
 
