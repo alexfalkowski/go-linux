@@ -1,6 +1,6 @@
 # Cgroup v2
 
-`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory boundaries, task limits, per-device I/O controls, and cpuset placement. It targets Linux 7.0+.
+`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits, per-device I/O controls, and cpuset placement. It targets Linux 7.0+.
 
 ## Good for
 
@@ -72,17 +72,37 @@ The caller still removes `worker` after all its processes and descendants have g
 | `CPUUClampMin` / `SetCPUUClampMin`, `CPUUClampMax` / `SetCPUUClampMax` | Requested utilization clamps in hundredths of one percent. Ancestors and the effective maximum constrain the effective minimum. Group utilization clamping requires kernel support. |
 | `CPUStat` | `cpu.stat`, preserving unsigned keys and Linux units such as `usage_usec`. |
 | `CPUStatLocal` | `cpu.stat.local`, with local `throttled_usec` on Linux 7.0 when available. An empty file returns a nil map. Both stat methods preserve unknown counters and leave missing keys absent. |
-| `MemoryHigh` / `SetMemoryHigh` | `memory.high`, byte-valued reclaim/throttling boundary. |
-| `MemoryMax` / `SetMemoryMax` | `memory.max`, hard byte boundary that can lead to cgroup OOM kills. |
-| `MemoryCurrent` / `MemoryEvents` | Current hierarchical bytes and `memory.events` counters. `memory_localevents` can change event scope. |
 | `PIDsMax` / `SetPIDsMax` | `pids.max`, counting tasks/threads. Zero prevents new task creation; migration can exceed the limit. |
 | `PIDsCurrent` / `PIDsEvents` | Hierarchical task count and `pids.events` counters; `pids_localevents` can change event scope. |
 
-`Limit` is a finite nonnegative int64 byte/task count or `Max`, encoded as `max`. Zero always means zero. Negative values other than `Max` are invalid. Ancestor limits continue to apply. Memory setters open with `O_NONBLOCK`, bypassing synchronous reclaim/OOM work in the writer; enforcement occurs on subsequent charges and usage can remain above the requested boundary indefinitely without new charges. The kernel can round memory boundaries to page size. Multiple reads do not form an atomic snapshot. See the [CPU](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu), [memory](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory), and [PID](https://docs.kernel.org/admin-guide/cgroup-v2.html#pid) controller specifications.
+`Limit` is a finite nonnegative int64 byte/task count or `Max`, encoded as `max`. Zero is a finite value. Values below `Max` are invalid. Ancestor limits continue to apply. Every method call takes a separate observation or applies one control. See the [CPU](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu) and [PID](https://docs.kernel.org/admin-guide/cgroup-v2.html#pid) controller specifications.
 
 `Limit` and `CPUBandwidth` implement text marshaling/unmarshaling for persisted native records. `ParseCounters` and `ParseEvents` decode captured snapshots without opening a hierarchy; malformed input returns no partial result, and failed text unmarshaling leaves its receiver unchanged. Unknown unsigned counter/event fields are preserved. Decimal counts outside the supported type's range are rejected.
 
 For a latency-sensitive workload, set the CPU quota before setting a nonzero burst allowance. When reducing the quota, lower or clear an incompatible burst first. Each call applies independently. Utilization clamps describe scheduler capacity, while quota and burst describe CPU time. For example, `group.SetCPUUClampMin(1250)` requests 12.50% capacity. `CPUUtilizationMax` represents the kernel's `max` token. Linux can also report `max` for a numeric request that rounds to full capacity. [Linux 7.0 CPU controls](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#cpu-interface-files).
+
+## Control and observe memory
+
+Enable `cgroup.Memory` for the workload's parent. All configuration values in the following table are bytes. Linux rounds finite requests down to whole pages. With `Max`, a limit is unlimited at that level and a protection boundary covers all usage subject to effective hierarchical protection. [Linux 7.0 memory controller](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#memory-interface-files).
+
+| Read / write | Effect |
+| --- | --- |
+| `MemoryMin` / `SetMemoryMin` | Hard reclaim protection. Effective protection depends on the reclaim target, ancestor settings, and competing usage. Zero clears the protection. |
+| `MemoryLow` / `SetMemoryLow` | Best-effort reclaim protection. Under pressure, Linux can reclaim from below this boundary when it runs out of unprotected reclaimable memory. Zero clears the protection. |
+| `MemoryHigh` / `SetMemoryHigh` | Memory threshold for reclaim and throttling. |
+| `MemoryMax` / `SetMemoryMax` | Hard memory limit. The cgroup OOM killer can intervene when reclaim cannot make room for a charge. |
+| `MemorySwapHigh` / `SetMemorySwapHigh` | Swap threshold for throttling further allocations. This boundary gives a workload manager an opportunity to intervene. |
+| `MemorySwapMax` / `SetMemorySwapMax` | Hard swap limit. Zero prevents new swap charges. If a reduction puts current usage above the limit, Linux releases existing entries gradually. |
+
+`SetMemoryHigh` and `SetMemoryMax` use `O_NONBLOCK` to defer reclaim and OOM work to the charging workload. Usage can remain above a reduced boundary until new charges occur. Each setter writes one file, so a series of changes can apply partially.
+
+`MemoryCurrent` and `MemorySwapCurrent` report hierarchical usage. `MemoryPeak` and `MemorySwapPeak` report the hierarchy's lifetime high-water marks. Linux peak resets apply to the file descriptor performing the reset. Group snapshots use a fresh open for each read.
+
+`MemoryStat` breaks memory usage down by type and reports kernel activity counters. Amounts such as `anon` and `file` are bytes, while entries such as `pgfault` count events. `MemoryEventsLocal` counts only events originating in the group. `MemoryEvents` and `MemorySwapEvents` normally include descendant events and reflect local counts on a mount with `memory_localevents`. Each read is an independent snapshot. Counter maps preserve unfamiliar keys and let callers distinguish a missing key from a reported zero. A missing control file returns the underlying error. The [runnable memory-stat example](../cgroup/example_test.go) checks whether an optional field is present.
+
+Use `ReclaimMemory` to ask Linux to evict memory from an existing workload. For example, `worker.ReclaimMemory(16<<20, 0)` requests 16 MiB of file-cache reclaim. Pass `ReclaimDefaultSwappiness` to use kernel policy, a value from 0 to 200 to override it, or `ReclaimAnonOnly` to request the native `swappiness=max` mode. Affected Linux 7.0 kernels can evict file pages in this mode when anonymous pages cannot be reclaimed, including when swap is disabled. See the upstream fixes for [classic LRU](https://github.com/torvalds/linux/commit/e26f7a91de5ca806a3413ef7dbdd3343a6aca8b7) and [multi-gen LRU](https://github.com/torvalds/linux/commit/430e4cdcc6002db49814780e105b8e534b614fcc).
+
+The call is synchronous and the amount rounds down to whole pages. Linux may reclaim more than requested. An error matching `EAGAIN` means the kernel reclaimed less than requested, possibly zero. Interruption may also leave partial progress. Re-read usage before deciding whether to submit another command.
 
 ## Observe workload pressure
 
@@ -166,7 +186,7 @@ The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kerne
 
 The named mutation controllers are CPU, cpuset, I/O, memory, and PIDs. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup, latency and priority controls, hugetlb, RDMA, misc, and device-memory controllers remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
 
-Memory min/low/swap/reclaim/stat and local-event files, and additional PIDs observations, are outside the current set. There is no typed command-start integration, so post-start migration cannot establish first-instruction resource placement/accounting. Go's cgroup startup fields require an internal bridge to this owned handle before callers can use that guarantee without raw access.
+Memory NUMA breakdown, OOM group policy, peak reset, zswap controls, and additional PIDs observations are outside the current set. Startup uses standard Go commands followed by explicit migration. First-instruction resource placement and accounting require atomic command placement.
 
 The package targets delegated v2 domain groups. Mounting, managing ancestors or systemd, delegating permissions, configuring threaded hierarchies, and BPF device-access policy belong to callers and their host tools. Closing a group releases its local handle.
 

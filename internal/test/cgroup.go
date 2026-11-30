@@ -3,6 +3,7 @@
 package test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -16,6 +17,8 @@ import (
 	"github.com/alexfalkowski/go-linux/v2/cgroup"
 	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
 	"github.com/alexfalkowski/go-linux/v2/mmap"
+	"github.com/alexfalkowski/go-linux/v2/procfs"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
@@ -80,10 +83,75 @@ func DelegatedCgroupWithPath(t *testing.T) (*cgroup.Group, string) {
 	return group, path + "/" + name
 }
 
+// DelegatedCgroupProcess runs the test in a bounded child and gives it a
+// handle to a parent-owned fixture. The parent removes the group even if it
+// has to kill the child. It returns nil to the parent on success.
+func DelegatedCgroupProcess(t *testing.T) *cgroup.Group {
+	t.Helper()
+
+	const marker = "cgroup-isolated"
+	if os.Args[len(os.Args)-1] != marker {
+		_, path := DelegatedCgroupWithPath(t)
+		ctx, command := Command(t, t.Name(), "--", marker)
+		command.ExtraFiles = []*os.File{OpenFile(t, path)}
+		output, err := command.CombinedOutput()
+		require.NoError(t, ctx.Err(), "cgroup child exceeded its time bound")
+		require.NoError(t, err, "isolated cgroup test: %s", output)
+		return nil
+	}
+
+	group, err := cgroup.Open("/proc/self/fd/" + strconv.Itoa(FileChildNumber))
+	require.NoError(t, err)
+	Cleanup(t, group)
+	return group
+}
+
 // ReadCgroupControl reads a test-owned group's native file for independent ABI
 // checks. Use a directory from DelegatedCgroupWithPath.
 func ReadCgroupControl(path, name string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(path, name))
+}
+
+// ReclaimCgroupAnonOnly writes a single native swappiness=max request in a
+// test-owned group and returns its write error for comparison with the Go API.
+func ReclaimCgroupAnonOnly(t *testing.T, path string, bytes uint64) error {
+	t.Helper()
+
+	file, err := os.OpenFile(filepath.Join(path, "memory.reclaim"), os.O_WRONLY, 0)
+	require.NoError(t, err)
+	Cleanup(t, file)
+
+	command := strconv.FormatUint(bytes, 10) + " swappiness=max"
+	n, err := unix.Write(int(file.Fd()), []byte(command))
+	if err != nil {
+		return err
+	}
+	require.Equal(t, len(command), n)
+	return nil
+}
+
+// CgroupMemoryEventsAreLocal reports whether the mount's memory_localevents
+// option limits event counters to their originating group.
+func CgroupMemoryEventsAreLocal(t *testing.T, path string) bool {
+	t.Helper()
+
+	_, mountID := MountIdentity(t, path)
+	fs, err := procfs.Open("/proc")
+	require.NoError(t, err)
+	process, err := fs.Process(os.Getpid())
+	require.NoError(t, err)
+	mounts, err := process.Mounts()
+	require.NoError(t, err)
+
+	for _, mount := range mounts {
+		if mount.ID == int(mountID) {
+			require.Equal(t, "cgroup2", mount.Filesystem)
+			_, local := mount.SuperOptions["memory_localevents"]
+			return local
+		}
+	}
+	require.FailNow(t, "cgroup mount is missing from mountinfo")
+	return false
 }
 
 func cgroupDelegation(t *testing.T) string {
@@ -199,6 +267,40 @@ func StartCgroupWorkload(t *testing.T, command *exec.Cmd) io.WriteCloser {
 	require.NoError(t, err, "workload must announce readiness before migration")
 	require.Equal(t, byte(1), ready[0], "workload must use the readiness protocol")
 	return input
+}
+
+// ChargeCgroupFileCache writes and syncs 16 MiB after migrating the writer to
+// group. It waits for the charge and returns a mapping and its resident page
+// count so the caller can observe eviction without reading the file.
+func ChargeCgroupFileCache(t *testing.T, group *cgroup.Group) (*mmap.Region, int) {
+	t.Helper()
+
+	const fileSize = 16 << 20
+	file := TempFile(t, 0)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "/bin/sh", "-c",
+		`printf '\001'; read -r start || exit; exec dd if=/dev/zero bs=1M count=16 conv=fsync status=none >&3`)
+	command.ExtraFiles = []*os.File{file}
+	input := StartCgroupWorkload(t, command)
+	require.NoError(t, group.AddProcess(command.Process.Pid))
+
+	_, err := io.WriteString(input, "\n")
+	require.NoError(t, err)
+	require.NoError(t, command.Wait())
+	require.NoError(t, ctx.Err())
+
+	// Linux can batch memory.stat updates after the writer exits.
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		stats, err := group.MemoryStat()
+		require.NoError(collect, err)
+		require.GreaterOrEqual(collect, stats["file"], uint64(fileSize/2))
+	}, 5*time.Second, 10*time.Millisecond)
+
+	region := Mapping(t, file, 0, fileSize, mmap.Options{Protection: mmap.Read})
+	resident := ResidentPages(t, region)
+	require.GreaterOrEqual(t, resident, fileSize/2/os.Getpagesize(), "the fixture must have reclaimable file pages")
+	return region, resident
 }
 
 // CgroupWorkloadChild serves bounded CPU and memory workers in the current test

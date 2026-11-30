@@ -16,9 +16,10 @@
 // delegation errors. Separate calls are not a transaction and have no rollback.
 //
 // The controller surface covers CPU bandwidth, weight, idle mode, and
-// utilization clamps, memory boundaries, task limits, per-device I/O limits and
-// accounting, and cpuset placement. CPU, memory, I/O, and IRQ pressure are
-// available as snapshots where the kernel supports the corresponding files.
+// utilization clamps, memory and swap limits, memory protection, accounting and
+// proactive reclaim, task limits, per-device I/O, and cpuset placement. CPU,
+// memory, I/O, and IRQ pressure snapshots are available when the kernel
+// provides the corresponding files.
 // Membership uses whole processes through cgroup.procs. Numeric
 // PIDs can race with exit and reuse. Threaded subtree management, v1, mounting,
 // permission delegation, systemd integration, and process startup are omitted.

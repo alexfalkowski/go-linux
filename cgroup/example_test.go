@@ -100,6 +100,31 @@ func ExampleOpen() {
 	// Output: opened cgroup v2 hierarchy
 }
 
+func ExampleGroup_MemoryStat() { //nolint:testableexamples // Executed by TestMemoryStatExample in a delegated group.
+	// CGROUP_WORKLOAD names a group with the memory controller enabled.
+	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
+	if err != nil {
+		panic(err)
+	}
+	defer group.Close()
+
+	stats, err := group.MemoryStat()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("anonymous memory: %d bytes\n", stats["anon"])
+	if zswap, available := stats["zswap"]; available {
+		fmt.Printf("zswap memory: %d bytes\n", zswap)
+	}
+}
+
+func TestMemoryStatExample(t *testing.T) {
+	_, path := test.DelegatedCgroupWithPath(t)
+	t.Setenv("CGROUP_WORKLOAD", path)
+
+	ExampleGroup_MemoryStat()
+}
+
 func ExampleGroup_Freeze() { //nolint:testableexamples // Executed in an explicitly delegated group by TestFreezeExample.
 	// Set CGROUP_WORKLOAD to the target group. Run outside its subtree and
 	// coordinate all writes to its local freeze request until the operation ends.
