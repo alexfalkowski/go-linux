@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,6 +96,23 @@ func Command(t *testing.T, name string, arguments ...string) (context.Context, *
 	t.Cleanup(cancel)
 	args := append([]string{"-test.run=^" + regexp.QuoteMeta(name) + "$"}, arguments...)
 	return ctx, exec.CommandContext(ctx, executable, args...)
+}
+
+// RequireExampleOutput runs a fixture-dependent GoDoc example in a bounded
+// subprocess and checks its output line. The calling test selects the fixture.
+func RequireExampleOutput(t *testing.T, example func(), want string) {
+	t.Helper()
+	const marker = "fixture-example-output"
+	if os.Args[len(os.Args)-1] == marker {
+		example()
+		return
+	}
+
+	ctx, command := Command(t, t.Name(), "--", marker)
+	output, err := command.CombinedOutput()
+	require.NoError(t, ctx.Err())
+	require.NoError(t, err, "%s", output)
+	require.Contains(t, strings.Split(string(output), "\n"), want)
 }
 
 // TempFile creates a sized, zero-filled ordinary file and closes it at cleanup.

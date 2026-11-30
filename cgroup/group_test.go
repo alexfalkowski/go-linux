@@ -266,33 +266,6 @@ func TestGroupLifetimeErrors(t *testing.T) {
 	})
 }
 
-func checkGroupLifetimeErrors(t *testing.T, group *cgroup.Group, expected error) {
-	t.Helper()
-
-	child, err := group.New("child")
-	test.NoResource(t, child, err, expected)
-	child, err = group.Open("child")
-	test.NoResource(t, child, err, expected)
-	require.ErrorIs(t, group.Remove("child"), expected)
-
-	processes, err := group.Processes()
-	require.ErrorIs(t, err, expected)
-	require.Nil(t, processes)
-	require.ErrorIs(t, group.AddProcess(1), expected)
-
-	require.ErrorIs(t, group.Freeze(), expected)
-	require.ErrorIs(t, group.Thaw(), expected)
-	require.ErrorIs(t, group.Kill(), expected)
-
-	require.ErrorIs(t, group.SetControllers([]cgroup.Controller{cgroup.CPU}, nil), expected)
-	require.ErrorIs(t, group.SetCPUWeight(100), expected)
-	require.ErrorIs(t, group.SetCPUMax(cgroup.CPUBandwidth{Quota: cgroup.UnlimitedQuota, Period: time.Second}), expected)
-	require.ErrorIs(t, group.SetMemoryHigh(cgroup.Max), expected)
-	require.ErrorIs(t, group.SetMemoryMax(cgroup.Max), expected)
-	require.ErrorIs(t, group.SetPIDsMax(cgroup.Max), expected)
-	require.ErrorIs(t, group.Close(), expected)
-}
-
 func TestGroupReadLifetimeErrors(t *testing.T) {
 	t.Run("zero value", func(t *testing.T) {
 		checkGroupReadLifetimeErrors(t, &cgroup.Group{}, os.ErrInvalid)
@@ -304,46 +277,6 @@ func TestGroupReadLifetimeErrors(t *testing.T) {
 
 		checkGroupReadLifetimeErrors(t, group, os.ErrClosed)
 	})
-}
-
-func checkGroupReadLifetimeErrors(t *testing.T, group *cgroup.Group, expected error) {
-	t.Helper()
-
-	_, err := group.Controllers()
-	require.ErrorIs(t, err, expected)
-	_, err = group.SubtreeControl()
-	require.ErrorIs(t, err, expected)
-
-	_, err = group.CPUWeight()
-	require.ErrorIs(t, err, expected)
-	_, err = group.CPUMax()
-	require.ErrorIs(t, err, expected)
-	_, err = group.CPUStat()
-	require.ErrorIs(t, err, expected)
-
-	_, err = group.MemoryHigh()
-	require.ErrorIs(t, err, expected)
-	_, err = group.MemoryMax()
-	require.ErrorIs(t, err, expected)
-	_, err = group.MemoryCurrent()
-	require.ErrorIs(t, err, expected)
-	_, err = group.MemoryEvents()
-	require.ErrorIs(t, err, expected)
-
-	_, err = group.PIDsMax()
-	require.ErrorIs(t, err, expected)
-	_, err = group.PIDsCurrent()
-	require.ErrorIs(t, err, expected)
-	_, err = group.PIDsEvents()
-	require.ErrorIs(t, err, expected)
-
-	_, err = group.Events()
-	require.ErrorIs(t, err, expected)
-	requested, err := group.FreezeRequested()
-	require.ErrorIs(t, err, expected)
-	require.False(t, requested)
-	watcher, err := group.WatchEvents()
-	test.NoResource(t, watcher, err, expected)
 }
 
 func TestConcurrentReadAndClose(t *testing.T) {
@@ -453,4 +386,71 @@ func TestWatcherReadDeadlineCanBeCleared(t *testing.T) {
 	require.NoError(t, watcher.Close())
 
 	require.ErrorIs(t, test.Receive(t, results).Err, os.ErrClosed)
+}
+
+func checkGroupLifetimeErrors(t *testing.T, group *cgroup.Group, expected error) {
+	t.Helper()
+
+	child, err := group.New("child")
+	test.NoResource(t, child, err, expected)
+	child, err = group.Open("child")
+	test.NoResource(t, child, err, expected)
+	require.ErrorIs(t, group.Remove("child"), expected)
+
+	processes, err := group.Processes()
+	require.ErrorIs(t, err, expected)
+	require.Nil(t, processes)
+	require.ErrorIs(t, group.AddProcess(1), expected)
+
+	require.ErrorIs(t, group.Freeze(), expected)
+	require.ErrorIs(t, group.Thaw(), expected)
+	require.ErrorIs(t, group.Kill(), expected)
+
+	require.ErrorIs(t, group.SetControllers([]cgroup.Controller{cgroup.CPU}, nil), expected)
+	require.ErrorIs(t, group.SetCPUWeight(100), expected)
+	require.ErrorIs(t, group.SetCPUMax(cgroup.CPUBandwidth{Quota: cgroup.UnlimitedQuota, Period: time.Second}), expected)
+	require.ErrorIs(t, group.SetMemoryHigh(cgroup.Max), expected)
+	require.ErrorIs(t, group.SetMemoryMax(cgroup.Max), expected)
+	require.ErrorIs(t, group.SetPIDsMax(cgroup.Max), expected)
+	require.ErrorIs(t, group.Close(), expected)
+}
+
+func checkGroupReadLifetimeErrors(t *testing.T, group *cgroup.Group, expected error) {
+	t.Helper()
+
+	_, err := group.Controllers()
+	require.ErrorIs(t, err, expected)
+	_, err = group.SubtreeControl()
+	require.ErrorIs(t, err, expected)
+
+	_, err = group.CPUWeight()
+	require.ErrorIs(t, err, expected)
+	_, err = group.CPUMax()
+	require.ErrorIs(t, err, expected)
+	_, err = group.CPUStat()
+	require.ErrorIs(t, err, expected)
+
+	_, err = group.MemoryHigh()
+	require.ErrorIs(t, err, expected)
+	_, err = group.MemoryMax()
+	require.ErrorIs(t, err, expected)
+	_, err = group.MemoryCurrent()
+	require.ErrorIs(t, err, expected)
+	_, err = group.MemoryEvents()
+	require.ErrorIs(t, err, expected)
+
+	_, err = group.PIDsMax()
+	require.ErrorIs(t, err, expected)
+	_, err = group.PIDsCurrent()
+	require.ErrorIs(t, err, expected)
+	_, err = group.PIDsEvents()
+	require.ErrorIs(t, err, expected)
+
+	_, err = group.Events()
+	require.ErrorIs(t, err, expected)
+	requested, err := group.FreezeRequested()
+	require.ErrorIs(t, err, expected)
+	require.False(t, requested)
+	watcher, err := group.WatchEvents()
+	test.NoResource(t, watcher, err, expected)
 }

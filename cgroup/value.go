@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Limit is a nonnegative byte or task count, or Max. Its text representation is
+// Limit is a nonnegative resource quantity, or Max. Its text representation is
 // the cgroup decimal/max format. Values below Max are invalid. Finite values
 // above int64 are outside this API's supported range.
 type Limit int64

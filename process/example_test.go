@@ -9,7 +9,6 @@ import (
 
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/process"
-	"github.com/stretchr/testify/require"
 )
 
 func ExampleWait() { //nolint:testableexamples // Executed in a dedicated subprocess by TestWaitExample.
@@ -33,15 +32,5 @@ func ExampleWait() { //nolint:testableexamples // Executed in a dedicated subpro
 }
 
 func TestWaitExample(t *testing.T) {
-	const marker = "wait-example"
-	if os.Args[len(os.Args)-1] == marker {
-		ExampleWait()
-		return
-	}
-
-	ctx, command := test.Command(t, t.Name(), "--", marker)
-	output, err := command.CombinedOutput()
-	require.NoError(t, ctx.Err())
-	require.NoError(t, err, "%s", output)
-	require.Contains(t, string(output), "23\n")
+	test.RequireExampleOutput(t, ExampleWait, "23")
 }

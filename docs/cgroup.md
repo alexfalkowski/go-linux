@@ -1,6 +1,6 @@
 # Cgroup v2
 
-`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, cpuset placement, and HugeTLB controls. It targets Linux 7.0+.
+`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, cpuset placement, HugeTLB controls, and per-device RDMA controls. It targets Linux 7.0+.
 
 ## Good for
 
@@ -185,6 +185,26 @@ for _, size := range sizes {
 
 `HugeTLBEvents` includes descendant charge refusals and `HugeTLBEventsLocal` attributes them to the group attempting the charge, even when an ancestor enforces the cap. Both charge types contribute to `max`. `HugeTLBNUMAStat` reports faulted bytes under `total` and native node keys such as `N0`. Reads are independent snapshots. The library leaves pool provisioning to the host and policy for transparent huge pages to the mechanisms that manage those pages. [Linux 7.0 HugeTLB controller implementation](https://github.com/torvalds/linux/blob/v7.0/mm/hugetlb_cgroup.c).
 
+## Limit RDMA resources
+
+Enable `cgroup.RDMA` for children from an empty delegated parent. In a workload group, `RDMAMax` lists the registered device names and local limits, including idle devices with unlimited resources. `RDMACurrent` gives a separate snapshot of usage charged to the group and its descendants. Both preserve additional resource names supplied by Linux. Charges follow the group that allocated the resource and are released when it is destroyed. Moving a process leaves existing charges with their original group.
+
+Use the device key from either snapshot when setting a limit. Linux 7.0 reports a bare name such as `rxe0`. Starting with Linux 7.3, devices in different network namespaces can share a name. In that case the key includes the system-wide device index, for example `cgroup.RDMADevice("rxe0 index=5")`. A name-only write for those devices returns `ENOTUNIQ`. [Linux 7.3 RDMA device keys](https://github.com/torvalds/linux/blob/v7.3/Documentation/admin-guide/cgroup-v2.rst#L2818-L2855).
+
+```go
+device := cgroup.RDMADevice("rxe0")
+if err := workload.SetRDMAMax(device, map[cgroup.RDMAResource]cgroup.Limit{
+    cgroup.HCAHandle: 2,
+    cgroup.HCAObject: 128,
+}); err != nil {
+    return err
+}
+```
+
+One write updates the supplied resources for one device. Omitting a resource preserves its limit, zero refuses new charges, and `cgroup.Max` clears the local cap. Finite limits run through 2³¹−2. Ancestor caps continue to constrain new allocations, which can fail with `EAGAIN`. Existing allocations remain charged after a limit reduction. The host supplies the RDMA devices and determines device access. [Linux 7.0 RDMA controller](https://github.com/torvalds/linux/blob/v7.0/kernel/cgroup/rdma.c).
+
+An unregistered device is absent from a read snapshot and returns `ENODEV` on a write. Missing `rdma.max` or `rdma.current` files match `os.ErrNotExist`, including at the actual hierarchy root or when the controller is disabled. Writes of unknown resource names match `EOPNOTSUPP`; permission errors retain their kernel errno.
+
 ## Observe membership changes
 
 `Events()` reads `cgroup.events` once. For notifications, call `WatchEvents()` before taking the initial snapshot, set a read deadline, then call `Read()` or iterate `Events()` on the returned watcher. Watch registration uses the event file's pinned identity through `/proc/self/fd`; procfs at `/proc` and inotify support are prerequisites. There is no background goroutine.
@@ -207,7 +227,7 @@ The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kerne
 
 ## Coverage boundary
 
-The named mutation controllers are CPU, cpuset, HugeTLB, I/O, memory, and PIDs. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup, latency and priority controls, RDMA, misc, and device-memory controllers remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
+The named mutation controllers are CPU, cpuset, HugeTLB, I/O, memory, PIDs, and RDMA. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup, I/O latency and priority controls, and the misc and device-memory controllers remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
 
 Memory NUMA breakdown, OOM group policy, memory peak reset, and zswap controls are outside the current set. Startup uses standard Go commands followed by explicit migration. First-instruction resource placement and accounting require atomic command placement.
 
