@@ -66,7 +66,12 @@ The caller still removes `worker` after all its processes and descendants have g
 | --- | --- |
 | `CPUWeight` / `SetCPUWeight` | `cpu.weight`, 1–10000; Linux's default is 100. |
 | `CPUMax` / `SetCPUMax` | Complete `cpu.max` record; quota and period use `time.Duration` with exact microsecond precision. `UnlimitedQuota` is the explicit unlimited quota; period must be 1 ms–1 s. CPU controls apply to fair-class tasks. |
+| `CPUMaxBurst` / `SetCPUMaxBurst` | `cpu.max.burst` allowance in whole microseconds, represented as a duration. Zero disables bursting. Linux checks the allowance against the current quota. |
+| `CPUWeightNice` / `SetCPUWeightNice` | `cpu.weight.nice`, a coarser view of group weight on the -20 to 19 nice scale. |
+| `CPUIdle` / `SetCPUIdle` | `cpu.idle` selects ordinary or lowest-priority scheduling relative to peer groups. Mode transitions affect the group's weight. Inspect `CPUIdle` to distinguish idle mode from an ordinary low weight. |
+| `CPUUClampMin` / `SetCPUUClampMin`, `CPUUClampMax` / `SetCPUUClampMax` | Requested utilization clamps in hundredths of one percent. Ancestors and the effective maximum constrain the effective minimum. Group utilization clamping requires kernel support. |
 | `CPUStat` | `cpu.stat`, preserving unsigned keys and Linux units such as `usage_usec`. |
+| `CPUStatLocal` | `cpu.stat.local`, with local `throttled_usec` on Linux 7.0 when available. An empty file returns a nil map. Both stat methods preserve unknown counters and leave missing keys absent. |
 | `MemoryHigh` / `SetMemoryHigh` | `memory.high`, byte-valued reclaim/throttling boundary. |
 | `MemoryMax` / `SetMemoryMax` | `memory.max`, hard byte boundary that can lead to cgroup OOM kills. |
 | `MemoryCurrent` / `MemoryEvents` | Current hierarchical bytes and `memory.events` counters. `memory_localevents` can change event scope. |
@@ -76,6 +81,24 @@ The caller still removes `worker` after all its processes and descendants have g
 `Limit` is a finite nonnegative int64 byte/task count or `Max`, encoded as `max`. Zero always means zero. Negative values other than `Max` are invalid. Ancestor limits continue to apply. Memory setters open with `O_NONBLOCK`, bypassing synchronous reclaim/OOM work in the writer; enforcement occurs on subsequent charges and usage can remain above the requested boundary indefinitely without new charges. The kernel can round memory boundaries to page size. Multiple reads do not form an atomic snapshot. See the [CPU](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu), [memory](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory), and [PID](https://docs.kernel.org/admin-guide/cgroup-v2.html#pid) controller specifications.
 
 `Limit` and `CPUBandwidth` implement text marshaling/unmarshaling for persisted native records. `ParseCounters` and `ParseEvents` decode captured snapshots without opening a hierarchy; malformed input returns no partial result, and failed text unmarshaling leaves its receiver unchanged. Unknown unsigned counter/event fields are preserved. Decimal counts outside the supported type's range are rejected.
+
+For a latency-sensitive workload, set the CPU quota before setting a nonzero burst allowance. When reducing the quota, lower or clear an incompatible burst first. Each call applies independently. Utilization clamps describe scheduler capacity, while quota and burst describe CPU time. For example, `group.SetCPUUClampMin(1250)` requests 12.50% capacity. `CPUUtilizationMax` represents the kernel's `max` token. Linux can also report `max` for a numeric request that rounds to full capacity. [Linux 7.0 CPU controls](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#cpu-interface-files).
+
+## Observe workload pressure
+
+Read `CPUPressure`, `MemoryPressure`, `IOPressure`, or `IRQPressure` to inspect stalls in the group and its descendants. Use the cumulative microseconds in two readings to see how much stall time accumulated between them. The 10-, 60-, and 300-second trends are percentages. The `some` class counts times when at least one task stalled, and `full` counts times when every non-idle task stalled at once. Linux 7.0 IRQ pressure exports only `full`. Check map membership when consuming a class, since an absent class differs from a present zero.
+
+```go
+snapshot, err := group.CPUPressure()
+if err != nil {
+    return err
+}
+if some, ok := snapshot["some"]; ok {
+    fmt.Printf("CPU pressure %.2f%%, cumulative stall %d µs\n", some.Avg10, some.TotalMicroseconds)
+}
+```
+
+`ParsePressure` decodes the same native records from captured data. Availability depends on kernel configuration and runtime PSI and IRQ accounting settings. Reads preserve the kernel's error if the file is missing or the kernel refuses the read. If the group's PSI accounting is disabled, its cumulative totals stop updating. Pressure thresholds, notifications, and accounting configuration are outside this API. [Linux 7.0 PSI interface](https://docs.kernel.org/7.0/accounting/psi.html).
 
 ## Limit and observe block I/O
 
@@ -141,9 +164,9 @@ The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kerne
 
 ## Coverage boundary
 
-The named mutation controllers are CPU, cpuset, I/O, memory, and PIDs. The I/O surface covers `io.max`, `io.weight`, and `io.stat`. I/O pressure, device policy setup, latency and priority controls, hugetlb, RDMA, misc, and device-memory controllers remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
+The named mutation controllers are CPU, cpuset, I/O, memory, and PIDs. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup, latency and priority controls, hugetlb, RDMA, misc, and device-memory controllers remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
 
-`cpu.stat` and the represented event maps retain unknown unsigned counters. CPU burst/idle/utilization controls and pressure, memory min/low/swap/reclaim/stat/pressure and local-event files, and additional PIDs observations are outside the current set. There is no typed command-start integration, so post-start migration cannot establish first-instruction resource placement/accounting. Go's cgroup startup fields require an internal bridge to this owned handle before callers can use that guarantee without raw access.
+Memory min/low/swap/reclaim/stat and local-event files, and additional PIDs observations, are outside the current set. There is no typed command-start integration, so post-start migration cannot establish first-instruction resource placement/accounting. Go's cgroup startup fields require an internal bridge to this owned handle before callers can use that guarantee without raw access.
 
 The package targets delegated v2 domain groups. Mounting, managing ancestors or systemd, delegating permissions, configuring threaded hierarchies, and BPF device-access policy belong to callers and their host tools. Closing a group releases its local handle.
 

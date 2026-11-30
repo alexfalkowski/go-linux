@@ -25,6 +25,29 @@ func ExampleCPUBandwidth() {
 	// Output: 50000 100000
 }
 
+func ExampleCPUUtilization() {
+	clamp := cgroup.CPUUtilization(1250)
+	text, err := clamp.MarshalText()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println(string(text))
+	// Output: 12.50
+}
+
+func ExampleParsePressure() {
+	snapshot, err := cgroup.ParsePressure([]byte("some avg10=7.25 avg60=1.23 avg300=0.25 total=10000\n"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	if some, ok := snapshot["some"]; ok {
+		fmt.Printf("10-second trend %.2f%%, cumulative stall %d µs\n", some.Avg10, some.TotalMicroseconds)
+	}
+	// Output: 10-second trend 7.25%, cumulative stall 10000 µs
+}
+
 func ExampleParseEvents() {
 	event, err := cgroup.ParseEvents([]byte("populated 1\nfrozen 0\n"))
 	if err != nil {

@@ -80,6 +80,12 @@ func DelegatedCgroupWithPath(t *testing.T) (*cgroup.Group, string) {
 	return group, path + "/" + name
 }
 
+// ReadCgroupControl reads a test-owned group's native file for independent ABI
+// checks. Use a directory from DelegatedCgroupWithPath.
+func ReadCgroupControl(path, name string) ([]byte, error) {
+	return os.ReadFile(filepath.Join(path, name))
+}
+
 func cgroupDelegation(t *testing.T) string {
 	t.Helper()
 	options, err := testenv.FromEnvironment()

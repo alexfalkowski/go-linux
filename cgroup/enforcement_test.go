@@ -32,6 +32,8 @@ func TestCPUMaxThrottlesBusyWorkload(t *testing.T) {
 		require.Greater(collect, stats["nr_throttled"], before["nr_throttled"], "the child's own quota must throttle its CPU consumption")
 		require.Greater(collect, stats["throttled_usec"], before["throttled_usec"], "the kernel must account throttled time")
 	}, 5*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, leaf.SetCPUMax(cgroup.CPUBandwidth{Quota: cgroup.UnlimitedQuota, Period: 100 * time.Millisecond}))
 	require.NoError(t, command.Wait())
 	require.NoError(t, ctx.Err())
 }

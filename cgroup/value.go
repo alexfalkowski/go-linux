@@ -189,3 +189,30 @@ func decimal(text string) (uint64, error) {
 	}
 	return value, nil
 }
+
+// percentage decodes a native decimal percentage in hundredths of a percent.
+func percentage(text string) (uint16, error) {
+	whole, fraction, hasFraction := strings.Cut(text, ".")
+	value, err := decimal(whole)
+	if err != nil || value > 100 {
+		return 0, os.ErrInvalid
+	}
+
+	var hundredths uint64
+	if hasFraction {
+		digits, err := decimal(fraction)
+		if err != nil || len(fraction) > 2 {
+			return 0, os.ErrInvalid
+		}
+		if len(fraction) == 1 {
+			hundredths = digits * 10
+		} else {
+			hundredths = digits
+		}
+	}
+	total := value*100 + hundredths
+	if total > 10000 {
+		return 0, os.ErrInvalid
+	}
+	return uint16(total), nil
+}
