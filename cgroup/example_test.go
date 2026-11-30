@@ -5,9 +5,13 @@ package cgroup_test
 import (
 	"fmt"
 	"log"
+	"os"
+	"testing"
 	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/cgroup"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/stretchr/testify/require"
 )
 
 func ExampleCPUBandwidth() {
@@ -46,4 +50,80 @@ func ExampleOpen() {
 
 	fmt.Println("opened cgroup v2 hierarchy")
 	// Output: opened cgroup v2 hierarchy
+}
+
+func ExampleGroup_Freeze() { //nolint:testableexamples // Executed in an explicitly delegated group by TestFreezeExample.
+	// Set CGROUP_WORKLOAD to the target group. Run outside its subtree and
+	// coordinate all writes to its local freeze request until the operation ends.
+	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
+	if err != nil {
+		panic(err)
+	}
+	defer group.Close()
+
+	requested, err := group.FreezeRequested()
+	if err != nil {
+		panic(err)
+	}
+	if requested {
+		panic("workload already has a local freeze request")
+	}
+
+	watcher, err := group.WatchEvents()
+	if err != nil {
+		panic(err)
+	}
+	defer watcher.Close()
+	if err := watcher.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		panic(err)
+	}
+
+	if err := group.Freeze(); err != nil {
+		panic(err)
+	}
+	defer func() {
+		if err := group.Thaw(); err != nil {
+			panic(err)
+		}
+	}()
+
+	if err := waitForFrozen(group, watcher); err != nil {
+		panic(err)
+	}
+	// The workload is paused. Perform maintenance before the deferred thaw.
+}
+
+func TestFreezeExample(t *testing.T) {
+	group, path := test.DelegatedCgroupWithPath(t)
+	t.Setenv("CGROUP_WORKLOAD", path)
+
+	ExampleGroup_Freeze()
+
+	require.False(t, test.Value(t, group.FreezeRequested))
+}
+
+func TestFreezeExamplePreservesExistingRequest(t *testing.T) {
+	group, path := test.DelegatedCgroupWithPath(t)
+	t.Setenv("CGROUP_WORKLOAD", path)
+	require.NoError(t, group.Freeze())
+	t.Cleanup(func() {
+		require.NoError(t, group.Thaw())
+	})
+
+	require.PanicsWithValue(t, "workload already has a local freeze request", ExampleGroup_Freeze)
+	require.True(t, test.Value(t, group.FreezeRequested))
+}
+
+func waitForFrozen(group *cgroup.Group, watcher *cgroup.EventWatcher) error {
+	event, err := group.Events()
+	if err != nil {
+		return err
+	}
+	for !event.Frozen {
+		event, err = watcher.Read()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

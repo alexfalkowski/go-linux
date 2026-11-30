@@ -1,6 +1,6 @@
 # Cgroup v2
 
-`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, child creation/removal, process membership, controller enablement, CPU bandwidth/weight, memory boundaries, task limits, and populated/frozen event snapshots. It targets Linux 7.0+; mounting, delegating permissions, v1, systemd D-Bus, threaded subtree setup, freezer/kill operations, and controllers beyond CPU, memory, and PIDs are outside this surface.
+`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, child creation/removal, process membership, subtree freezing and termination, controller enablement, CPU bandwidth/weight, memory boundaries, task limits, and event snapshots. It targets Linux 7.0+. Mounting, delegating permissions, v1, systemd D-Bus, threaded subtree setup, and controllers beyond CPU, memory, and PIDs are outside this surface.
 
 ## Good for
 
@@ -85,11 +85,23 @@ An `Event` reports current `Populated` and `Frozen` state and retains unknown un
 
 Use one watcher reader/iterator at a time; `Close` and `SetReadDeadline` can run concurrently. Close interrupts a pending read with `os.ErrClosed`; deadlines match `os.ErrDeadlineExceeded`. Iteration yields a terminal error once, then ends. Breaking performs no further I/O, and reusing the same sequence resumes until a terminal error. Group operations are safe concurrently, but sequences of configuration and lifecycle calls require caller coordination. Zero owners match `os.ErrInvalid`; repeated close and valid operations after closure match `os.ErrClosed`. Invalid arguments precede closed state. Kernel errors preserve errno; missing controllers, wrong topology, permission failures, and read-only mounts remain distinguishable.
 
+## Pause, resume, and terminate a workload
+
+`Freeze()` requests a pause for the group and all its descendants. Run the manager outside the target subtree so it can observe and reverse the freeze. For a temporary pause, coordinate all writes to the group's local freeze request for the full operation and check `FreezeRequested()` first. If a request is already set, leave it in place. Calling `Freeze()` again leaves the same request set, and `Thaw()` clears it.
+
+To wait for completion, open a watcher before requesting the freeze, set a read deadline, and check `Events().Frozen` after the request. If the snapshot is still unfrozen, read subsequent watcher snapshots until one reports a freeze or the deadline expires. After setting your own freeze request, call `Thaw()` when the work is done or if waiting fails. See the [runnable freezer example](../cgroup/example_test.go).
+
+`FreezeRequested()` reads the group's local request from `cgroup.freeze`. `Event.Frozen` reports observed state from `cgroup.events`, including freezes inherited from an ancestor. `Thaw()` clears the local request, so tasks can resume once ancestor freezes and any other suspension conditions are cleared. The two reads are separate snapshots. Processes can still migrate into or out of a frozen group, and fatal signals can kill frozen processes.
+
+`Kill()` asks Linux to send SIGKILL to processes in the group and all descendants. Linux handles concurrent forks and migrations during the operation. A successful call leaves process exit and reaping asynchronous. Use a bounded wait on `Event.Populated` to observe an empty subtree and reap your children separately. Processes can enter the subtree after the kill, so coordinate new admissions with teardown. Keep the controller process outside the targeted subtree.
+
+The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kernel rejects a kill on a threaded group with `EOPNOTSUPP`. The caller needs write permission on the appropriate control file. Closing a handle only releases its directory reference. See the [Linux 7.0 cgroup interface files](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#core-interface-files).
+
 ## Coverage boundary
 
 The named mutation controllers are exactly CPU, memory, and PIDs. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html) also defines I/O, cpuset, hugetlb, RDMA, misc, and device-memory controls; those are not typed operations here. Unknown controller names can be observed but cannot be enabled by casting them into `Controller`. Configured/effective CPU and memory-node sets, per-device I/O limits/statistics, and controller-specific resource identities are absent.
 
-`cpu.stat` and the represented event maps retain unknown unsigned counters, without supplying missing file operations. CPU burst/idle/utilization controls and pressure, memory min/low/swap/reclaim/stat/pressure and local-event files, and additional PIDs observations are outside the current set. Frozen snapshots do not provide freeze/thaw commands; populated events do not provide recursive kill. There is no typed command-start integration, so post-start migration cannot establish first-instruction resource placement/accounting. Go's cgroup startup fields require an internal bridge to this owned handle before callers can use that guarantee without raw access.
+`cpu.stat` and the represented event maps retain unknown unsigned counters. CPU burst/idle/utilization controls and pressure, memory min/low/swap/reclaim/stat/pressure and local-event files, and additional PIDs observations are outside the current set. There is no typed command-start integration, so post-start migration cannot establish first-instruction resource placement/accounting. Go's cgroup startup fields require an internal bridge to this owned handle before callers can use that guarantee without raw access.
 
 Threaded hierarchies, ancestor/systemd management, and BPF device-access policy remain separate from the supported delegated domain-group operations. Closing a group neither kills descendants nor removes their groups.
 
