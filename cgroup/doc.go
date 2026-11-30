@@ -15,8 +15,10 @@
 // Operations preserve kernel errno, including unavailable-controller and
 // delegation errors. Separate calls are not a transaction and have no rollback.
 //
-// The controller surface covers CPU bandwidth and weight, memory boundaries,
-// task limits, per-device I/O limits and accounting, and cpuset placement.
+// The controller surface covers CPU bandwidth, weight, idle mode, and
+// utilization clamps, memory boundaries, task limits, per-device I/O limits and
+// accounting, and cpuset placement. CPU, memory, I/O, and IRQ pressure are
+// available as snapshots where the kernel supports the corresponding files.
 // Membership uses whole processes through cgroup.procs. Numeric
 // PIDs can race with exit and reuse. Threaded subtree management, v1, mounting,
 // permission delegation, systemd integration, and process startup are omitted.

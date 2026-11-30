@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E22 — Deepen existing cgroup controller observations**.
+Next: **E22a — Extend cgroup memory controls and observations**.
 
-Resume note: Before starting E22, verify the final E21 revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass cpuset placement and partition-state checks, per-device I/O readback, and storage-backed throttling and accounting. The coverage merge and required workflow must pass.
+Resume note: Before starting E22a, verify the final E22 revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass the CPU control readback, local throttling, and pressure scenarios. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -122,11 +122,17 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 
 ### Existing cgroup facilities
 
-#### E22 — Deepen existing cgroup controller observations
+#### E22a — Extend cgroup memory controls and observations
 
-- **Implement:** Extend CPU, memory, and PIDs coverage with the baseline's remaining useful limits/counters, local versus hierarchical events, memory swap/protection/reclaim controls, and pressure records where exposed. Keep each operation faithful to its native file and units.
-- **Contracts:** Preserve optional-field availability, counter scope, kernel rounding, nonblocking/reclaim semantics, and partial multi-file changes. Reading pressure or an event snapshot does not imply lossless monitoring or an atomic hierarchy snapshot.
-- **Evidence:** Combine public record parsers with bounded test-owned CPU/memory/PID workloads in delegated groups. Exercise actual effects without exhausting host resources or changing ancestor policy. State precise limits for nondeterministic reclaim/pressure behavior.
+- **Implement:** Add useful memory limits/counters, local versus hierarchical events, and swap, protection, and reclaim controls. Keep each operation faithful to its native file and units.
+- **Contracts:** Preserve optional-field availability, counter scope, kernel rounding, nonblocking limit updates, and partial proactive reclaim and multi-file changes. Event snapshots cover separate observations of live counters.
+- **Evidence:** Combine public record parsers with bounded test-owned memory workloads in the required delegated lane. Exercise actual effects without exhausting host resources or changing ancestor policy. State precise limits for nondeterministic reclaim behavior and swap-dependent evidence.
+
+#### E22b — Extend cgroup PIDs observations
+
+- **Implement:** Add PIDs peak and local event counters, keeping limits and observations faithful to their native files and units.
+- **Contracts:** Preserve task counts, optional-field availability, and the scope of local and hierarchical counters under the mount's event policy. Event snapshots cover separate observations of live counters.
+- **Evidence:** Use a bounded test-owned PID workload in the required delegated lane to exercise peak and event scope without exhausting host resources or changing ancestor policy.
 
 #### E23 — Cover additional cgroup v2 controllers
 

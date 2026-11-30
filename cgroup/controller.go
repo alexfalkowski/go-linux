@@ -76,6 +76,7 @@ func (g *Group) SetControllers(enable, disable []Controller) error {
 }
 
 // CPUWeight reads cpu.weight, the relative fair-class scheduling weight.
+// Use CPUIdle to distinguish idle mode from an ordinary low weight.
 func (g *Group) CPUWeight() (uint64, error) {
 	return g.number("cpu.weight")
 }
