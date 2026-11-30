@@ -172,10 +172,25 @@ func (g *Group) PIDsCurrent() (uint64, error) {
 	return g.number("pids.current")
 }
 
-// PIDsEvents reads pids.events, preserving unknown counters. The max counter
-// reports limit hits; pids_localevents changes its hierarchical semantics.
+// PIDsPeak reads the kernel's lifetime watermark from pids.peak, counting tasks
+// including descendants. Concurrent task changes can make the peak approximate.
+func (g *Group) PIDsPeak() (uint64, error) {
+	return g.number("pids.peak")
+}
+
+// PIDsEvents reads pids.events, preserving available counters. By default max
+// counts task creation failures caused by limits in this group or its descendants.
+// With pids_localevents it counts failed attempts originating in this group.
 func (g *Group) PIDsEvents() (map[string]uint64, error) {
 	return g.counters("pids.events")
+}
+
+// PIDsEventsLocal reads pids.events.local, preserving available counters. By
+// default max counts task creation failures caused by this group's own limit.
+// With pids_localevents it counts failed attempts originating in this group,
+// even if an ancestor's limit caused them. Each call is a separate snapshot.
+func (g *Group) PIDsEventsLocal() (map[string]uint64, error) {
+	return g.counters("pids.events.local")
 }
 
 func (g *Group) controllers(name string) ([]Controller, error) {

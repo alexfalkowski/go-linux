@@ -1,8 +1,8 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E22b — Extend cgroup PIDs observations**.
+Next: **E23 — Cover additional cgroup v2 controllers**.
 
-Resume note: Before starting E22b, verify the final E22a revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass the memory protection, peak, event scope, swap readback, and proactive reclaim scenarios. The coverage merge and required workflow must pass.
+Resume note: Before starting E23, verify the final E22b revision in CircleCI. Both native Linux 7.0 cgroup jobs must pass the PIDs peak and event attribution scenarios. The coverage merge and required workflow must pass.
 
 ## Objective and scope
 
@@ -121,12 +121,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing cgroup facilities
-
-#### E22b — Extend cgroup PIDs observations
-
-- **Implement:** Add PIDs peak and local event counters, keeping limits and observations faithful to their native files and units.
-- **Contracts:** Preserve task counts, optional-field availability, and the scope of local and hierarchical counters under the mount's event policy. Event snapshots cover separate observations of live counters.
-- **Evidence:** Use a bounded test-owned PID workload in the required delegated lane to exercise peak and event scope without exhausting host resources or changing ancestor policy.
 
 #### E23 — Cover additional cgroup v2 controllers
 

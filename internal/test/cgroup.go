@@ -134,7 +134,18 @@ func ReclaimCgroupAnonOnly(t *testing.T, path string, bytes uint64) error {
 // option limits event counters to their originating group.
 func CgroupMemoryEventsAreLocal(t *testing.T, path string) bool {
 	t.Helper()
+	return cgroupMountHasOption(t, path, "memory_localevents")
+}
 
+// CgroupPIDsEventsAreLocal reports whether pids_localevents attributes failures
+// to the forking group instead of the group whose limit was reached.
+func CgroupPIDsEventsAreLocal(t *testing.T, path string) bool {
+	t.Helper()
+	return cgroupMountHasOption(t, path, "pids_localevents")
+}
+
+func cgroupMountHasOption(t *testing.T, path, option string) bool {
+	t.Helper()
 	_, mountID := MountIdentity(t, path)
 	fs, err := procfs.Open("/proc")
 	require.NoError(t, err)
@@ -146,8 +157,8 @@ func CgroupMemoryEventsAreLocal(t *testing.T, path string) bool {
 	for _, mount := range mounts {
 		if mount.ID == int(mountID) {
 			require.Equal(t, "cgroup2", mount.Filesystem)
-			_, local := mount.SuperOptions["memory_localevents"]
-			return local
+			_, present := mount.SuperOptions[option]
+			return present
 		}
 	}
 	require.FailNow(t, "cgroup mount is missing from mountinfo")
@@ -267,6 +278,17 @@ func StartCgroupWorkload(t *testing.T, command *exec.Cmd) io.WriteCloser {
 	require.NoError(t, err, "workload must announce readiness before migration")
 	require.Equal(t, byte(1), ready[0], "workload must use the readiness protocol")
 	return input
+}
+
+// StartCgroupForkWorkload starts a bounded shell that attempts child creation
+// once prompted by a line on the input pipe. Callers reap it with command.Wait.
+func StartCgroupForkWorkload(t *testing.T) (context.Context, *exec.Cmd, io.WriteCloser) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
+	command := exec.CommandContext(ctx, "/bin/sh", "-c", `printf '\001'; read -r start; /bin/true & wait "$!"`)
+	input := StartCgroupWorkload(t, command)
+	return ctx, command, input
 }
 
 // ChargeCgroupFileCache writes and syncs 16 MiB after migrating the writer to
