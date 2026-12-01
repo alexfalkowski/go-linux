@@ -95,6 +95,16 @@ func ExampleParseRDMAMax() {
 	// Output: 2 128
 }
 
+func ExampleParseMiscMax() {
+	limits, err := cgroup.ParseMiscMax([]byte("sev 2\nsev_es max\n"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println(limits[cgroup.MiscSEV], limits[cgroup.MiscSEVES] == cgroup.MiscUnlimited)
+	// Output: 2 true
+}
+
 func ExampleOpen() {
 	group, err := cgroup.Open("/sys/fs/cgroup")
 	if err != nil {

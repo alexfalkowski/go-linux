@@ -72,7 +72,7 @@ verify_cgroup_delegation() {
   local arch=$1 kernel=$2 io_device=$3 rdma_rxe=$4
   local cgroup_root=/sys/fs/cgroup
   local runner=$cgroup_root/runner delegation=$cgroup_root/delegation
-  local controller_updates=(+cpu +cpuset +hugetlb +io +memory +pids)
+  local controller_updates=(+cpu +cpuset +hugetlb +io +memory +misc +pids)
   local controllers update controller rdma_device=
 
   if [[ $rdma_rxe == true ]]; then

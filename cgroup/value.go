@@ -127,7 +127,18 @@ func (b *CPUBandwidth) UnmarshalText(data []byte) error {
 // with other than two fields match os.ErrInvalid and return no partial result.
 // Blank lines are ignored. Keys and units retain the named Linux file's meaning.
 func ParseCounters(data []byte) (map[string]uint64, error) {
-	values := make(map[string]uint64)
+	values, err := parseFlatRecords[string](data, decimal)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) == 0 {
+		return nil, os.ErrInvalid
+	}
+	return values, nil
+}
+
+func parseFlatRecords[K ~string, V any](data []byte, parse func(string) (V, error)) (map[K]V, error) {
+	values := make(map[K]V)
 	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 0 {
@@ -136,18 +147,16 @@ func ParseCounters(data []byte) (map[string]uint64, error) {
 		if len(fields) != 2 {
 			return nil, os.ErrInvalid
 		}
-		if _, exists := values[fields[0]]; exists {
+		key := K(fields[0])
+		if _, exists := values[key]; exists {
 			return nil, os.ErrInvalid
 		}
 
-		value, err := decimal(fields[1])
+		value, err := parse(fields[1])
 		if err != nil {
 			return nil, err
 		}
-		values[fields[0]] = value
-	}
-	if len(values) == 0 {
-		return nil, os.ErrInvalid
+		values[key] = value
 	}
 	return values, nil
 }

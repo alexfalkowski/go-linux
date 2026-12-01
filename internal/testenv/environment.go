@@ -39,6 +39,15 @@ const SkipPoolAccounting HugeTLBCoverage = 0
 // IncludePoolAccounting also exercises reservation and fault accounting with a preprovisioned page.
 const IncludePoolAccounting HugeTLBCoverage = 1
 
+// MiscCoverage selects which miscellaneous resource scenarios to run.
+type MiscCoverage uint8
+
+// SkipSEVAccounting runs only scenarios that do not allocate SEV resources.
+const SkipSEVAccounting MiscCoverage = 0
+
+// IncludeSEVAccounting also exercises misc enforcement with real AMD SEV ASIDs.
+const IncludeSEVAccounting MiscCoverage = 1
+
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
 	// Profile selects rootless (the default), namespaces, cgroup, or seccomp-notify coverage.
@@ -68,6 +77,9 @@ type Options struct {
 	// HugeTLBCoverage selects pool-backed accounting for the cgroup profile.
 	// The zero value skips tests that consume a huge page.
 	HugeTLBCoverage HugeTLBCoverage
+
+	// MiscCoverage selects AMD SEV accounting for the cgroup profile.
+	MiscCoverage MiscCoverage
 }
 
 // Required reports whether unavailable selected prerequisites must fail.
@@ -128,6 +140,9 @@ type Report struct {
 	// UID is the executing process's real user ID.
 	UID int `json:"uid"`
 
+	// CgroupMiscSEVCapacity records the configured ASID capacity when selected.
+	CgroupMiscSEVCapacity uint64 `json:"cgroup_misc_sev_capacity,omitempty"`
+
 	// CgroupHugeTLBPool records selection of the preprovisioned pool fixture.
 	CgroupHugeTLBPool bool `json:"cgroup_hugetlb_pool,omitempty"`
 }
@@ -159,6 +174,14 @@ func FromEnvironment() (Options, error) {
 		options.HugeTLBCoverage = IncludePoolAccounting
 	default:
 		return Options{}, errors.New("hugetlb-pool must be true or false")
+	}
+	switch os.Getenv("GO_LINUX_TEST_CGROUP_MISC_SEV") {
+	case "", "false":
+		options.MiscCoverage = SkipSEVAccounting
+	case "true":
+		options.MiscCoverage = IncludeSEVAccounting
+	default:
+		return Options{}, errors.New("misc-sev must be true or false")
 	}
 
 	return normalize(options)
@@ -257,6 +280,9 @@ func checkCgroupOptions(options Options) error {
 	if options.HugeTLBCoverage > IncludePoolAccounting {
 		return errors.New("invalid HugeTLB coverage")
 	}
+	if options.MiscCoverage > IncludeSEVAccounting {
+		return errors.New("invalid misc coverage")
+	}
 	return nil
 }
 
@@ -328,8 +354,43 @@ func checkCgroupFixtures(report Report, options Options, subtree []cgroup.Contro
 		report.CgroupRDMADevice = options.CgroupRDMADevice
 		report.CgroupRDMAName = name
 	}
+	if options.MiscCoverage == IncludeSEVAccounting {
+		if !slices.Contains(subtree, cgroup.Misc) {
+			return report, errors.New("misc-sev requires misc enabled for children of the test delegation")
+		}
+		capacity, err := checkMiscSEV()
+		if err != nil {
+			return report, err
+		}
+		report.CgroupMiscSEVCapacity = capacity
+	}
 	report.CgroupHugeTLBPool = options.HugeTLBCoverage == IncludePoolAccounting
 	return report, nil
+}
+
+func checkMiscSEV() (uint64, error) {
+	if runtime.GOARCH != "amd64" {
+		return 0, errors.New("misc-sev requires an amd64 host with AMD SEV")
+	}
+	root, err := cgroup.Open("/sys/fs/cgroup")
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+
+	capacity, err := root.MiscCapacity()
+	if err != nil {
+		return 0, fmt.Errorf("misc-sev requires the visible hierarchy root: %w", err)
+	}
+	count := capacity[cgroup.MiscSEV]
+	if count < 2 {
+		return 0, errors.New("misc-sev requires at least two configured SEV ASIDs")
+	}
+	device, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		return 0, fmt.Errorf("misc-sev requires writable /dev/kvm: %w", err)
+	}
+	return count, device.Close()
 }
 
 // OpenRDMADevice pins the selected uverbs node and resolves its controller name
