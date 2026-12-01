@@ -1,8 +1,6 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E23c — Add cgroup v2 misc resource controls**.
-
-Resume note: Verify the final E23b revision in CircleCI before starting E23c. Both native Linux 7.0 cgroup jobs must pass Soft-RoCE limit readback, handle and object refusal, and charge release. The coverage merge and required workflow must pass.
+Next: **E23d — Add cgroup v2 device-memory controls**.
 
 ## Objective and scope
 
@@ -121,12 +119,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing cgroup facilities
-
-#### E23c — Add cgroup v2 misc resource controls
-
-- **Implement:** Expose typed resource identity, limits, usage, capacity, and event observations provided by `misc`. Preserve unknown resource fields and retain each file's kernel-defined scope.
-- **Contracts:** Distinguish missing resources or controller files from permission errors and unsupported operations. Discovery leaves global capacity and ancestor delegation alone.
-- **Evidence:** Verify native records and real delegated read/write/enforcement on an isolated runner with a configured resource. Keep unavailable promised variants pending.
 
 #### E23d — Add cgroup v2 device-memory controls
 

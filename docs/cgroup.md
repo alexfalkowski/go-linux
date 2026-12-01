@@ -1,6 +1,6 @@
 # Cgroup v2
 
-`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, cpuset placement, HugeTLB controls, and per-device RDMA controls. It targets Linux 7.0+.
+`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, cpuset placement, and HugeTLB, RDMA, and miscellaneous resource controls. It targets Linux 7.0+.
 
 ## Good for
 
@@ -203,6 +203,29 @@ if err := workload.SetRDMAMax(device, map[cgroup.RDMAResource]cgroup.Limit{
 
 One write updates the supplied resources for one device. Omitting a resource preserves its limit, zero refuses new charges, and `cgroup.Max` clears the local cap. Finite limits run through 2³¹−2. Ancestor caps continue to constrain new allocations, which can fail with `EAGAIN`. Existing allocations remain charged after a limit reduction. The host supplies the RDMA devices and determines device access. [Linux 7.0 RDMA controller](https://github.com/torvalds/linux/blob/v7.0/kernel/cgroup/rdma.c).
 
+## Limit miscellaneous resources
+
+A VM manager can cap the AMD SEV address space identifiers charged to one workload subtree. Enable `cgroup.Misc` for children of the empty delegated parent, then write the cap on the workload group.
+
+```go
+if err := workload.SetMiscMax(cgroup.MiscSEV, 1); err != nil {
+    return err
+}
+usage, err := workload.MiscCurrent()
+if err != nil {
+    return err
+}
+fmt.Println(usage[cgroup.MiscSEV])
+```
+
+`MiscCapacity` reads configured platform counts at the real hierarchy root. A delegated or namespace root may lack this file. `MiscMax` reads local limits for configured resources. `MiscCurrent` and `MiscPeak` report current charges and the lifetime watermark for the group and its descendants. An empty snapshot can be valid on a host with no configured resource. Check map membership to distinguish an absent resource from a reported zero. Snapshots preserve additional names supplied by Linux.
+
+`SetMiscMax` writes one resource at a time. Zero denies new charges and `cgroup.MiscUnlimited` clears the local cap. Finite limits run through 2⁶⁴−2 and can exceed capacity. Ancestor caps and platform capacity still constrain allocations. Charges remain with the allocating group until release, including after process migration. The host supplies the resource providers and capacity.
+
+`MiscEventsLocal` attributes a refusal to the group whose limit was reached, including refusals of descendant charges. `MiscEvents` includes refusals attributed to descendant groups. Both preserve the kernel's full keys, such as `sev.max`. Linux exposes the limit and event files only on non-root groups with the controller enabled.
+
+A recognized resource without registered capacity returns Linux `EINVAL` on write. Unsupported resource names match `EOPNOTSUPP` and malformed names match `os.ErrInvalid`. Missing files match `os.ErrNotExist`; permission and read-only filesystem errors retain their kernel identities. [Linux 7.0 misc controller](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#misc).
+
 An unregistered device is absent from a read snapshot and returns `ENODEV` on a write. Missing `rdma.max` or `rdma.current` files match `os.ErrNotExist`, including at the actual hierarchy root or when the controller is disabled. Writes of unknown resource names match `EOPNOTSUPP`; permission errors retain their kernel errno.
 
 ## Observe membership changes
@@ -227,7 +250,7 @@ The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kerne
 
 ## Coverage boundary
 
-The named mutation controllers are CPU, cpuset, HugeTLB, I/O, memory, PIDs, and RDMA. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup, I/O latency and priority controls, and the misc and device-memory controllers remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
+The named mutation controllers are CPU, cpuset, HugeTLB, I/O, memory, misc, PIDs, and RDMA. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup, I/O latency and priority controls, and the device-memory controller remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
 
 Memory NUMA breakdown, OOM group policy, memory peak reset, and zswap controls are outside the current set. Startup uses standard Go commands followed by explicit migration. First-instruction resource placement and accounting require atomic command placement.
 

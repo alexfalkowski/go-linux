@@ -169,7 +169,7 @@ func TestUnsetVerificationSettingsSelectOptionalRootlessCoverage(t *testing.T) {
 	for _, name := range []string{
 		"GO_LINUX_TEST_PROFILE", "GO_LINUX_TEST_REQUIRED", "GO_LINUX_TEST_ARCH", "GO_LINUX_TEST_KERNEL",
 		"GO_LINUX_TEST_CGROUP", "GO_LINUX_TEST_CGROUP_HUGETLB_POOL",
-		"GO_LINUX_TEST_CGROUP_RDMA_DEVICE", "GO_LINUX_TEST_CGROUP_IO_DEVICE",
+		"GO_LINUX_TEST_CGROUP_RDMA_DEVICE", "GO_LINUX_TEST_CGROUP_IO_DEVICE", "GO_LINUX_TEST_CGROUP_MISC_SEV",
 	} {
 		t.Setenv(name, "")
 	}
@@ -177,6 +177,17 @@ func TestUnsetVerificationSettingsSelectOptionalRootlessCoverage(t *testing.T) {
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
 	require.Equal(t, testenv.Options{Profile: "rootless", Kernel: "supported"}, options)
+}
+
+func TestMiscSEVSelectionIsExplicit(t *testing.T) {
+	t.Setenv("GO_LINUX_TEST_CGROUP_MISC_SEV", "true")
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	require.Equal(t, testenv.IncludeSEVAccounting, options.MiscCoverage)
+
+	t.Setenv("GO_LINUX_TEST_CGROUP_MISC_SEV", "yes")
+	_, err = testenv.FromEnvironment()
+	require.ErrorContains(t, err, "misc-sev must be true or false")
 }
 
 func TestCgroupProfileRequiresExplicitDelegation(t *testing.T) {

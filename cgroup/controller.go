@@ -28,6 +28,9 @@ const IO Controller = "io"
 // Memory selects the v2 memory controller (memory), with byte-valued limits.
 const Memory Controller = "memory"
 
+// Misc selects the v2 miscellaneous scalar resource controller.
+const Misc Controller = "misc"
+
 // PIDs selects the v2 task-count controller (pids); it counts threads, not just
 // the process leaders returned by Processes.
 const PIDs Controller = "pids"
@@ -59,7 +62,7 @@ func (g *Group) SetControllers(enable, disable []Controller) error {
 	seen := make(map[Controller]bool)
 	for index, controllers := range [][]Controller{enable, disable} {
 		for _, controller := range controllers {
-			supported := slices.Contains([]Controller{CPU, CPUSet, HugeTLB, IO, Memory, PIDs, RDMA}, controller)
+			supported := slices.Contains([]Controller{CPU, CPUSet, HugeTLB, IO, Memory, Misc, PIDs, RDMA}, controller)
 			duplicate := seen[controller]
 			if !supported || duplicate {
 				return &os.PathError{Op: "write", Path: "cgroup.subtree_control", Err: os.ErrInvalid}
