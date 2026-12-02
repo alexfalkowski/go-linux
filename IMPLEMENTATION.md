@@ -1,6 +1,11 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E23d — Add cgroup v2 device-memory controls**.
+Next: **E23a — Start commands atomically in a delegated cgroup**.
+
+Resume E23d by verifying the final revision in the required CircleCI workflow,
+including the native amd64 and arm64 cgroup jobs and coverage merge. The
+configured-region suite passed in an emulated amd64 Linux 7.0 guest. Resolve
+the pending CI evidence before starting E23a.
 
 ## Objective and scope
 
@@ -119,12 +124,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Existing cgroup facilities
-
-#### E23d — Add cgroup v2 device-memory controls
-
-- **Implement:** Expose typed device-memory region identity, capacities, usage, limits, and protection controls provided by `dmem`, preserving unknown observation fields.
-- **Contracts:** Preserve device/region identity without accepting arbitrary paths. Distinguish absent regions or controller files, unsupported operations, and delegation denial. Discovery leaves device configuration and ancestor delegation alone.
-- **Evidence:** Verify native records and real delegated read/write/enforcement for a configured device-memory region on an isolated runner. Document configuration-specific exclusions in the usage guide.
 
 #### E23a — Start commands atomically in a delegated cgroup
 

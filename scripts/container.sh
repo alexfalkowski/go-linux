@@ -66,13 +66,32 @@ load_disposable_scsi_disk() {
   trap '"${scsi_disk_privilege[@]}" modprobe --remove --first-time scsi_debug' EXIT
 }
 
+# Build the provider for the running kernel and keep it loaded for one command.
+# Separate exit traps release only this invocation's module and build directory.
+with_cgroup_dmem_fixture() (
+  set -eo pipefail
+  local build privilege=()
+  if (( EUID != 0 )); then
+    privilege=(sudo -n)
+  fi
+  build=$(mktemp -d)
+  trap 'rm -rf -- "$build"' EXIT
+  cp test/fixtures/dmem/{Kbuild,go_linux_dmem.c} "$build/"
+  make -C "/lib/modules/$(uname -r)/build" M="$build" modules
+  (
+    "${privilege[@]}" insmod "$build/go_linux_dmem.ko"
+    trap '"${privilege[@]}" rmmod go_linux_dmem' EXIT
+    "$@"
+  )
+)
+
 # Run inside the launcher's private cgroup namespace to keep the delegation
 # isolated. The runner leaf keeps both domain parents free of internal tasks.
 verify_cgroup_delegation() {
-  local arch=$1 kernel=$2 io_device=$3 rdma_rxe=$4
+  local arch=$1 kernel=$2 io_device=$3 rdma_rxe=$4 dmem_fixture=$5
   local cgroup_root=/sys/fs/cgroup
   local runner=$cgroup_root/runner delegation=$cgroup_root/delegation
-  local controller_updates=(+cpu +cpuset +hugetlb +io +memory +misc +pids)
+  local controller_updates=(+cpu +cpuset +dmem +hugetlb +io +memory +misc +pids)
   local controllers update controller rdma_device=
 
   if [[ $rdma_rxe == true ]]; then
@@ -110,7 +129,7 @@ verify_cgroup_delegation() {
   fi
 
   prepare_verification_checkout
-  exec make verify-cgroup delegation="$delegation" arch="$arch" kernel="$kernel" io-device="$io_device" rdma-device="$rdma_device"
+  exec make verify-cgroup delegation="$delegation" arch="$arch" kernel="$kernel" io-device="$io_device" rdma-device="$rdma_device" dmem-fixture="$dmem_fixture"
 }
 
 # Register Soft-RoCE on an isolated veth pair. Network namespace teardown

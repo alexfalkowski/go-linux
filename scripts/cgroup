@@ -43,10 +43,12 @@ prepare_cgroup_io_storage() {
 
 cgroup_io_storage=${GO_LINUX_TEST_CGROUP_IO_STORAGE:-false}
 cgroup_rdma_rxe=${GO_LINUX_TEST_CGROUP_RDMA_RXE:-false}
+cgroup_dmem_fixture=${GO_LINUX_TEST_CGROUP_DMEM_FIXTURE:-false}
 if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ||
   ( $cgroup_io_storage != true && $cgroup_io_storage != false ) ||
-  ( $cgroup_rdma_rxe != true && $cgroup_rdma_rxe != false ) ]]; then
-  printf 'usage: make verify-cgroup-container image=<tag> arch=<amd64|arm64> [kernel=7.0] [io-storage=true] [rdma-rxe=true]\n' >&2
+  ( $cgroup_rdma_rxe != true && $cgroup_rdma_rxe != false ) ||
+  ( $cgroup_dmem_fixture != true && $cgroup_dmem_fixture != false ) ]]; then
+  printf 'usage: make verify-cgroup-container image=<tag> arch=<amd64|arm64> [kernel=7.0] [io-storage=true] [rdma-rxe=true] [dmem-fixture=true]\n' >&2
   exit 2
 fi
 
@@ -54,11 +56,12 @@ cgroup_image=$1
 cgroup_arch=$2
 cgroup_io_device=
 cgroup_device_options=()
+cgroup_provider=()
 
-if [[ $cgroup_io_storage == true || $cgroup_rdma_rxe == true ]]; then
+if [[ $cgroup_io_storage == true || $cgroup_rdma_rxe == true || $cgroup_dmem_fixture == true ]]; then
   docker_security=$(docker info --format '{{json .SecurityOptions}}')
   if [[ $docker_security == *'name=rootless'* ]]; then
-    printf 'Cgroup I/O and Soft-RoCE fixtures require rootful Docker on a disposable host\n' >&2
+    printf 'Cgroup I/O, Soft-RoCE and device-memory fixtures require rootful Docker on a disposable host\n' >&2
     exit 2
   fi
 fi
@@ -75,7 +78,15 @@ if [[ $cgroup_rdma_rxe == true ]]; then
   fi
 fi
 
+if [[ $cgroup_dmem_fixture == true ]]; then
+  cgroup_provider=(with_cgroup_dmem_fixture)
+  cgroup_device_options+=(
+    --device /dev/go-linux-dmem:/dev/go-linux-dmem:r
+    --mount "type=bind,src=/sys/fs/cgroup/dmem.capacity,dst=/run/go-linux-dmem.capacity,readonly"
+  )
+fi
+
 printf 'executor=machine container=%s arch=%s privileged=true cgroupns=private\n' "$cgroup_image" "$cgroup_arch"
 
-run_privileged_container_command "$cgroup_image" --cgroupns=private "${cgroup_device_options[@]}" -- \
-  verify_cgroup_delegation "$cgroup_arch" "${GO_LINUX_TEST_KERNEL:-supported}" "$cgroup_io_device" "$cgroup_rdma_rxe"
+"${cgroup_provider[@]}" run_privileged_container_command "$cgroup_image" --cgroupns=private "${cgroup_device_options[@]}" -- \
+  verify_cgroup_delegation "$cgroup_arch" "${GO_LINUX_TEST_KERNEL:-supported}" "$cgroup_io_device" "$cgroup_rdma_rxe" "$cgroup_dmem_fixture"

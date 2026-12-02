@@ -1,6 +1,6 @@
 # Cgroup v2
 
-`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, cpuset placement, and HugeTLB, RDMA, and miscellaneous resource controls. It targets Linux 7.0+.
+`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, cpuset placement, and HugeTLB, RDMA, miscellaneous resource, and device-memory controls. It targets Linux 7.0+.
 
 ## Good for
 
@@ -228,6 +228,31 @@ A recognized resource without registered capacity returns Linux `EINVAL` on writ
 
 An unregistered device is absent from a read snapshot and returns `ENODEV` on a write. Missing `rdma.max` or `rdma.current` files match `os.ErrNotExist`, including at the actual hierarchy root or when the controller is disabled. Writes of unknown resource names match `EOPNOTSUPP`; permission errors retain their kernel errno.
 
+## Budget device memory
+
+A GPU workload manager can cap VRAM charges to a delegated subtree. Enable `cgroup.Dmem` for children of the empty delegated parent. Use the region key reported by `DmemCurrent` or `DmemMax` for the workload group. A key such as `drm/0000:03:00.0/vram0` includes both device and region identity.
+
+```go
+if err := workload.SetDmemMax(region, 2<<30); err != nil {
+    return err
+}
+limits, err := workload.DmemMax()
+if err != nil {
+    return err
+}
+limit, present := limits[region]
+if !present {
+    return fmt.Errorf("device-memory region %q disappeared before readback", region)
+}
+fmt.Println(limit)
+```
+
+`DmemCapacity` reads driver-registered capacity in bytes from the real hierarchy root. The driver may reserve part of that capacity for its own use. `DmemCurrent` reads charges for the group and its descendants. Charges stay with the allocating group after a process moves and end when the driver releases them. `DmemPeak` reads lifetime peak usage on kernels that expose `dmem.peak`. It returns `os.ErrNotExist` on Linux 7.0. `cgroup.Max` preserves the kernel's saturation marker in usage and peak records. Each read is an independent snapshot. Check map membership to distinguish an absent region from a zero count. [Linux 7.0 controller](https://github.com/torvalds/linux/blob/v7.0/kernel/cgroup/dmem.c), [Linux 7.3 peak accounting](https://github.com/torvalds/linux/blob/v7.3/kernel/cgroup/dmem.c).
+
+Each write sets one region's value in bytes. Zero requests refusal of new charges through `SetDmemMax`, and `cgroup.Max` clears the local hard cap. Ancestor limits still apply. `SetDmemMin` requests hard eviction protection and `SetDmemLow` requests best-effort protection. Zero clears either protection setting, and `cgroup.Max` requests the kernel's maximum. Effective protection depends on the hierarchy, usage, and the driver's eviction behavior. Read the setting back when it matters. Linux 7.0 can acknowledge a hard-cap write below current usage while keeping the old cap. [Linux 7.0 controller](https://github.com/torvalds/linux/blob/v7.0/kernel/cgroup/dmem.c), [counter implementation](https://github.com/torvalds/linux/blob/v7.0/mm/page_counter.c).
+
+The library sends region keys as control-file data. Writes reject absolute keys, empty or dot components, and whitespace or control characters. Linux 7.0 reports `EINVAL` for an unregistered region and can report `ENODEV` during unregistration. An unavailable controller file or an operation absent from the running kernel matches `os.ErrNotExist`. Permission and read-only errors retain their kernel errno. Device setup, allocation placement, and driver-specific eviction belong to the caller and its driver. [Linux 7.0 device-memory interface](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#dmem).
+
 ## Observe membership changes
 
 `Events()` reads `cgroup.events` once. For notifications, call `WatchEvents()` before taking the initial snapshot, set a read deadline, then call `Read()` or iterate `Events()` on the returned watcher. Watch registration uses the event file's pinned identity through `/proc/self/fd`; procfs at `/proc` and inotify support are prerequisites. There is no background goroutine.
@@ -250,7 +275,7 @@ The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kerne
 
 ## Coverage boundary
 
-The named mutation controllers are CPU, cpuset, HugeTLB, I/O, memory, misc, PIDs, and RDMA. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup, I/O latency and priority controls, and the device-memory controller remain outside the API. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
+The named mutation controllers are CPU, cpuset, dmem, HugeTLB, I/O, memory, misc, PIDs, and RDMA. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup and I/O latency and priority controls belong to callers. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
 
 Memory NUMA breakdown, OOM group policy, memory peak reset, and zswap controls are outside the current set. Startup uses standard Go commands followed by explicit migration. First-instruction resource placement and accounting require atomic command placement.
 

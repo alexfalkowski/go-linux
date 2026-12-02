@@ -48,6 +48,15 @@ const SkipSEVAccounting MiscCoverage = 0
 // IncludeSEVAccounting also exercises misc enforcement with real AMD SEV ASIDs.
 const IncludeSEVAccounting MiscCoverage = 1
 
+// DmemCoverage selects whether to charge a test-provider region.
+type DmemCoverage uint8
+
+// SkipDmemFixture leaves the configured region scenario unselected.
+const SkipDmemFixture DmemCoverage = 0
+
+// IncludeDmemFixture exercises charge accounting in a disposable VM.
+const IncludeDmemFixture DmemCoverage = 1
+
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
 	// Profile selects rootless (the default), namespaces, cgroup, or seccomp-notify coverage.
@@ -80,6 +89,9 @@ type Options struct {
 
 	// MiscCoverage selects AMD SEV accounting for the cgroup profile.
 	MiscCoverage MiscCoverage
+
+	// DmemCoverage selects the test provider for device-memory accounting.
+	DmemCoverage DmemCoverage
 }
 
 // Required reports whether unavailable selected prerequisites must fail.
@@ -143,6 +155,9 @@ type Report struct {
 	// CgroupMiscSEVCapacity records the configured ASID capacity when selected.
 	CgroupMiscSEVCapacity uint64 `json:"cgroup_misc_sev_capacity,omitempty"`
 
+	// CgroupDmemCapacity records the configured test region capacity in bytes.
+	CgroupDmemCapacity uint64 `json:"cgroup_dmem_capacity,omitempty"`
+
 	// CgroupHugeTLBPool records selection of the preprovisioned pool fixture.
 	CgroupHugeTLBPool bool `json:"cgroup_hugetlb_pool,omitempty"`
 }
@@ -167,13 +182,20 @@ func FromEnvironment() (Options, error) {
 			options.Prerequisites = FailUnavailable
 		}
 	}
+	if err := options.readCgroupCoverage(); err != nil {
+		return Options{}, err
+	}
+	return normalize(options)
+}
+
+func (options *Options) readCgroupCoverage() error {
 	switch os.Getenv("GO_LINUX_TEST_CGROUP_HUGETLB_POOL") {
 	case "", "false":
 		options.HugeTLBCoverage = SkipPoolAccounting
 	case "true":
 		options.HugeTLBCoverage = IncludePoolAccounting
 	default:
-		return Options{}, errors.New("hugetlb-pool must be true or false")
+		return errors.New("hugetlb-pool must be true or false")
 	}
 	switch os.Getenv("GO_LINUX_TEST_CGROUP_MISC_SEV") {
 	case "", "false":
@@ -181,10 +203,17 @@ func FromEnvironment() (Options, error) {
 	case "true":
 		options.MiscCoverage = IncludeSEVAccounting
 	default:
-		return Options{}, errors.New("misc-sev must be true or false")
+		return errors.New("misc-sev must be true or false")
 	}
-
-	return normalize(options)
+	switch os.Getenv("GO_LINUX_TEST_CGROUP_DMEM_FIXTURE") {
+	case "", "false":
+		options.DmemCoverage = SkipDmemFixture
+	case "true":
+		options.DmemCoverage = IncludeDmemFixture
+	default:
+		return errors.New("dmem-fixture must be true or false")
+	}
+	return nil
 }
 
 // Check observes the host and probes the selected profile's prerequisites.
@@ -283,6 +312,9 @@ func checkCgroupOptions(options Options) error {
 	if options.MiscCoverage > IncludeSEVAccounting {
 		return errors.New("invalid misc coverage")
 	}
+	if options.DmemCoverage > IncludeDmemFixture {
+		return errors.New("invalid device-memory coverage")
+	}
 	return nil
 }
 
@@ -330,6 +362,16 @@ func checkDelegation(report Report, options Options) (Report, error) {
 		return report, err
 	}
 	report.Controllers["delegation/cgroup.subtree_control"] = fmt.Sprint(subtree)
+	if options.DmemCoverage == IncludeDmemFixture {
+		if !slices.Contains(subtree, cgroup.Dmem) {
+			return report, errors.New("dmem-fixture requires dmem enabled for children of the test delegation")
+		}
+		capacity, err := CheckDmemFixture()
+		if err != nil {
+			return report, err
+		}
+		report.CgroupDmemCapacity = capacity
+	}
 	return checkCgroupFixtures(report, options, subtree)
 }
 

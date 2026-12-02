@@ -65,7 +65,7 @@ The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/l
 | [netlink](netlink.md) | Implemented | Framing, attributes, ACK diagnostics, matched requests/dumps, multicast/loss, and Generic Netlink family discovery. Family-specific policy and automatic resynchronization remain external. |
 | [netlink/route](netlink-route.md) | Partial | Link, address, neighbor, route, nexthop, and rule observations and notifications. Configure dummy links, veth pairs, bridges and membership, namespace moves, selected addresses and routes, ordinary IPv4/IPv6 neighbors, policy rules, weighted inline routes, and shared nexthop objects. Resolve flows against kernel policy. Route metrics and encapsulation mutations and resilient group management remain outside the typed API. |
 | [namespace](namespace.md) | Implemented | Eight handle types, identity/hierarchy, adoption, and explicit supported thread transitions. New-user-namespace startup/mappings use Go child startup; hostname and time-offset mutation are omitted. |
-| [cgroup](cgroup.md) | Partial | Explicit delegated v2 handles, process migration, CPU limits and utilization clamps, local CPU throttling, memory and swap controls and accounting, proactive memory reclaim, PIDs limits, peaks and events, block I/O controls and statistics, pressure snapshots, cpuset placement and partitions, HugeTLB, RDMA, and misc limits and accounting, subtree freezing and kill, and event snapshots/watchers. Device-memory controls and atomic command placement remain pending. |
+| [cgroup](cgroup.md) | Partial | Explicit delegated v2 handles, process migration, CPU limits and utilization clamps, local CPU throttling, memory and swap controls and accounting, proactive memory reclaim, PIDs limits, peaks and events, block I/O controls and statistics, pressure snapshots, cpuset placement and partitions, HugeTLB, RDMA, misc, and device-memory controls and accounting, subtree freezing and kill, and event snapshots/watchers. Atomic command placement remains pending. |
 | [capability](capability.md) | Implemented | All 41 baseline capability masks, thread sets, bounding drops, and ambient controls. Go child credentials/ambient setup complement this; securebits and file-capability policy are omitted. |
 | [seccomp](seccomp.md) | Partial | Native classic-BPF construction, ABI guards, selected actions, action discovery, thread/all-thread loading, and calling-thread notification listeners with ID validation, synthetic or continue responses, and file injection with separate or atomic replies. |
 | [landlock](landlock.md) | Implemented | Baseline ABI 8 filesystem/TCP/scoped IPC policy, logging, and kernel all-thread restriction; explicit optional newer rights. Errata discovery and newer rule interfaces are omitted. |
@@ -143,7 +143,7 @@ Descriptors and syscall plumbing stay internal to facility owners; use concrete 
 
 ## Dependencies and licensing
 
-Repository-owned code is covered by the [MIT license](../LICENSE). After `make dep`, the current dependency license files are available at these checkout paths; `vendor/` is generated and is not committed:
+The [device-memory test module](../test/fixtures/dmem/go_linux_dmem.c) carries a GPL-2.0 license. The [MIT license](../LICENSE) covers the remaining repository-owned code. After `make dep`, the current dependency license files are available at these checkout paths; `vendor/` is generated and is not committed:
 
 | Module | Version | License files |
 | --- | --- | --- |

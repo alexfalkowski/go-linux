@@ -105,6 +105,17 @@ func ExampleParseMiscMax() {
 	// Output: 2 true
 }
 
+func ExampleParseDmemValues() {
+	limits, err := cgroup.ParseDmemValues([]byte("drm/0000:03:00.0/vram0 1073741824\ndrm/0000:03:00.0/stolen max\n"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	region := cgroup.DmemRegion("drm/0000:03:00.0/vram0")
+	fmt.Println(limits[region])
+	// Output: 1073741824
+}
+
 func ExampleOpen() {
 	group, err := cgroup.Open("/sys/fs/cgroup")
 	if err != nil {
