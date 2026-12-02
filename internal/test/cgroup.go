@@ -100,6 +100,13 @@ func DelegatedCgroupProcess(t *testing.T) *cgroup.Group {
 		return nil
 	}
 
+	return InheritedCgroup(t)
+}
+
+// InheritedCgroup opens an independent handle to the group passed to a
+// DelegatedCgroupProcess child.
+func InheritedCgroup(t *testing.T) *cgroup.Group {
+	t.Helper()
 	group, err := cgroup.Open("/proc/self/fd/" + strconv.Itoa(FileChildNumber))
 	require.NoError(t, err)
 	Cleanup(t, group)

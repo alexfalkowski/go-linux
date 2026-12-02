@@ -3,9 +3,11 @@
 package cgroup_test
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -297,4 +299,32 @@ func waitForFrozen(group *cgroup.Group, watcher *cgroup.EventWatcher) error {
 		}
 	}
 	return nil
+}
+
+func ExampleGroup_Start() { //nolint:testableexamples // Executed in an explicit delegation by TestStartExample.
+	// Set CGROUP_WORKLOAD to an empty, explicitly delegated leaf with task accounting.
+	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
+	if err != nil {
+		panic(err)
+	}
+	defer group.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "/bin/true")
+	if err := group.Start(command); err != nil {
+		panic(err)
+	}
+	if err := command.Wait(); err != nil {
+		panic(err)
+	}
+}
+
+func TestStartExample(t *testing.T) {
+	group, path := test.DelegatedCgroupWithPath(t)
+	t.Setenv("CGROUP_WORKLOAD", path)
+
+	ExampleGroup_Start()
+
+	require.Equal(t, uint64(1), test.Value(t, group.PIDsPeak))
 }

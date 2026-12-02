@@ -1,10 +1,10 @@
 # Cgroup v2
 
-`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, cpuset placement, and HugeTLB, RDMA, miscellaneous resource, and device-memory controls. It targets Linux 7.0+.
+`cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, atomic command placement, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, cpuset placement, and HugeTLB, RDMA, miscellaneous resource, and device-memory controls. It targets Linux 7.0+.
 
 ## Good for
 
-Workload managers can pin a worker to selected CPUs or memory nodes and cap its bandwidth on a backing block device within an explicitly delegated cgroup v2 subtree. [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) uses cgroups to organize and constrain services.
+Workload managers can start workers inside their resource limits, pin them to selected CPUs or memory nodes, and cap their block-device bandwidth within an explicitly delegated cgroup v2 subtree. [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) uses cgroups to organize and constrain services.
 
 ## Open and inspect
 
@@ -58,7 +58,44 @@ if err := worker.SetPIDsMax(64); err != nil {
 
 The caller still removes `worker` after all its processes and descendants have gone. An error after some settings were applied does not roll them back. `SetControllers(enable, disable)` sends one command, so Linux accepts or rejects its changes together; unmentioned controllers remain unchanged. Names not supported for mutation and duplicate/overlapping requests match `os.ErrInvalid`. Inspection retains unknown controller names. Enabling domain controllers in a populated non-root group violates Linux's no-internal-process constraint, and disabling a controller needed by descendants fails. Read `Controllers` for availability and `SubtreeControl` for what is enabled for immediate children; neither establishes write permission. See [controller configuration](https://docs.kernel.org/admin-guide/cgroup-v2.html#controlling-controllers).
 
-`AddProcess(pid)` migrates a positive numeric PID's whole thread group through `cgroup.procs`; use `os/exec` and a child handshake to keep application work from starting before migration. No atomic create-into-group startup guarantee is provided. Linux also requires write access to the common ancestor of source and destination. PID exit/reuse can race with the call; a returned membership list is unordered, can contain duplicates, and can include zero for processes invisible in the reader's PID namespace. Existing memory charges do not migrate with the process. See [process organization](https://docs.kernel.org/admin-guide/cgroup-v2.html#organizing-processes-and-threads).
+## Start a command or move a process
+
+Once the workload leaf and its limits are ready, configure a fresh `exec.Cmd`
+and use the group to start it. The command retains ordinary Go I/O, context
+cancellation after startup, and waiting.
+
+```go
+cmd := exec.CommandContext(ctx, "/usr/local/bin/worker", "--foreground")
+cmd.Stdout = os.Stdout
+cmd.Stderr = os.Stderr
+if err := worker.Start(cmd); err != nil {
+    return err
+}
+return cmd.Wait()
+```
+
+`Start` borrows the open group for the duration of startup. Linux creates the
+child in that group and checks the **parent's** delegation permissions, the
+hierarchy topology, and task limits at clone time. A missing or blocked
+`clone3` surfaces as the ordinary command-start error. Later migration or
+hierarchy changes can affect the workload, and closing the group leaves a
+successfully started command running. Starting in a frozen group can block
+until another operation thaws it. The command context does not interrupt that
+startup wait.
+
+Configure credentials and namespaces on `cmd.SysProcAttr` as usual. Give
+`Start` exclusive access to the command until it returns. An existing
+clone-into-cgroup request matches `os.ErrInvalid`. Validation and closed-group
+errors leave the command and any prepared pipes available to the caller.
+Once startup reaches `cmd.Start`, ordinary Go cleanup and command-reuse rules
+apply. Caller-supplied files remain caller-owned.
+
+`AddProcess(pid)` migrates a positive numeric PID's whole thread group through
+`cgroup.procs`. Linux also requires write access to the common ancestor of
+source and destination. PID exit and reuse can race with migration. Membership
+snapshots are unordered, can contain duplicates, and can include zero for
+processes invisible in the reader's PID namespace. Existing memory charges stay
+with their original group. [Linux process organization](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#organizing-processes-and-threads).
 
 ## Limits and counters
 
@@ -277,7 +314,7 @@ The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kerne
 
 The named mutation controllers are CPU, cpuset, dmem, HugeTLB, I/O, memory, misc, PIDs, and RDMA. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup and I/O latency and priority controls belong to callers. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
 
-Memory NUMA breakdown, OOM group policy, memory peak reset, and zswap controls are outside the current set. Startup uses standard Go commands followed by explicit migration. First-instruction resource placement and accounting require atomic command placement.
+Memory NUMA breakdown, OOM group policy, memory peak reset, and zswap controls are outside the current set.
 
 The package targets delegated v2 domain groups. Mounting, managing ancestors or systemd, delegating permissions, configuring threaded hierarchies, and BPF device-access policy belong to callers and their host tools. Closing a group releases its local handle.
 

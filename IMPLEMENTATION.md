@@ -1,11 +1,11 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E23a — Start commands atomically in a delegated cgroup**.
+Next: **E24 — Add typed CPU affinity**.
 
-Resume E23d by verifying the final revision in the required CircleCI workflow,
-including the native amd64 and arm64 cgroup jobs and coverage merge. The
-configured-region suite passed in an emulated amd64 Linux 7.0 guest. Resolve
-the pending CI evidence before starting E23a.
+Resume E23a by verifying the final revision in the required CircleCI workflow,
+including both native Linux 7.0 cgroup jobs and coverage merge. The delegated
+suite passed in an emulated amd64 Linux 7.0 guest. Resolve the pending CI
+evidence before starting E24.
 
 ## Objective and scope
 
@@ -122,14 +122,6 @@ For a new facility whose live operations do not fit the existing lanes, its firs
 New required native jobs must retain environment JSON, test events, JUnit, and raw atomic coverage, participate in coverage staging/merging, and gate the existing downstream workflow. Reports stay directly in `test/reports/`; use filename prefixes when retaining multiple local runs. Do not leave newly added jobs out of the coverage job's dependencies or merger facility list. A representative software/kernel scenario must run even where optional hardware or configuration-specific variants are unavailable. If no available runner can establish a promised core operation, keep that item pending and identify the required runner.
 
 ## Remaining work
-
-### Existing cgroup facilities
-
-#### E23a — Start commands atomically in a delegated cgroup
-
-- **Implement:** Add a concrete operation on `cgroup.Group` that starts a caller-configured standard Go command in the captured group using Go's `SysProcAttr.UseCgroupFD`/`CgroupFD` support internally. Borrow the group's identity under lifetime protection; callers must not obtain its descriptor. Keep command I/O, namespace/credential configuration, and ordinary waiting with `os/exec`; do not introduce another process launcher or raw clone wrapper.
-- **Contracts:** Preserve command-start failure and pipe cleanup, caller ownership, concurrent group close, explicit delegation, and incompatible preexisting startup settings. A successful child begins in the selected group; do not emulate that guarantee with `Start` followed by `AddProcess`, which permits early execution and charges elsewhere. Document that later migration and hierarchy mutation remain possible.
-- **Evidence:** In the existing required cgroup lane, observe membership and a bounded resource charge from the child's first action, before any parent migration could occur. Cover failed startup, removed/inaccessible groups, command reuse rejection, caller-owned pipes, and concurrent close without leaking children or descriptors. Retain ordinary `AddProcess` migration semantics and demonstrate composition with namespace/credential child startup.
 
 ### New scheduling and resource facilities
 

@@ -21,10 +21,10 @@
 // placement, and HugeTLB, RDMA, miscellaneous resource, and device-memory limits and
 // accounting. CPU, memory, I/O, and IRQ pressure snapshots are available when
 // the kernel provides the corresponding files.
-// Membership uses whole processes through cgroup.procs. Numeric
-// PIDs can race with exit and reuse. Threaded subtree management, v1, mounting,
-// permission delegation, systemd integration, and process startup are omitted.
-// Use os/exec for startup and explicitly coordinate migration with the child.
+// Start places a new os/exec command in the group at process creation.
+// AddProcess migrates a whole process through cgroup.procs. Numeric PIDs can
+// race with exit and reuse. The package leaves threaded subtree management,
+// mounting, permission delegation, and systemd integration to the caller.
 //
 // Freeze and Thaw request a pause or resume of a workload subtree.
 // FreezeRequested reads the group's local request, and Event.Frozen reports
