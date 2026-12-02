@@ -14,7 +14,16 @@ The first controller surface uses individual operations instead of a combined re
 
 CPU intervals use durations with exact microsecond conversion; memory and task limits retain the decimal/max distinction, with zero a real limit. CPU quota is scoped to fair-class scheduling, avoiding a process-wide reservation claim. Memory boundaries use Linux 7.0's documented `O_NONBLOCK` behavior so reducing a workload's limit does not require synchronous reclaim/OOM in the management caller. This deliberately allows delayed enforcement until new charges. No controller availability, ancestor setting, migration permission, or systemd ownership is inferred from an open handle.
 
-Membership is a whole-process operation through `cgroup.procs`, distinct from threaded hierarchy setup. A numeric PID is an explicit Linux identity with exit/reuse races. A standard process-startup handshake can coordinate migration but cannot provide atomic startup inside the destination. Reimplementing os/exec or exposing its cgroup descriptor field would put syscall plumbing back on callers.
+Membership changes for existing tasks are whole-process operations through
+`cgroup.procs`. A numeric PID can race with exit and reuse. `Group.Start` uses
+Go's clone-into-cgroup startup for new commands, so initial placement and task
+admission happen before the child can execute. A startup handshake with later
+migration leaves startup work and initial charges in the source group.
+Temporarily copying the command's startup attributes and pinning the captured
+directory through startup preserve caller configuration and group identity
+across concurrent close. Go retains responsibility for prepared I/O, failed
+startup cleanup, and waiting. [Go Linux startup](https://go.dev/src/syscall/exec_linux.go),
+[Linux 7.0 cgroup fork path](https://github.com/torvalds/linux/blob/v7.0/kernel/cgroup/cgroup.c).
 
 Freezer and kill commands reuse owned, directory-relative file operations. [containerd/cgroups v3.1.3](https://github.com/containerd/cgroups/blob/v3.1.3/cgroup2/manager.go) operates through paths, couples freeze requests to an unbounded polling loop, and falls back to signaling enumerated PIDs if the native kill write fails. Direct writes retain the captured group identity and Linux's native kill semantics and errors. The existing event watcher lets callers bound their own reconciliation. Local freeze intent and observed completion remain separate because a group may be frozen by an ancestor or still transitioning.
 

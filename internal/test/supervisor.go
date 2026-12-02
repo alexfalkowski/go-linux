@@ -53,6 +53,16 @@ func ProcessSupervisor(t *testing.T) bool {
 	return false
 }
 
+// MappedPIDNamespace configures child startup in private user and PID
+// namespaces, mapping the caller's UID and GID to zero.
+func MappedPIDNamespace() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{
+		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWPID,
+		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+		GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
+	}
+}
+
 // PIDNamespaceInit runs the current test in a bounded mapped PID namespace.
 // The child writes a byte to stdout when ready for the parent's SIGTERM.
 func PIDNamespaceInit(t *testing.T) bool {
@@ -68,11 +78,7 @@ func PIDNamespaceInit(t *testing.T) bool {
 	}
 
 	ctx, command := Command(t, t.Name(), "--", namespaceInit)
-	command.SysProcAttr = &syscall.SysProcAttr{
-		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWPID,
-		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
-		GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
-	}
+	command.SysProcAttr = MappedPIDNamespace()
 
 	reader, writer := Pipe(t)
 	command.Stdout, command.Stderr = writer, writer
