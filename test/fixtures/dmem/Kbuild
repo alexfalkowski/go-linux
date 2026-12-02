@@ -1,0 +1,1 @@
+obj-m := go_linux_dmem.o

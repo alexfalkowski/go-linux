@@ -18,7 +18,7 @@
 // The controller surface covers CPU bandwidth, weight, idle mode, and
 // utilization clamps, memory and swap limits, memory protection, accounting and
 // proactive reclaim, task limits, peaks and events, per-device I/O, cpuset
-// placement, and HugeTLB, RDMA, and miscellaneous resource limits and
+// placement, and HugeTLB, RDMA, miscellaneous resource, and device-memory limits and
 // accounting. CPU, memory, I/O, and IRQ pressure snapshots are available when
 // the kernel provides the corresponding files.
 // Membership uses whole processes through cgroup.procs. Numeric

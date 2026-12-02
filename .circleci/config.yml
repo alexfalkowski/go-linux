@@ -108,7 +108,21 @@ jobs:
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-cgroup-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0 io-storage=true rdma-rxe=true
+      - run:
+          name: Install build tools and headers for the device-memory provider
+          command: |
+            sudo apt-get -qq update
+            sudo apt-get -qq install -y --no-install-recommends build-essential "linux-headers-$(uname -r)"
+      - run: make verify-cgroup-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0 io-storage=true rdma-rxe=true dmem-fixture=true
+      - run:
+          name: Require configured device-memory enforcement
+          command: |
+            for test in TestDmemConfiguredLimitRoundTrips TestDmemConfiguredProtectionSettingsAreIndependent TestDmemAncestorLimitRefusesAndAccountsForCharges; do
+              jq -es --arg test "$test" 'any(.[]; .Test == $test and .Action == "pass")' test/reports/specs.json || {
+                echo "Missing passing test: $test" >&2
+                exit 1
+              }
+            done
       - store_test_results:
           path: test/reports
       - store_artifacts:

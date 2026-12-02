@@ -170,6 +170,7 @@ func TestUnsetVerificationSettingsSelectOptionalRootlessCoverage(t *testing.T) {
 		"GO_LINUX_TEST_PROFILE", "GO_LINUX_TEST_REQUIRED", "GO_LINUX_TEST_ARCH", "GO_LINUX_TEST_KERNEL",
 		"GO_LINUX_TEST_CGROUP", "GO_LINUX_TEST_CGROUP_HUGETLB_POOL",
 		"GO_LINUX_TEST_CGROUP_RDMA_DEVICE", "GO_LINUX_TEST_CGROUP_IO_DEVICE", "GO_LINUX_TEST_CGROUP_MISC_SEV",
+		"GO_LINUX_TEST_CGROUP_DMEM_FIXTURE",
 	} {
 		t.Setenv(name, "")
 	}
@@ -188,6 +189,17 @@ func TestMiscSEVSelectionIsExplicit(t *testing.T) {
 	t.Setenv("GO_LINUX_TEST_CGROUP_MISC_SEV", "yes")
 	_, err = testenv.FromEnvironment()
 	require.ErrorContains(t, err, "misc-sev must be true or false")
+}
+
+func TestDmemFixtureSelectionIsExplicit(t *testing.T) {
+	t.Setenv("GO_LINUX_TEST_CGROUP_DMEM_FIXTURE", "true")
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	require.Equal(t, testenv.IncludeDmemFixture, options.DmemCoverage)
+
+	t.Setenv("GO_LINUX_TEST_CGROUP_DMEM_FIXTURE", "yes")
+	_, err = testenv.FromEnvironment()
+	require.ErrorContains(t, err, "dmem-fixture must be true or false")
 }
 
 func TestCgroupProfileRequiresExplicitDelegation(t *testing.T) {

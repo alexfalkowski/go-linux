@@ -14,6 +14,7 @@ export GO_LINUX_TEST_CGROUP_HUGETLB_POOL := $(value hugetlb-pool)
 export GO_LINUX_TEST_CGROUP_RDMA_DEVICE := $(value rdma-device)
 export GO_LINUX_TEST_CGROUP_RDMA_RXE := $(value rdma-rxe)
 export GO_LINUX_TEST_CGROUP_MISC_SEV := $(value misc-sev)
+export GO_LINUX_TEST_CGROUP_DMEM_FIXTURE := $(value dmem-fixture)
 export GO_LINUX_TEST_WRITE_ZEROES := $(value write-zeroes)
 
 include bin/build/make/help.mak
@@ -85,12 +86,12 @@ verify-seccomp-notify-container: export image := $(value image)
 verify-seccomp-notify-container:
 	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" seccomp-notify
 
-# Run required cgroup tests (delegation, optional io-device, hugetlb-pool=true, rdma-device, and misc-sev=true).
+# Run required cgroup tests (delegation, optional io-device, hugetlb-pool=true, rdma-device, misc-sev=true, dmem-fixture=true).
 verify-cgroup:
 	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=cgroup required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package=cgroup profile=cgroup required=true
 
-# Run required cgroup verification in Docker (image, arch required; io-storage=true and rdma-rxe=true on a disposable host).
+# Run required cgroup verification in Docker (image, arch required; io-storage=true, rdma-rxe=true, dmem-fixture=true on a disposable host).
 verify-cgroup-container: export image := $(value image)
 verify-cgroup-container:
 	@bash scripts/cgroup "$$image" "$$GO_LINUX_TEST_ARCH"
