@@ -95,7 +95,7 @@ type Options struct {
 	DmemCoverage DmemCoverage
 
 	// IOUringCoverage selects the operations the uring profile probes.
-	// The default includes ordinary and fixed I/O.
+	// The default includes ordinary I/O, fixed I/O, and cancellation.
 	IOUringCoverage IOUringCoverage
 }
 
@@ -151,7 +151,7 @@ type Report struct {
 	// SeccompNotifyProbe reports discovery of SECCOMP_RET_USER_NOTIF when selected.
 	SeccompNotifyProbe string `json:"seccomp_notify_probe,omitempty"`
 
-	// IOUringProbe records the result of the selected io_uring writes.
+	// IOUringProbe records the result of the selected io_uring operations.
 	IOUringProbe string `json:"io_uring_probe,omitempty"`
 
 	// IOUringDisabled records the observed kernel.io_uring_disabled value, when readable.

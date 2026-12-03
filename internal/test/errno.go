@@ -34,6 +34,9 @@ const ErrBusy = syscall.EBUSY
 // ErrCanceled preserves Linux ECANCELED for exact error assertions.
 const ErrCanceled = syscall.ECANCELED
 
+// ErrAlreadyInProgress preserves Linux EALREADY for cancellation races.
+const ErrAlreadyInProgress = syscall.EALREADY
+
 // ErrNoChild preserves Linux ECHILD for exact error assertions.
 const ErrNoChild = syscall.ECHILD
 

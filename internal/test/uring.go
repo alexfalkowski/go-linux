@@ -4,8 +4,11 @@ package test
 
 import (
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
 	"github.com/alexfalkowski/go-linux/v2/seccomp"
@@ -16,6 +19,41 @@ import (
 
 // IOUringSetupSyscall identifies queue setup for native prerequisite denial tests.
 const IOUringSetupSyscall = unix.SYS_IO_URING_SETUP
+
+// DelayIOUringWorkers prevents io-wq from creating a worker for a new
+// submitter. Linux retries EAGAIN briefly before canceling queued work.
+// Use it only in a nonroot IOUringProcess child with its Go threads started.
+func DelayIOUringWorkers(t *testing.T) func() {
+	t.Helper()
+	require.Equal(t, "io-uring-isolated", os.Args[len(os.Args)-1])
+	require.NotZero(t, os.Getuid(), "RLIMIT_NPROC must apply to the child")
+
+	var previous unix.Rlimit
+	require.NoError(t, unix.Getrlimit(unix.RLIMIT_NPROC, &previous))
+	require.NoError(t, unix.Setrlimit(unix.RLIMIT_NPROC, &unix.Rlimit{Cur: 1, Max: previous.Max}))
+	return sync.OnceFunc(func() {
+		require.NoError(t, unix.Setrlimit(unix.RLIMIT_NPROC, &previous))
+	})
+}
+
+// IOUringWaitEntered observes a waiting thread inside its blocking enter,
+// within the io-wq retry window used by DelayIOUringWorkers.
+func IOUringWaitEntered(threadID int) bool {
+	path := "/proc/self/task/" + strconv.Itoa(threadID) + "/syscall"
+	deadline := time.Now().Add(10 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		fields := strings.Fields(string(data))
+		if len(fields) >= 5 && fields[0] == strconv.Itoa(unix.SYS_IO_URING_ENTER) && fields[2] == "0x0" && fields[3] == "0x1" && fields[4] == "0x1" {
+			return true
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return false
+}
 
 // RefuseIOUringEnter denies enter on a locked thread in an IOUringProcess child.
 func RefuseIOUringEnter(t *testing.T) {
@@ -90,6 +128,19 @@ func IOUringQueue(t *testing.T, depth int, coverage testenv.IOUringCoverage) *ur
 // subprocess with the repository's standard timeout.
 func IOUringProcess(t *testing.T, coverage testenv.IOUringCoverage) bool {
 	t.Helper()
+	return ioUringProcess(t, coverage, 1)
+}
+
+// IOUringWorkerLimitProcess runs the blocked-Wait scenario in a fresh child
+// if its process limit prevents the Go runtime from creating an OS thread.
+func IOUringWorkerLimitProcess(t *testing.T) bool {
+	t.Helper()
+	const maxAttempts = 3
+	return ioUringProcess(t, testenv.CancellationIO, maxAttempts)
+}
+
+func ioUringProcess(t *testing.T, coverage testenv.IOUringCoverage, maxAttempts int) bool {
+	t.Helper()
 	RequireIOUring(t, coverage)
 	const marker = "io-uring-isolated"
 	if os.Args[len(os.Args)-1] == marker {
@@ -97,9 +148,25 @@ func IOUringProcess(t *testing.T, coverage testenv.IOUringCoverage) bool {
 		return true
 	}
 
-	ctx, command := Command(t, t.Name(), "--", marker)
-	output, err := command.CombinedOutput()
-	require.NoError(t, ctx.Err())
-	require.NoError(t, err, "%s", output)
-	return false
+	for attempt := 1; ; attempt++ {
+		ctx, command := Command(t, t.Name(), "--", marker)
+		output, err := command.CombinedOutput()
+		require.NoError(t, ctx.Err())
+		if err != nil {
+			if attempt < maxAttempts && threadCreationLimited(string(output)) {
+				t.Logf("retrying in a fresh child after child %d hit the OS thread limit", attempt)
+				continue
+			}
+			require.NoError(t, err, "%s", output)
+		}
+		return false
+	}
+}
+
+func threadCreationLimited(output string) bool {
+	// The native Go runtime emits the ulimit hint only for clone EAGAIN.
+	native := strings.Contains(output, "fatal error: newosproc") &&
+		strings.Contains(output, "runtime: may need to increase max user processes (ulimit -u)")
+	cgo := strings.Contains(output, "runtime/cgo: pthread_create failed: Resource temporarily unavailable")
+	return native || cgo
 }

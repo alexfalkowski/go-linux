@@ -37,7 +37,7 @@ type operationProbe struct {
 	_          uint8
 	length     uint8
 	_          [14]byte
-	operations [opWriteFixed + 1]probeOperation
+	operations [opAsyncCancel + 1]probeOperation
 }
 
 type filesUpdate struct {
@@ -56,9 +56,9 @@ type buffersUpdate struct {
 }
 
 var (
-	_ [16]byte = [unsafe.Sizeof(filesUpdate{})]byte{}
-	_ [32]byte = [unsafe.Sizeof(buffersUpdate{})]byte{}
-	_ [64]byte = [unsafe.Sizeof(operationProbe{})]byte{}
+	_ [16]byte  = [unsafe.Sizeof(filesUpdate{})]byte{}
+	_ [32]byte  = [unsafe.Sizeof(buffersUpdate{})]byte{}
+	_ [136]byte = [unsafe.Sizeof(operationProbe{})]byte{}
 )
 
 // RegisterFiles installs a fixed table of regular files indexed from zero.
@@ -70,8 +70,8 @@ var (
 // duplicates releases the process's POSIX record locks on the affected
 // inodes. If this cleanup fails after installation, the table remains installed.
 func (q *Queue) RegisterFiles(files []*os.File) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.lockIO()
+	defer q.unlockIO()
 
 	if err := q.checkOpen(); err != nil {
 		return err
@@ -107,8 +107,8 @@ func (q *Queue) RegisterFiles(files []*os.File) error {
 // return a short count without an errno and may clear the first failing slot.
 // When cleanup of temporary descriptors fails, the count still applies.
 func (q *Queue) UpdateFiles(first int, files []*os.File) (int, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.lockIO()
+	defer q.unlockIO()
 
 	if err := q.checkOpen(); err != nil {
 		return 0, err
@@ -129,8 +129,8 @@ func (q *Queue) UpdateFiles(first int, files []*os.File) (int, error) {
 // UnregisterFiles removes the file table and releases its kernel references.
 // It returns ENXIO without a table or EBUSY while fixed I/O completions are unread.
 func (q *Queue) UnregisterFiles() error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.lockIO()
+	defer q.unlockIO()
 
 	if err := q.checkOpen(); err != nil {
 		return err
@@ -154,8 +154,8 @@ func (q *Queue) UnregisterFiles() error {
 // queue. Register the current view before reusing it for fixed I/O. Linux
 // charges applicable locked memory limits. A second table returns EBUSY.
 func (q *Queue) RegisterBuffers(buffers [][]byte) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.lockIO()
+	defer q.unlockIO()
 
 	if err := q.checkOpen(); err != nil {
 		return err
@@ -189,8 +189,8 @@ func (q *Queue) RegisterBuffers(buffers [][]byte) error {
 // count can have a nil error and leaves the remaining slots as they were.
 // Installed buffers have the same backing-page lifetime as in [Queue.RegisterBuffers].
 func (q *Queue) UpdateBuffers(first int, buffers [][]byte) (int, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.lockIO()
+	defer q.unlockIO()
 
 	if err := q.checkOpen(); err != nil {
 		return 0, err
@@ -224,8 +224,8 @@ func (q *Queue) UpdateBuffers(first int, buffers [][]byte) (int, error) {
 // UnregisterBuffers removes the buffer table and releases its pins. It
 // returns ENXIO without a table or EBUSY while fixed I/O completions are unread.
 func (q *Queue) UnregisterBuffers() error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.lockIO()
+	defer q.unlockIO()
 
 	if err := q.checkOpen(); err != nil {
 		return err
@@ -258,8 +258,8 @@ func (q *Queue) SubmitWriteFixedAt(fileSlot, bufferSlot, length int, offset int6
 }
 
 func (q *Queue) submitFixed(fileSlot, bufferSlot, length int, offset int64, operation uint8, flags uint32) (RequestID, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.lockIO()
+	defer q.unlockIO()
 
 	if err := q.checkOpen(); err != nil {
 		return 0, err
@@ -374,16 +374,23 @@ func (r *ring) probeFixedIO() error {
 	if r.fixedIOProbed {
 		return nil
 	}
+	if err := r.probeOpcodes(opReadFixed, opWriteFixed); err != nil {
+		return err
+	}
+	r.fixedIOProbed = true
+	return nil
+}
+
+func (r *ring) probeOpcodes(opcodes ...uint8) error {
 	var probe operationProbe
 	if _, err := r.register(registerProbe, unsafe.Pointer(&probe), uintptr(len(probe.operations))); err != nil {
 		return err
 	}
-	for _, opcode := range [...]uint8{opReadFixed, opWriteFixed} {
+	for _, opcode := range opcodes {
 		if opcode >= probe.length || probe.operations[opcode].flags&probeSupported == 0 {
-			return os.NewSyscallError("io_uring_register fixed I/O probe", unix.EOPNOTSUPP)
+			return os.NewSyscallError("io_uring_register probe", unix.EOPNOTSUPP)
 		}
 	}
-	r.fixedIOProbed = true
 	return nil
 }
 

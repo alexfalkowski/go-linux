@@ -54,12 +54,13 @@ the request until its completion is returned or Close finishes draining.
 For memory outside the Go heap, keep its owner open too. A failed submission
 returns zero and releases any file and buffer acquired for that attempt.
 
-Depth is between 1 and 32768 and includes unread completions. Submit at
-capacity returns `uring.ErrQueueFull`; Wait on an empty queue returns
+I/O depth is between 1 and 32768 and includes unread I/O completions. Submit at
+capacity returns `uring.ErrQueueFull`. Wait on an empty queue returns
 `uring.ErrNoPending`. The zero value returns `os.ErrInvalid`. Operations on a
 closed queue return `os.ErrClosed`.
 
-Calls from multiple goroutines serialize, including while Wait is blocked.
+Calls from multiple goroutines serialize, with cancellation able to submit
+while Wait or Close is blocked.
 Close drains outstanding operations and discards their unread results. If
 waiting for the drain fails, Close retains the remaining resources and can be
 retried. Once drained, the queue rejects new I/O. If unmapping fails, retry
@@ -107,4 +108,22 @@ Linux and the runner's seccomp policy must allow `io_uring_setup` and
 `io_uring_enter`. Fixed I/O also requires `io_uring_register`, the probed
 fixed read and write opcodes, and enough locked-memory allowance for the
 buffer table. See [verification](verification.md#io_uring-verification) for
-the isolated profile. The current API covers single-shot positional I/O.
+the isolated profile.
+
+## Cancel a request
+
+When a worker no longer needs a submitted read or write, call
+`queue.SubmitCancel(targetID)` with the nonzero ID from that queue. The
+queue probes the Linux cancellation opcode on first use. This requires
+`io_uring_register` as well as the ordinary submission syscalls.
+A rejected submission returns zero and an error, with no completion to collect.
+
+The queue reserves one slot for cancellation even when all I/O slots are
+occupied. It returns `uring.ErrQueueFull` if the previous cancellation
+completion is still unread. Use the returned cancellation ID and the original
+target ID to dispatch their separate results from Wait. A successful
+cancellation has a nil `Completion.Err`. Linux can report `ENOENT` when the
+target has completed or is unknown, or `EALREADY` when the operation is
+already running. Keep the target's resources available until its own
+completion is consumed or Close finishes draining. A canceled target can
+report `ECANCELED` in its completion. See the [cancellation example](../uring/example_test.go).

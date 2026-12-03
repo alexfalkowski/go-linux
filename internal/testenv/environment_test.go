@@ -64,7 +64,7 @@ func TestIOUringSetupDenialSkipsOnlyOptionalVerification(t *testing.T) {
 	require.Empty(t, required.Skip)
 }
 
-func TestIOUringRegistrationDenialAffectsOnlyFixedCoverage(t *testing.T) {
+func TestIOUringRegistrationDenialLeavesOrdinaryCoverageAvailable(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
@@ -77,6 +77,10 @@ func TestIOUringRegistrationDenialAffectsOnlyFixedCoverage(t *testing.T) {
 	require.Equal(t, "available", ordinary.IOUringProbe)
 
 	optional, err := testenv.Check(testenv.Options{Profile: "uring", IOUringCoverage: testenv.IncludeFixedIO})
+	require.NoError(t, err)
+	require.Contains(t, optional.Skip, "io_uring_register")
+
+	optional, err = testenv.Check(testenv.Options{Profile: "uring", IOUringCoverage: testenv.CancellationIO})
 	require.NoError(t, err)
 	require.Contains(t, optional.Skip, "io_uring_register")
 
