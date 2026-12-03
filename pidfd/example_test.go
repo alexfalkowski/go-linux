@@ -84,7 +84,10 @@ func ExampleOpenProcess() {
 	// Output: process exists
 }
 
-func ExampleProcess_DuplicateFile() { //nolint:testableexamples // Executed by TestDuplicateFileExample in the required namespace lane.
+// The parent reads the report through its duplicate of the worker’s file.
+//
+//	worker report
+func ExampleProcess_DuplicateFile() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 

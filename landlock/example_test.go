@@ -4,6 +4,7 @@ package landlock_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,9 +12,13 @@ import (
 
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/landlock"
+	"github.com/stretchr/testify/require"
 )
 
-func ExampleNew() { //nolint:testableexamples // Executed by TestConstructionExample with explicit Landlock prerequisites.
+// After Linux accepts both allow rules, the builder reports the configured access.
+//
+//	rules added for /usr and TCP port 443
+func ExampleNew() {
 	ruleset, err := landlock.New(landlock.Config{
 		HandledFS:  landlock.ReadFile | landlock.ReadDir,
 		HandledNet: landlock.ConnectTCP,
@@ -30,9 +35,13 @@ func ExampleNew() { //nolint:testableexamples // Executed by TestConstructionExa
 		panic(err)
 	}
 	// Building a ruleset does not restrict this process. Restrict is explicit.
+	fmt.Println("rules added for /usr and TCP port 443")
 }
 
-func ExampleRuleset_Restrict() { //nolint:testableexamples // Executed by TestRestrictionExample in a bounded subprocess.
+// The restricted thread reports the outcome of opening the file for writing.
+//
+//	write denied
+func ExampleRuleset_Restrict() {
 	// Execute on a dedicated goroutine in a disposable child during development.
 	runtime.LockOSThread() // Intentionally never unlocked, even on failure.
 	directory, err := os.MkdirTemp("", "landlock-example-")
@@ -63,6 +72,7 @@ func ExampleRuleset_Restrict() { //nolint:testableexamples // Executed by TestRe
 		if !errors.Is(err, os.ErrPermission) {
 			panic(err)
 		}
+		fmt.Println("write denied")
 		return
 	}
 	writer.Close()
@@ -71,7 +81,7 @@ func ExampleRuleset_Restrict() { //nolint:testableexamples // Executed by TestRe
 
 func TestConstructionExample(t *testing.T) {
 	test.LandlockAvailable(t, 8)
-	ExampleNew()
+	require.Equal(t, "rules added for /usr and TCP port 443\n", test.ExampleOutput(t, ExampleNew))
 }
 
 func TestRestrictionExample(t *testing.T) {
@@ -79,5 +89,5 @@ func TestRestrictionExample(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
-	ExampleRuleset_Restrict()
+	require.Equal(t, "write denied\n", test.ExampleOutput(t, ExampleRuleset_Restrict))
 }

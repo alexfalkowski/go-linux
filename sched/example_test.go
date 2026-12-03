@@ -22,7 +22,10 @@ func ExampleAffinity() {
 	// Output: true
 }
 
-func ExampleSetAffinity() { //nolint:testableexamples // Executed by TestSetAffinityExample in a bounded subprocess.
+// The worker checks that its effective set contains just the selected CPU.
+//
+//	true
+func ExampleSetAffinity() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -59,7 +62,10 @@ func TestSetAffinityExample(t *testing.T) {
 	test.RequireExampleOutput(t, ExampleSetAffinity, "true")
 }
 
-func ExampleSetScheduling() { //nolint:testableexamples // Executed by TestSetSchedulingExample in a bounded subprocess.
+// The worker reads back its block I/O priority after applying it.
+//
+//	true
+func ExampleSetScheduling() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

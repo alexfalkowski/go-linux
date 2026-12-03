@@ -807,18 +807,25 @@ func TestMountExamplesRunInsideAnIsolatedNamespace(t *testing.T) {
 	}
 
 	t.Run("configure a detached filesystem", func(t *testing.T) {
-		ExampleConfig()
+		require.Equal(t, "noexec: true\n", test.ExampleOutput(t, ExampleConfig))
 	})
 
 	t.Run("attach and explicitly unmount a filesystem", func(t *testing.T) {
-		ExampleHandle_Attach()
+		require.Equal(t, "hello\n", test.ExampleOutput(t, ExampleHandle_Attach))
 	})
 
 	t.Run("list and inspect mounts", func(t *testing.T) {
-		ExampleList()
+		path := t.TempDir()
+		test.AttachMount(t, test.Mount(t), nil, path, path)
+		path, err := filepath.EvalSymlinks(path)
+		require.NoError(t, err)
+		id, _ := test.MountIdentity(t, path)
+
+		listing := test.ExampleOutput(t, ExampleList)
+		require.Contains(t, strings.Split(listing, "\n"), fmt.Sprintf("%d tmpfs %s", id, path))
 	})
 
 	t.Run("reconfigure an attached filesystem", func(t *testing.T) {
-		ExamplePick()
+		require.Equal(t, "tmpfs size set to 2m\n", test.ExampleOutput(t, ExamplePick))
 	})
 }

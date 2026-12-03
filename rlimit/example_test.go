@@ -20,8 +20,10 @@ func ExampleGet() {
 	// Output: true
 }
 
-// Run in a dedicated worker before starting the workload.
-func ExampleSwap() { //nolint:testableexamples // TestExampleSwap runs the hard-limit change in a bounded child.
+// Run in a dedicated worker before starting the workload. The worker prints whether the previous soft limit was within its hard limit.
+//
+//	true
+func ExampleSwap() {
 	previous, err := rlimit.Swap(rlimit.CoreSize, rlimit.Limits{})
 	if err != nil {
 		panic(err)

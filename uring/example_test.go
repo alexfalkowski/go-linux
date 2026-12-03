@@ -12,7 +12,10 @@ import (
 	"github.com/alexfalkowski/go-linux/v2/uring"
 )
 
-func ExampleQueue() { //nolint:testableexamples // TestExampleQueue selects the io_uring fixture.
+// The completion identifies the submitted page write and reports its byte count.
+//
+//	true 4
+func ExampleQueue() {
 	file, err := os.CreateTemp("", "pages")
 	if err != nil {
 		panic(err)
@@ -46,7 +49,63 @@ func TestExampleQueue(t *testing.T) {
 	test.RequireExampleOutput(t, ExampleQueue, "true 4")
 }
 
-func ExampleQueue_SubmitCancel() { //nolint:testableexamples // TestExampleCancel selects the io_uring fixture.
+// After the journal write and data sync complete, the worker prints their results.
+//
+//	written=true bytes=13 synced=true
+func ExampleQueue_SubmitSync() {
+	file, err := os.CreateTemp("", "journal")
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+
+	queue, err := uring.New(1)
+	if err != nil {
+		panic(err)
+	}
+	defer queue.Close()
+
+	record := [][]byte{[]byte("header"), []byte("payload")}
+	writeID, err := queue.SubmitWritevAt(file, record, 0)
+	if err != nil {
+		panic(err)
+	}
+	write, err := queue.Wait()
+	if err != nil {
+		panic(err)
+	}
+	if write.Err != nil {
+		panic(write.Err)
+	}
+	if write.N != len(record[0])+len(record[1]) {
+		panic("short journal write")
+	}
+
+	syncID, err := queue.SubmitSync(file, uring.SyncData)
+	if err != nil {
+		panic(err)
+	}
+	flushed, err := queue.Wait()
+	if err != nil {
+		panic(err)
+	}
+	if flushed.Err != nil {
+		panic(flushed.Err)
+	}
+
+	fmt.Printf("written=%t bytes=%d synced=%t\n", write.ID == writeID, write.N, flushed.ID == syncID)
+}
+
+func TestExampleVectoredWriteAndSync(t *testing.T) {
+	test.RequireIOUring(t, testenv.OrdinaryIO)
+	test.RequireExampleOutput(t, ExampleQueue_SubmitSync, "written=true bytes=13 synced=true")
+}
+
+// Both IDs receive a completion, even when the read finishes before cancellation.
+//
+//	read=true cancel=true
+func ExampleQueue_SubmitCancel() {
 	file, err := os.CreateTemp("", "pages")
 	if err != nil {
 		panic(err)
@@ -89,7 +148,10 @@ func TestExampleCancel(t *testing.T) {
 	test.RequireExampleOutput(t, ExampleQueue_SubmitCancel, "read=true cancel=true")
 }
 
-func ExampleQueue_SubmitWriteFixedAt() { //nolint:testableexamples // TestExampleFixedWrite selects the io_uring fixture.
+// The completion identifies the fixed write and reports its byte count.
+//
+//	true 4
+func ExampleQueue_SubmitWriteFixedAt() {
 	file, err := os.CreateTemp("", "pages")
 	if err != nil {
 		panic(err)

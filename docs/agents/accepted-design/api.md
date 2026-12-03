@@ -14,7 +14,11 @@ Behavior selectors use named values or operations so a caller can read the selec
 
 Facility owners keep descriptors private. Typed operations perform borrowing, duplication, and polling internally; exported raw callbacks, descriptor accessors, and embedded files would make those implementation details permanent caller responsibilities. Selected standard interfaces remain available where their contracts fit. The `file` package deliberately borrows and returns standard files because it adds individual file operations rather than another resource owner.
 
-Fixture-dependent usage examples stay in Go’s named `Example` form so readers find them alongside the documented symbol. When kernel privileges, workload state, or isolation preclude unconditional execution, a fixture test invokes the example after establishing its prerequisites.
+### GoDoc examples
+
+Show a meaningful result for every named Go example. Use Go’s `// Output:` or `// Unordered output:` directive when ordinary `go test` can run the example and check the result. For operations that change state, show the outcome a caller can observe or the operation the kernel acknowledged.
+
+Keep fixture-dependent examples alongside the documented symbol. Put sample output in an indented block in the example’s GoDoc comment. Run the example after its fixture establishes the required privileges, workload, or isolation, and assert the output there. When values depend on the host, describe what varies and check against the fixture’s actual values. The repository disables `testableexamples` because Go’s output directive would also schedule those examples in the ordinary test process.
 
 ## Ownership and lifetime
 

@@ -3,6 +3,7 @@
 package fanotify_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,9 +11,13 @@ import (
 
 	"github.com/alexfalkowski/go-linux/v2/fanotify"
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/stretchr/testify/require"
 )
 
-func ExampleGroup() { //nolint:testableexamples // Executed by TestExamples in an isolated privileged subprocess.
+// Closing the sample file after writing produces an event with its size.
+//
+//	closed after writing: 5 bytes
+func ExampleGroup() {
 	group, err := fanotify.New(fanotify.Notification)
 	if err != nil {
 		panic(err)
@@ -42,15 +47,20 @@ func ExampleGroup() { //nolint:testableexamples // Executed by TestExamples in a
 			panic(err)
 		}
 
-		if _, err := event.Stat(); err != nil {
+		info, err := event.Stat()
+		if err != nil {
 			panic(err)
 		}
+		fmt.Printf("closed after writing: %d bytes\n", info.Size())
 		// The event's file closes here, even when the loop breaks.
 		break
 	}
 }
 
-func ExampleEvent_Respond() { //nolint:testableexamples // Executed by TestExamples in an isolated privileged subprocess.
+// The waiting opener reports the result after the listener allows the request.
+//
+//	open allowed
+func ExampleEvent_Respond() {
 	group, err := fanotify.New(fanotify.Content)
 	if err != nil {
 		panic(err)
@@ -98,6 +108,7 @@ func ExampleEvent_Respond() { //nolint:testableexamples // Executed by TestExamp
 	if err := <-opened; err != nil {
 		panic(err)
 	}
+	fmt.Println("open allowed")
 }
 
 func TestExamples(t *testing.T) {
@@ -105,6 +116,6 @@ func TestExamples(t *testing.T) {
 		return
 	}
 
-	ExampleGroup()
-	ExampleEvent_Respond()
+	require.Equal(t, "closed after writing: 5 bytes\n", test.ExampleOutput(t, ExampleGroup))
+	require.Equal(t, "open allowed\n", test.ExampleOutput(t, ExampleEvent_Respond))
 }

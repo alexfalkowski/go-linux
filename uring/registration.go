@@ -282,7 +282,7 @@ func (q *Queue) submitFixed(fileSlot, bufferSlot, length int, offset int64, oper
 	entry := submissionEntry{
 		opcode: operation, flags: sqeFixedFile | sqeAsync, fd: kernelFile, offset: uint64(offset),
 		address: uint64(uintptr(unsafe.Pointer(&fixed.data[0]))), length: size,
-		rwFlags: flags, bufIndex: kernelBuffer,
+		opFlags: flags, bufIndex: kernelBuffer,
 	}
 	id, err := q.enqueue(entry, nil)
 	if err != nil {

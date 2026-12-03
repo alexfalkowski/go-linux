@@ -80,7 +80,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [cgroup](docs/cgroup.md) | Applying CPU, memory, task, and block I/O limits and placing workloads in a delegated v2 hierarchy | [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) |
 | [sched](docs/sched.md) | Placing Linux worker threads on selected CPUs and setting CPU policy and block I/O priority | [util-linux taskset](https://github.com/util-linux/util-linux/blob/master/schedutils/taskset.c) |
 | [rlimit](docs/rlimit.md) | Inspecting and applying process resource limits before a worker starts its workload | [util-linux prlimit](https://github.com/util-linux/util-linux/blob/master/sys-utils/prlimit.c) |
-| [uring](docs/uring.md) | Keeping multiple positional file reads and writes outstanding in a storage worker | [liburing](https://github.com/axboe/liburing) |
+| [uring](docs/uring.md) | Queuing positional and vectored I/O and file sync in a storage worker | [liburing](https://github.com/axboe/liburing) |
 | [capability](docs/capability.md) | Inspecting and reducing Linux thread privileges | [runc capability policy](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [seccomp](docs/seccomp.md) | Restricting the syscalls a workload may invoke | [runc syscall filters](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [landlock](docs/landlock.md) | Restricting filesystem access and TCP ports without a privileged helper | [Landrun sandboxing](https://landlock.io/integrations/) |

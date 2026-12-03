@@ -31,7 +31,7 @@ type Completion struct {
 	// ID identifies the request that completed. For I/O, its buffer is available again.
 	ID RequestID
 	// N is the number of bytes transferred. Zero can indicate end of file.
-	// Cancellation completions have a zero N.
+	// Sync and cancellation completions have a zero N.
 	N int
 }
 
@@ -209,12 +209,16 @@ func (q *Queue) submit(file *os.File, buffer []byte, offset int64, operation uin
 	req := &request{fd: fd}
 	req.pin.Pin(&buffer[0])
 	activePins.Store(req, struct{}{})
-	kernelFD := int32(fd) //nolint:gosec // Linux returns descriptors as nonnegative signed 32-bit integers.
 	entry := submissionEntry{
-		opcode: operation, flags: sqeAsync, fd: kernelFD, offset: uint64(offset),
+		opcode: operation, flags: sqeAsync, offset: uint64(offset),
 		address: uint64(uintptr(unsafe.Pointer(&buffer[0]))), length: uint32(size),
-		rwFlags: flags,
+		opFlags: flags,
 	}
+	return q.enqueueFile(entry, req)
+}
+
+func (q *Queue) enqueueFile(entry submissionEntry, req *request) (RequestID, error) {
+	entry.fd = int32(req.fd) //nolint:gosec // Linux returns descriptors as nonnegative signed 32-bit integers.
 	id, err := q.enqueue(entry, req)
 	if err != nil {
 		return 0, errors.Join(err, req.release())

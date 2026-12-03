@@ -29,12 +29,12 @@ buffer before handling the byte count or error. Wait returns a
 queue error separately from `Completion.Err`, which preserves the operation's
 Linux errno and any error releasing the file reference. A successful short
 transfer reports the actual byte count. Zero bytes can indicate end of file.
-Write completion reports transfer progress. Call the file's `Sync` after the
-relevant completions when the workload needs durability.
+Write completion reports transfer progress. When the workload needs
+durability, wait for the relevant writes and then sync the file.
 
-Both operations use a nonnegative byte offset independent of the file's
-current position. Writes use Linux `RWF_NOAPPEND` to honor the requested
-offset when the file was opened with `O_APPEND`. Regular files retain their
+Positional reads and writes use a nonnegative byte offset independent of
+the file's current position. Writes use Linux `RWF_NOAPPEND` to honor the
+requested offset when the file was opened with `O_APPEND`. Regular files retain their
 underlying filesystem's I/O restrictions, including alignment for direct I/O.
 When `O_DIRECT` uses a Go heap buffer or another private mapping, wait for
 the I/O to complete before a fork that duplicates the address space. Workers
@@ -66,6 +66,27 @@ waiting for the drain fails, Close retains the remaining resources and can be
 retried. Once drained, the queue rejects new I/O. If unmapping fails, retry
 Close to release the remaining mappings. Use Wait to collect operation errors
 before closing. Close and Wait can block for as long as the underlying I/O takes.
+
+## Scatter/gather I/O and file sync
+
+A journal writer can pass a record's header and payload as separate buffers
+to `SubmitWritevAt(file, buffers, offset)`. `SubmitReadvAt` reads into
+successive buffers in the same order. Both take up to 1024 buffers with a
+combined length from 1 through 2,147,483,647 bytes. Empty elements are
+allowed. Linux may transfer fewer bytes than requested. The completion's
+byte count covers the prefix across all buffers, including when it ends
+partway through a buffer. The queue captures the slice headers on submission.
+Keep the backing storage exclusively available to the request through
+completion, including any external mappings.
+
+Once the writes you need have completed successfully, call
+`SubmitSync(file, uring.SyncAll)` for data and file metadata, or
+`SubmitSync(file, uring.SyncData)` for data and the metadata needed to
+retrieve it. Sync uses one ordinary queue slot and returns a completion
+with a zero byte count. Check its `Err` for the kernel's outcome. Sync
+operates on the whole file and leaves synchronization of its directory
+entry to the caller. Requests submitted independently can execute in
+any order. See the [journal write and sync example](../uring/example_test.go).
 
 ## Fixed files and buffers
 

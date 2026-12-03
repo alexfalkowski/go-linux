@@ -12,6 +12,7 @@ import (
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/netlink"
 	"github.com/alexfalkowski/go-linux/v2/netlink/route"
+	"github.com/stretchr/testify/require"
 )
 
 func ExampleConn_Links() {
@@ -61,7 +62,10 @@ func ExampleConn_Routes() {
 	// Output: IPv4 route dump complete
 }
 
-func ExampleConn_AddVeth() { //nolint:testableexamples // TestAddVethExample runs this example in a private network namespace.
+// The link dump contains the endpoint created in the private network namespace.
+//
+//	host0
+func ExampleConn_AddVeth() {
 	// Run in a private network namespace with CAP_NET_ADMIN.
 	conn, err := route.Open(netlink.Options{})
 	if err != nil {
@@ -81,6 +85,7 @@ func ExampleConn_AddVeth() { //nolint:testableexamples // TestAddVethExample run
 	}
 	for _, link := range links {
 		if link.Name == "host0" {
+			fmt.Println(link.Name)
 			if err := conn.DeleteLink(link.Index); err != nil {
 				panic(err)
 			}
@@ -94,10 +99,13 @@ func TestAddVethExample(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
-	ExampleConn_AddVeth()
+	require.Equal(t, "host0\n", test.ExampleOutput(t, ExampleConn_AddVeth))
 }
 
-func ExampleConn_AddNeighbor() { //nolint:testableexamples // TestAddNeighborExample runs this example in a private network namespace.
+// The kernel acknowledges the permanent neighbor on the dummy link.
+//
+//	added 192.0.2.2 on demo0
+func ExampleConn_AddNeighbor() {
 	// Run in a private network namespace with CAP_NET_ADMIN.
 	conn, err := route.Open(netlink.Options{})
 	if err != nil {
@@ -123,6 +131,7 @@ func ExampleConn_AddNeighbor() { //nolint:testableexamples // TestAddNeighborExa
 	}); err != nil {
 		panic(err)
 	}
+	fmt.Printf("added %s on %s\n", address, link.Name)
 	if err := conn.DeleteNeighbor(link.Index, address); err != nil {
 		panic(err)
 	}
@@ -135,10 +144,13 @@ func TestAddNeighborExample(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
-	ExampleConn_AddNeighbor()
+	require.Equal(t, "added 192.0.2.2 on demo0\n", test.ExampleOutput(t, ExampleConn_AddNeighbor))
 }
 
-func ExampleConn_AddRule() { //nolint:testableexamples // TestAddRuleExample runs this example in a private network namespace.
+// The kernel acknowledges the source rule and its routing table.
+//
+//	added rule for 192.0.2.0/24 using table 1001
+func ExampleConn_AddRule() {
 	// Run in a private network namespace with CAP_NET_ADMIN.
 	conn, err := route.Open(netlink.Options{})
 	if err != nil {
@@ -156,6 +168,7 @@ func ExampleConn_AddRule() { //nolint:testableexamples // TestAddRuleExample run
 	if err := conn.AddRule(ruleConfig); err != nil {
 		panic(err)
 	}
+	fmt.Printf("added rule for %s using table %d\n", ruleConfig.Selector.Source, ruleConfig.Table)
 	if err := conn.DeleteRule(ruleConfig); err != nil {
 		panic(err)
 	}
@@ -165,7 +178,7 @@ func TestAddRuleExample(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
-	ExampleConn_AddRule()
+	require.Equal(t, "added rule for 192.0.2.0/24 using table 1001\n", test.ExampleOutput(t, ExampleConn_AddRule))
 }
 
 func ExampleConn_LookupRoute() {
@@ -187,7 +200,10 @@ func ExampleConn_LookupRoute() {
 	// Output: 127.0.0.1 true
 }
 
-func ExampleConn_AddRouteWithPaths() { //nolint:testableexamples // TestAddRouteWithPathsExample runs this example in a private network namespace.
+// The kernel acknowledges the route through the named nexthop.
+//
+//	added 192.0.2.0/24 via nexthop 42
+func ExampleConn_AddRouteWithPaths() {
 	// Run with CAP_NET_ADMIN in a private network namespace with an active uplink0.
 	conn, err := route.Open(netlink.Options{})
 	if err != nil {
@@ -213,6 +229,7 @@ func ExampleConn_AddRouteWithPaths() { //nolint:testableexamples // TestAddRoute
 	if err := conn.AddRouteWithPaths(config, paths); err != nil {
 		panic(err)
 	}
+	fmt.Printf("added %s via nexthop %d\n", config.Destination, paths.NexthopID)
 	if err := conn.DeleteRouteWithPaths(config, paths); err != nil {
 		panic(err)
 	}
@@ -226,5 +243,5 @@ func TestAddRouteWithPathsExample(t *testing.T) {
 		return
 	}
 	test.RouteDummy(t, test.Route(t), "uplink0")
-	ExampleConn_AddRouteWithPaths()
+	require.Equal(t, "added 192.0.2.0/24 via nexthop 42\n", test.ExampleOutput(t, ExampleConn_AddRouteWithPaths))
 }
