@@ -53,11 +53,14 @@ func New(depth int) (*Queue, error) {
 // Operations are safe for concurrent use and serialize, including while
 // Wait or Close blocks for a kernel completion.
 type Queue struct {
-	pending map[RequestID]*request
-	ring    ring
-	nextID  RequestID
-	depth   int
-	mu      sync.Mutex
+	pending      map[RequestID]*request
+	buffers      []*fixedBuffer
+	ring         ring
+	nextID       RequestID
+	depth        int
+	files        int
+	fixedPending int
+	mu           sync.Mutex
 }
 
 // SubmitReadAt starts a positional read on a regular file. The queue borrows
@@ -129,7 +132,11 @@ func (q *Queue) Close() error {
 		cleanupErr = errors.Join(cleanupErr, releaseErr)
 	}
 
-	return errors.Join(cleanupErr, q.ring.close())
+	closeErr := q.ring.close()
+	releaseFixedBuffers(q.buffers)
+	q.buffers = nil
+	q.files = 0
+	return errors.Join(cleanupErr, closeErr)
 }
 
 func (q *Queue) submit(file *os.File, buffer []byte, offset int64, operation uint8, flags uint32) (RequestID, error) {
@@ -143,11 +150,8 @@ func (q *Queue) submit(file *os.File, buffer []byte, offset int64, operation uin
 	if file == nil || size <= 0 || size > math.MaxInt32 || offset < 0 {
 		return 0, os.ErrInvalid
 	}
-	if len(q.pending) == q.depth {
-		return 0, ErrQueueFull
-	}
-	if q.nextID == math.MaxUint64 {
-		return 0, unix.EOVERFLOW
+	if err := q.checkCapacity(); err != nil {
+		return 0, err
 	}
 
 	fd, err := duplicateRegularFile(file)
@@ -157,16 +161,35 @@ func (q *Queue) submit(file *os.File, buffer []byte, offset int64, operation uin
 
 	req := &request{fd: fd}
 	req.pin.Pin(&buffer[0])
-	activeRequests.Store(req, struct{}{})
-	id := q.nextID + 1
+	activePins.Store(req, struct{}{})
 	kernelFD := int32(fd) //nolint:gosec // Linux returns descriptors as nonnegative signed 32-bit integers.
 	entry := submissionEntry{
 		opcode: operation, flags: sqeAsync, fd: kernelFD, offset: uint64(offset),
 		address: uint64(uintptr(unsafe.Pointer(&buffer[0]))), length: uint32(size),
-		rwFlags: flags, userData: uint64(id),
+		rwFlags: flags,
 	}
-	if err := q.ring.submit(entry); err != nil {
+	id, err := q.enqueue(entry, req)
+	if err != nil {
 		return 0, errors.Join(err, req.release())
+	}
+	return id, nil
+}
+
+func (q *Queue) checkCapacity() error {
+	if len(q.pending) == q.depth {
+		return ErrQueueFull
+	}
+	if q.nextID == math.MaxUint64 {
+		return unix.EOVERFLOW
+	}
+	return nil
+}
+
+func (q *Queue) enqueue(entry submissionEntry, req *request) (RequestID, error) {
+	id := q.nextID + 1
+	entry.userData = uint64(id)
+	if err := q.ring.submit(entry); err != nil {
+		return 0, err
 	}
 
 	q.nextID = id
@@ -191,18 +214,22 @@ func (q *Queue) reap() (completionEntry, error, error) {
 	}
 
 	id := RequestID(entry.userData)
-	req := q.pending[id]
-	if req == nil {
+	req, found := q.pending[id]
+	if !found {
 		return completionEntry{}, nil, os.NewSyscallError("io_uring completion ID", unix.EIO)
 	}
 	delete(q.pending, id)
+	// Fixed requests use the table's resources in place of per-request pins.
+	if req == nil {
+		q.fixedPending--
+		return entry, nil, nil
+	}
 	return entry, req.release(), nil
 }
 
-// The kernel only sees numeric addresses. Root pending pinners even when
-// callers drop the queue without closing it, so the runtime cannot unpin
-// their buffers while the kernel can still access them.
-var activeRequests sync.Map
+// The kernel only sees numeric addresses. Root request and registration
+// pinners independently of the queue so they survive an abandoned queue.
+var activePins sync.Map
 
 type request struct {
 	pin runtime.Pinner
@@ -211,7 +238,7 @@ type request struct {
 
 func (r *request) release() error {
 	r.pin.Unpin()
-	activeRequests.Delete(r)
+	activePins.Delete(r)
 	return os.NewSyscallError("close io_uring file reference", unix.Close(r.fd))
 }
 

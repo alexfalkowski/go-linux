@@ -17,7 +17,10 @@ const (
 	setupNoSQArray = 1 << 16
 	featSingleMmap = 1 << 0
 	enterGetEvents = 1 << 0
+	sqeFixedFile   = 1 << 0
 	sqeAsync       = 1 << 4
+	opReadFixed    = 4
+	opWriteFixed   = 5
 	opRead         = 22
 	opWrite        = 23
 	offSQRing      = 0
@@ -58,7 +61,8 @@ type submissionEntry struct {
 	length   uint32
 	rwFlags  uint32
 	userData uint64
-	reserved [24]byte
+	bufIndex uint16
+	reserved [22]byte
 }
 
 type completionEntry struct {
@@ -81,6 +85,7 @@ type ring struct {
 	cqes            []completionEntry
 	fd              int
 	sqMask, cqMask  uint32
+	fixedIOProbed   bool
 }
 
 func openRing(depth uint32) (ring, error) {

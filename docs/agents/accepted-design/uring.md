@@ -33,3 +33,17 @@ available for retry and retains resources for the requests still outstanding.
 After the drain, the first close consumes the descriptor and disables I/O.
 The queue retains ownership of each mapping until its unmap succeeds, so a
 retry releases only the resources still owned.
+
+Storage workers can put repeatedly used files and page buffers into two
+queue-owned tables. Positional fixed I/O takes indices into both tables.
+The queue probes the fixed read and write opcodes on demand. The standard
+submission path continues to work on runners that permit only setup and enter.
+
+The kernel owns the fixed-file references. Go retains and pins each backing
+slice separately from the kernel's page registration. Table mutation requires
+all fixed completions to be consumed, so the queue can release a replaced
+buffer immediately after Linux accepts the update without needing a second
+retirement mechanism. Buffer updates commit only the reported prefix. File
+updates leave slot occupancy with the kernel because Linux can clear a slot
+before its replacement fails. Closing a drained queue drops all Go pins and
+lets the kernel retire the registration tables with the ring context.

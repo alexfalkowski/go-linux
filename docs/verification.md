@@ -65,7 +65,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=seccomp-notify` | Select live syscall notification exchange in bounded supervisor and target processes. Needs the Notify action, listener creation, notification ioctls, and readable procfs thread syscall information. |
 | `profile=sched` | Select live real-time CPU policies, deadline admission, and real-time block I/O priority in bounded subprocesses. Requires a disposable runner with initial-user-namespace CAP_SYS_NICE and compatible scheduler and cgroup settings. |
 | `profile=rlimit` | Select a live hard-limit raise in a bounded child. Requires a disposable runner with initial-user-namespace CAP_SYS_RESOURCE. |
-| `profile=uring` | Select live io_uring reads, writes, and lifecycle tests. Requires an enabled facility and permitted setup and enter syscalls. |
+| `profile=uring` | Select live queue tests. Ordinary I/O needs setup and enter. Fixed I/O also needs register and sufficient locked memory. See [io_uring verification](#io_uring-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -385,18 +385,23 @@ seccomp allowlist from the pinned Moby profile:
 make verify-uring-container image=alexfalkowski/go:5.27 arch=amd64
 ```
 
-The launcher permits `io_uring_setup` and `io_uring_enter` for the io_uring
-container, which runs tests without capabilities as a nonroot user. The
-kernel's existing io_uring policy also applies. On an ordinary-user runner
-that permits the same syscalls, run `make verify-uring arch=amd64` directly.
+The launcher permits `io_uring_setup`, `io_uring_enter`, and
+`io_uring_register` for the io_uring container, which runs tests without
+capabilities as a nonroot user. The kernel's existing io_uring policy also
+applies. On an ordinary-user runner that permits the same syscalls, run
+`make verify-uring arch=amd64` directly.
 The environment report includes the observed `io_uring_disabled` setting and
-the outcome of opening a queue and completing a temporary file write. The
-probe runs in a child with a five-second deadline. The parent reaps it and
+the outcome of completing ordinary and fixed writes to a temporary file.
+The probe runs in a child with a five-second deadline. The parent reaps it and
 removes the temporary file even after a timeout. A timeout fails verification.
-The required lane runs both the queue and prerequisite tests. Optional
-runs skip when setup or enter is denied or unavailable. File I/O and cleanup
-errors fail the probe. Required runs fail on any probe error. Direct
-`make specs package=uring profile=uring` runs also check the selected
+The required lane tests partial buffer updates with a read-only replacement,
+locked-memory exhaustion in a child, and ordinary writes when registration
+is denied. In optional package runs, ordinary scenarios probe only a positional
+write. Fixed scenarios also probe a registered write. If the runner denies
+registration, only fixed scenarios skip. The full environment check probes
+both operations, and `make verify-uring` requires both to succeed. File I/O,
+memory limit, timeout, and cleanup errors fail the selected probe.
+Direct `make specs package=uring profile=uring` runs also check the selected
 architecture and kernel. CI requests exact Linux 7.0 on native amd64 and arm64
 and merges both coverage profiles.
 
@@ -514,6 +519,7 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `sched` CPU policies and block I/O priority baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated scheduling profiles | For `6ee485b`, each rootless report records 44 scheduling passes with three privileged cases unselected. Each isolated report records 47 passes and zero skips. The coverage merge and `wait-all` pass. [CircleCI workflow](https://app.circleci.com/workflow/31193edb-6f0a-431e-8d0c-cb36087f6002). |
 | `rlimit` resource limits and atomic replacement | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native and emulated amd64 | Rootless container with the pinned Moby profile and a disposable guest with initial-user-namespace CAP_SYS_RESOURCE | The rootless suite verifies a real `EMFILE`, atomic predecessor values, and unprivileged denials with race detection. The guest also verifies raising a hard limit and round-tripping a finite value above the signed range and the unlimited sentinel. Reports use `test/reports/e26-rlimit-rootless-*` and `test/reports/e26-rlimit-guest-*`. |
 | `rlimit` resource limits and atomic replacement baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated resource-limit profiles | For `2346658`, each report records 13 passes. The hard-limit raise is selected in the isolated profile, and different-UID refusal is selected in the rootless profile. The coverage merge and `wait-all` pass. [CircleCI workflow](https://app.circleci.com/workflow/a2ad4cf2-d2fe-4de6-9c67-2f9f2032a00e). |
+| `uring` positional I/O baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless jobs and both isolated jobs pass for `edf6fa3`. The coverage merge and `wait-all` pass. [amd64 io_uring](https://circleci.com/gh/alexfalkowski/go-linux/3653), [arm64 io_uring](https://circleci.com/gh/alexfalkowski/go-linux/3655), [CircleCI workflow](https://app.circleci.com/workflow/54cd7c30-eadb-4919-80f1-dafd201e2263). |
 | `uring` asynchronous positional I/O | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile, no capabilities, `io_uring_disabled=0` | All 15 queue cases pass with race detection, including reuse after refusal and retry after a partial unmap. The prerequisite suite verifies timeout cleanup and syscall-denial policy. Its namespace-only scheduling test is unselected. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
