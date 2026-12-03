@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run real-time scheduling tests on a disposable native Linux Docker host.
+
+set -eo pipefail
+
+# shellcheck source=scripts/container.sh
+source "$(dirname "$0")/container.sh"
+
+if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ]]; then
+  printf 'usage: make verify-sched-container image=<tag> arch=<amd64|arm64>\n' >&2
+  exit 2
+fi
+
+sched_image=$1
+sched_arch=$2
+
+if [[ $(docker info --format '{{json .SecurityOptions}}') == *'name=rootless'* ]]; then
+  printf 'real-time scheduling verification requires a rootful Docker daemon with initial-user-namespace CAP_SYS_NICE\n' >&2
+  exit 2
+fi
+
+printf 'executor=machine container=%s arch=%s capability=SYS_NICE\n' "$sched_image" "$sched_arch"
+
+# DAC_OVERRIDE permits dependency setup and report writes in the bind mount.
+run_verification_container "$sched_image" --cap-drop ALL --cap-add SYS_NICE --cap-add DAC_OVERRIDE \
+  --security-opt no-new-privileges \
+  -- verify_facility sched "$sched_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"

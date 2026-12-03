@@ -189,6 +189,25 @@ jobs:
           root: /tmp/go-linux-reports
           paths:
             - fanotify-<< parameters.arch >>
+  build-sched:
+    parameters:
+      arch:
+        type: enum
+        enum: [arm64, amd64]
+    executor: go-<< parameters.arch >>
+    working_directory: ~/go-linux
+    steps:
+      - checkout-submodules
+      - run: make verify-sched-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - store_test_results:
+          path: test/reports
+      - store_artifacts:
+          path: test/reports
+      - run: make coverage-workspace-stage partition=sched-<< parameters.arch >>
+      - persist_to_workspace:
+          root: /tmp/go-linux-reports
+          paths:
+            - sched-<< parameters.arch >>
   build-timerfd:
     parameters:
       arch:
@@ -282,6 +301,11 @@ workflows:
           matrix:
             parameters:
               arch: [arm64, amd64]
+      - build-sched:
+          name: build-sched-<< matrix.arch >>
+          matrix:
+            parameters:
+              arch: [arm64, amd64]
       - build-timerfd:
           name: build-timerfd-<< matrix.arch >>
           matrix:
@@ -296,6 +320,7 @@ workflows:
             - build-cgroup
             - build-mount
             - build-fanotify
+            - build-sched
             - build-timerfd
       - sync:
           requires:

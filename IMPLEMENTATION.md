@@ -1,10 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E25 — Add scheduling policies and I/O priorities**.
+Next: **E26 — Add typed resource limits**.
 
-Resume E24 by verifying the final revision in CircleCI. Confirm the affinity
-suite in both native Linux 7.0 rootless jobs and confirm the coverage merge
-and required workflow before starting E25.
+Resume E25 by verifying the final revision in CircleCI. Confirm both native
+Linux 7.0 rootless and scheduling jobs, the coverage merge, and `wait-all`
+before starting E26.
 
 ## Objective and scope
 
@@ -39,7 +39,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E25 | Extend `sched` for worker policy, deadline budgets, and I/O priority. | Rootless permitted transitions plus a new explicitly selected required scheduling lane for privileged policies. |
 | E26 | Proposed `rlimit`: constrain worker resources and inspect atomic prior limits. | Rootless bounded children; explicitly isolated privileged transitions. |
 | E27–E29 | Proposed `uring`: asynchronous storage requests, registered resources, cancellation, linked operations, and readiness. Implement with existing bindings and liburing as reference. | New required uring/native lane exercising actual queues and GC/lifetime stress. |
 | E30–E31 | Proposed `perf`: bounded workload counters/groups and sampling records. | New required perf/native lane with software events; hardware PMUs only on configured runners. |
@@ -121,12 +120,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### New scheduling and resource facilities
-
-#### E25 — Add scheduling policies and I/O priorities
-
-- **Implement:** Extend `sched` with [scheduling attributes](https://man7.org/linux/man-pages/man2/sched_setattr.2.html), policy/priority inspection and mutation, and explicit I/O-priority operations. Preserve normal, batch, idle, FIFO, RR, and deadline domains where supported; expose size/version negotiation. Preserve observed `SCHED_EXT` policy identity, but compose with an external scheduler for its BPF program/policy rather than expanding E32's network/tracing scope.
-- **Contracts:** Keep nice values, real-time priority, deadline runtime/deadline/period, utilization clamps, reset-on-fork, and target thread/group scopes distinct. Do not treat a successful unprivileged policy change as proof of privileged real-time coverage.
-- **Evidence:** Use locked, bounded children for permitted transitions, inheritance, rejection, and independently observed policy. Privileged real-time/deadline tests require a disposable runner with appropriate limits/capabilities and conservative bounds; add a matching required lane rather than changing shared host policy.
 
 #### E26 — Add typed resource limits
 

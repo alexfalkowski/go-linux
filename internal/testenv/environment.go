@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alexfalkowski/go-linux/v2/capability"
 	"github.com/alexfalkowski/go-linux/v2/cgroup"
 	"github.com/alexfalkowski/go-linux/v2/seccomp"
 	"golang.org/x/sys/unix"
@@ -59,7 +60,7 @@ const IncludeDmemFixture DmemCoverage = 1
 
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
-	// Profile selects rootless (the default), namespaces, cgroup, or seccomp-notify coverage.
+	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify, or sched coverage.
 	Profile string
 
 	// Delegation is an explicitly supplied cgroup v2 subtree for live tests.
@@ -240,9 +241,15 @@ func Check(options Options) (Report, error) {
 		return checkDelegation(report, options)
 	case "seccomp-notify":
 		return checkSeccompNotify(report, options)
+	case "sched":
+		return checkScheduling(report, options)
+	default:
+		return checkNamespaces(report, options)
 	}
+}
 
-	err = probeNamespaces()
+func checkNamespaces(report Report, options Options) (Report, error) {
+	err := probeNamespaces()
 	if err != nil {
 		report.NamespaceProbe = "error"
 		report.NamespaceError = err.Error()
@@ -276,9 +283,9 @@ func normalize(options Options) (Options, error) {
 		options.Kernel = "supported"
 	}
 	switch options.Profile {
-	case "rootless", "namespaces", "cgroup", "seccomp-notify":
+	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched":
 	default:
-		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, or seccomp-notify")
+		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, or sched")
 	}
 	switch options.Architecture {
 	case "", "amd64", "arm64":
@@ -335,6 +342,35 @@ func checkSeccompNotify(report Report, options Options) (Report, error) {
 	}
 
 	report.SeccompNotifyProbe = "available"
+	return report, nil
+}
+
+func checkScheduling(report Report, options Options) (Report, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	sets, err := capability.Current()
+	if err != nil {
+		return report, err
+	}
+	if sets.Effective&capability.SysNice != 0 {
+		const path = "/proc/thread-self/ns/user"
+		var namespace unix.Stat_t
+		if err := unix.Stat(path, &namespace); err != nil {
+			return report, &os.PathError{Op: "stat", Path: path, Err: err}
+		}
+		// USER_NS_INIT_INO from Linux 7.0's include/uapi/linux/nsfs.h.
+		const initialUserNamespaceInode = 0xEFFFFFFD
+		if namespace.Ino == initialUserNamespaceInode {
+			return report, nil
+		}
+	}
+
+	const reason = "profile=sched requires effective CAP_SYS_NICE in the initial user namespace"
+	if options.Required() {
+		return report, errors.New(reason)
+	}
+	report.Skip = reason
 	return report, nil
 }
 

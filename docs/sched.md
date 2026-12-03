@@ -1,9 +1,9 @@
 # sched
 
-`github.com/alexfalkowski/go-linux/v2/sched` inspects and sets Linux thread CPU
-affinity. Use it to place a worker on permitted logical CPUs, for example when
-dedicating a CPU to a synchronous polling loop. The package requires Linux
-7.0+ and permission to use the affinity syscalls.
+`github.com/alexfalkowski/go-linux/v2/sched` controls CPU placement, CPU
+scheduling, and block I/O priority for Linux workers. Use it to pin a polling
+loop to eligible CPUs or tune the scheduling of a background storage worker.
+The package requires Linux 7.0+ and permission to use the selected syscalls.
 [Linux affinity manual](https://man7.org/linux/man-pages/man2/sched_setaffinity.2.html).
 
 ## Place a worker
@@ -69,3 +69,66 @@ credentials or applicable `CAP_SYS_NICE` and can return `EPERM`.
 For hierarchy-wide CPU placement, configure the [cgroup cpuset controller](cgroup.md).
 See the [design decisions](agents/accepted-design/sched.md) and
 [verification guide](verification.md#affinity-verification).
+
+## Set CPU policy
+
+On the dedicated locked goroutine, call
+`sched.SetScheduling(sched.Attributes{Policy: sched.Batch, Nice: 10})`
+to run CPU-intensive background work at a lower time-sharing priority.
+`sched.Scheduling()` reads the calling thread's parameters. The same operations
+on `sched.ThreadID` address a specific thread.
+
+| Policy | Parameters |
+| --- | --- |
+| `Normal`, `Batch` | Nice from −20 through 19 and an optional time slice. A zero time slice selects the kernel default. |
+| `Idle` | No additional policy parameters. Returning to another policy may require privilege or a sufficient `RLIMIT_NICE`. |
+| `FIFO`, `RoundRobin` | Real-time priority from 1 through 99, with 99 highest. The kernel checks authority and real-time limits. |
+| `Deadline` | CPU runtime, relative deadline, and period as `time.Duration`. Runtime must be at least 1024 ns and no greater than the deadline. A zero period uses the deadline. Linux checks CPU affinity and admits the request only if bandwidth is available. |
+| `Ext` | Observed policy identity. Use an external sched_ext scheduler to load BPF and configure threads. |
+
+`Deadline` threads need `ResetOnFork` to create a child. Otherwise Linux
+returns `EAGAIN` from fork or clone. With the flag set, children of real-time
+and deadline threads start with `Normal` policy and nice zero. For other
+policies Linux resets negative nice values to zero. The child also starts
+with default utilization clamps and time slice, and with the flag cleared.
+Clearing the flag on the parent requires `CAP_SYS_NICE`.
+[Linux scheduler fork implementation](https://github.com/torvalds/linux/blob/v7.0/kernel/sched/core.c#L4364-L4403).
+
+For deadline workloads, `Reclaim` lets Linux reclaim unused bandwidth and
+`DeadlineOverrun` enables process-directed `SIGXCPU` overrun notifications.
+
+Set `SetUtilMin` or `SetUtilMax` to update the corresponding requested
+utilization clamp. Values range from 0 through 1024. `ResetUtilization`
+restores that clamp's kernel default. A scheduling observation reports the
+requested task clamps, which can differ from effective cgroup-constrained
+values. It reports only the flags Linux returns. A settings update must
+explicitly select which clamps to apply.
+
+`Attributes.Size` selects the write ABI prefix. Zero uses `AttributesV1`,
+which includes clamps. Use `AttributesV0` for the original prefix. A read
+reports how many bytes Linux copied into the library's supported prefix.
+Linux errors keep their errno, including `EPERM` for insufficient authority
+and `EBUSY` when deadline admission cannot reserve the requested bandwidth.
+[Linux scheduler implementation](https://github.com/torvalds/linux/blob/v7.0/kernel/sched/syscalls.c).
+
+## Set block I/O priority
+
+Call `sched.SetIOPriority(sched.IOPriority{Class: sched.IOBestEffort, Level: 6})`
+on the locked storage worker. `GetIOPriority` reports the thread's configured
+value. The zero priority restores kernel-derived behavior. Best-effort and
+real-time I/O each have eight levels with 0 highest. Real-time I/O requires
+privilege. The device and I/O scheduler determine how they honor these
+settings and any encoded device hint. Sharing a Linux I/O context also shares
+the configured priority.
+
+`ThreadID.GetIOPriority` and `ThreadID.SetIOPriority` target one thread.
+The same methods on an explicit positive `ProcessGroupID` operate on the
+group's threads. The group read returns the smallest packed effective priority
+among accessible threads. Linux compares class first, then hint, then level,
+so within a class a smaller hint wins even when its level has lower priority.
+A group update can change some threads before returning an error. Coordinate
+group lifetime and membership before applying a group update.
+[Linux I/O priority implementation](https://github.com/torvalds/linux/blob/v7.0/block/ioprio.c).
+
+See the [executable storage-worker example](../sched/example_test.go) and
+[real-time verification requirements](verification.md#scheduling-verification).

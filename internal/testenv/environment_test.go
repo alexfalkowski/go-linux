@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexfalkowski/go-linux/v2/capability"
+	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
@@ -98,6 +100,23 @@ func TestUnavailableNamespacesSkipOnlyWhenOptional(t *testing.T) {
 
 	require.NotEmpty(t, optional.Skip, "optional coverage must explain the missing prerequisite")
 	require.Error(t, err, "required coverage must fail the same missing prerequisite")
+}
+
+func TestSchedulingProfileRejectsCapabilitiesInAChildUserNamespace(t *testing.T) {
+	if !test.NamespaceProcess(t) {
+		return
+	}
+	sets, err := capability.Current()
+	require.NoError(t, err)
+	require.NotZero(t, sets.Effective&capability.SysNice, "the child must hold CAP_SYS_NICE in its user namespace")
+
+	optional, err := testenv.Check(testenv.Options{Profile: "sched"})
+	require.NoError(t, err)
+	require.Contains(t, optional.Skip, "initial user namespace")
+
+	required, err := testenv.Check(testenv.Options{Profile: "sched", Prerequisites: testenv.FailUnavailable})
+	require.ErrorContains(t, err, "initial user namespace")
+	require.Empty(t, required.Skip)
 }
 
 func TestRunnerArchitectureMismatchFailsEvenWhenOptional(t *testing.T) {

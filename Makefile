@@ -69,7 +69,7 @@ verify-netlink-container:
 # Record prerequisites and run required namespace, process supervision, device-metadata, pidfd, capability, and security scenarios.
 verify-namespace:
 	@bash -eo pipefail -c '$(MAKE) test-environment profile=namespaces required=true | tee test/reports/environment.json'
-	@$(MAKE) specs package= PACKAGES="$(MODULE)/namespace $(MODULE)/file $(MODULE)/capability $(MODULE)/seccomp $(MODULE)/landlock $(MODULE)/pidfd $(MODULE)/process" profile=namespaces required=true
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/namespace $(MODULE)/file $(MODULE)/capability $(MODULE)/seccomp $(MODULE)/landlock $(MODULE)/pidfd $(MODULE)/process $(MODULE)/internal/testenv" profile=namespaces required=true
 
 # Run namespace, capability, and security privilege verification in privileged Docker (image and native arch required).
 verify-namespace-container: export image := $(value image)
@@ -116,6 +116,16 @@ verify-fanotify-container: export image := $(value image)
 verify-fanotify-container:
 	@bash scripts/fanotify "$$image" "$$GO_LINUX_TEST_ARCH"
 
+# Record prerequisites and run required real-time scheduling tests on a disposable runner.
+verify-sched:
+	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=sched required=true | tee test/reports/environment.json'
+	@$(MAKE) specs package=sched profile=sched required=true
+
+# Run required scheduling verification in rootful Docker (image and native arch required).
+verify-sched-container: export image := $(value image)
+verify-sched-container:
+	@bash scripts/sched "$$image" "$$GO_LINUX_TEST_ARCH"
+
 # Run clock-changing timerfd tests only on a disposable VM (set clock_change=true).
 verify-timerfd: export GO_LINUX_TEST_CLOCK_CHANGE := $(clock_change)
 verify-timerfd: override export GOFLAGS := $(GOFLAGS) -tags=clockchange
@@ -137,7 +147,7 @@ vet:
 
 # Check repository-owned Bash scripts with ShellCheck.
 scripts-lint:
-	@shellcheck -x scripts/coverage scripts/coverage-workspace scripts/rootless scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/container.sh
+	@shellcheck -x scripts/coverage scripts/coverage-workspace scripts/rootless scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/sched scripts/container.sh
 
 # Validate CircleCI configuration with the official CLI (requires CircleCI API access).
 ci-validate:

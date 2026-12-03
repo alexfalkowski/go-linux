@@ -15,6 +15,15 @@ run_privileged_container() {
 # defined in this file and its arguments.
 run_privileged_container_command() {
   local image=$1
+  shift
+
+  run_verification_container "$image" --privileged "$@"
+}
+
+# Run a verification function as root. After the image, pass Docker options,
+# --, then the function and its arguments.
+run_verification_container() {
+  local image=$1
   local docker_options=()
   shift
 
@@ -24,7 +33,7 @@ run_privileged_container_command() {
   done
   shift
 
-  docker run --quiet --rm --privileged --user root \
+  docker run --quiet --rm --user root \
     "${docker_options[@]}" \
     --mount "type=bind,src=$PWD,dst=/home/circleci/go-linux" \
     --workdir /home/circleci/go-linux \
