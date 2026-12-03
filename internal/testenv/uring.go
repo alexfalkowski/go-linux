@@ -16,30 +16,42 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// IOUringCoverage selects the I/O required by a verification scenario.
+type IOUringCoverage uint8
+
+// IncludeFixedIO requires ordinary and fixed positional I/O.
+const IncludeFixedIO IOUringCoverage = 0
+
+// OrdinaryIO requires positional I/O using caller files and buffers.
+const OrdinaryIO IOUringCoverage = 1
+
 func checkIOUring(report Report, options Options) (Report, error) {
 	disabled, err := os.ReadFile("/proc/sys/kernel/io_uring_disabled")
 	if err == nil {
 		report.IOUringDisabled = strings.TrimSpace(string(disabled))
 	}
 
-	failure, err := runIOUringProbe()
+	failure, err := runIOUringProbe(options.IOUringCoverage)
 	if failure != nil {
 		if err == nil && failure.Unavailable && !options.Required() {
 			report.IOUringProbe = failure.Message
-			report.Skip = "profile=uring needs enabled io_uring and permitted setup and enter syscalls: " + failure.Message
+			report.Skip = "profile=uring prerequisite unavailable: " + failure.Message
 			return report, nil
 		}
 		err = errors.Join(failure, err)
 	}
 	if err != nil {
 		report.IOUringProbe = err.Error()
-		return report, fmt.Errorf("profile=uring operation=positional write: %w", err)
+		return report, fmt.Errorf("profile=uring prerequisite write: %w", err)
 	}
 	report.IOUringProbe = "available"
 	return report, nil
 }
 
-const ioUringProbeArg = "--go-linux-io-uring-probe"
+const (
+	ioUringProbeArg         = "--go-linux-io-uring-probe"
+	ioUringOrdinaryProbeArg = "--go-linux-io-uring-ordinary-probe"
+)
 
 // The child classifies the original error tree before crossing the process
 // boundary. The parent also checks its own file cleanup before allowing a skip.
@@ -58,7 +70,7 @@ func (f *ioUringProbeError) Unwrap() error {
 	return f.Errno
 }
 
-func runIOUringProbe() (failure *ioUringProbeError, err error) {
+func runIOUringProbe(coverage IOUringCoverage) (failure *ioUringProbeError, err error) {
 	file, err := os.CreateTemp("", "go-linux-uring-*")
 	if err != nil {
 		return nil, err
@@ -69,7 +81,15 @@ func runIOUringProbe() (failure *ioUringProbeError, err error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, "/proc/self/exe", ioUringProbeArg)
+	var command *exec.Cmd
+	switch coverage {
+	case OrdinaryIO:
+		command = exec.CommandContext(ctx, "/proc/self/exe", ioUringOrdinaryProbeArg)
+	case IncludeFixedIO:
+		command = exec.CommandContext(ctx, "/proc/self/exe", ioUringProbeArg)
+	default:
+		return nil, errors.New("invalid io_uring coverage")
+	}
 	command.ExtraFiles = []*os.File{file}
 	data, err := command.Output()
 	if err != nil {
@@ -87,11 +107,20 @@ func runIOUringProbe() (failure *ioUringProbeError, err error) {
 // RunIOUringProbeChild handles the private re-exec mode of verification
 // binaries that call Check with the uring profile. Call it at startup.
 func RunIOUringProbeChild() {
-	if len(os.Args) != 2 || os.Args[1] != ioUringProbeArg {
+	if len(os.Args) != 2 {
+		return
+	}
+	var coverage IOUringCoverage
+	switch os.Args[1] {
+	case ioUringOrdinaryProbeArg:
+		coverage = OrdinaryIO
+	case ioUringProbeArg:
+		coverage = IncludeFixedIO
+	default:
 		return
 	}
 	file := os.NewFile(3, "io_uring probe")
-	err := errors.Join(probeIOUringWrite(file), file.Close())
+	err := errors.Join(probeIOUringWrite(file, coverage), file.Close())
 	var failure *ioUringProbeError
 	if err != nil {
 		failure = &ioUringProbeError{Message: err.Error(), Unavailable: ioUringUnavailable(err)}
@@ -116,14 +145,14 @@ func ioUringUnavailable(err error) bool {
 		return false
 	}
 	switch call.Syscall {
-	case "io_uring_setup", "io_uring_enter submit", "io_uring_enter wait":
+	case "io_uring_setup", "io_uring_enter submit", "io_uring_enter wait", "io_uring_register":
 		return errors.Is(call.Err, unix.EPERM) || errors.Is(call.Err, unix.EACCES) || errors.Is(call.Err, unix.ENOSYS)
 	default:
 		return false
 	}
 }
 
-func probeIOUringWrite(file *os.File) (err error) {
+func probeIOUringWrite(file *os.File, coverage IOUringCoverage) (err error) {
 	queue, err := uring.New(1)
 	if err != nil {
 		return err
@@ -136,6 +165,28 @@ func probeIOUringWrite(file *os.File) (err error) {
 	if err != nil {
 		return err
 	}
+	if err := checkIOUringWriteCompletion(queue, id); err != nil {
+		return err
+	}
+	if coverage == OrdinaryIO {
+		return nil
+	}
+
+	if err := queue.RegisterFiles([]*os.File{file}); err != nil {
+		return err
+	}
+	if err := queue.RegisterBuffers([][]byte{{2}}); err != nil {
+		return err
+	}
+	const slot, length, offset = 0, 1, 1
+	id, err = queue.SubmitWriteFixedAt(slot, slot, length, offset)
+	if err != nil {
+		return err
+	}
+	return checkIOUringWriteCompletion(queue, id)
+}
+
+func checkIOUringWriteCompletion(queue *uring.Queue, id uring.RequestID) error {
 	completion, err := queue.Wait()
 	if err != nil {
 		return err

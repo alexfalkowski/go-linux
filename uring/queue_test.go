@@ -36,7 +36,7 @@ func TestZeroQueue(t *testing.T) {
 }
 
 func TestPositionalReadCompletesWithShortCount(t *testing.T) {
-	queue := test.IOUringQueue(t, 1)
+	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	_, err := file.WriteString("abcdef")
 	require.NoError(t, err)
@@ -56,7 +56,7 @@ func TestPositionalReadCompletesWithShortCount(t *testing.T) {
 }
 
 func TestWriteAtUsesRequestedOffsetOnAppendFile(t *testing.T) {
-	queue := test.IOUringQueue(t, 1)
+	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	_, err := file.WriteString("abc")
 	require.NoError(t, err)
@@ -76,7 +76,7 @@ func TestWriteAtUsesRequestedOffsetOnAppendFile(t *testing.T) {
 }
 
 func TestOperationErrorIsReportedInCompletion(t *testing.T) {
-	queue := test.IOUringQueue(t, 1)
+	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	readOnly := test.OpenFile(t, file.Name())
 
@@ -90,7 +90,7 @@ func TestOperationErrorIsReportedInCompletion(t *testing.T) {
 }
 
 func TestQueueCapacityIncludesUnreadCompletions(t *testing.T) {
-	queue := test.IOUringQueue(t, 3)
+	queue := test.IOUringQueue(t, 3, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	pending := make(map[uring.RequestID]struct{})
 	for offset := range int64(3) {
@@ -128,7 +128,7 @@ func TestQueueCapacityIncludesUnreadCompletions(t *testing.T) {
 }
 
 func TestSubmissionRejectsInvalidArgumentsWithoutFillingQueue(t *testing.T) {
-	queue := test.IOUringQueue(t, 1)
+	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 1)
 	reader, _ := test.Pipe(t)
 	buffer := make([]byte, 1)
@@ -150,7 +150,7 @@ func TestSubmissionRejectsInvalidArgumentsWithoutFillingQueue(t *testing.T) {
 }
 
 func TestSubmittedRequestSurvivesCallerFileCloseAndGC(t *testing.T) {
-	queue := test.IOUringQueue(t, 8)
+	queue := test.IOUringQueue(t, 8, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	path := file.Name()
 	pending := make(map[uring.RequestID]struct{})
@@ -176,12 +176,12 @@ func TestSubmittedRequestSurvivesCallerFileCloseAndGC(t *testing.T) {
 }
 
 func TestCloseDrainsAndReleasesDescriptors(t *testing.T) {
-	if !test.IOUringProcess(t) {
+	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
 	file := test.TempFile(t, 0)
 	before := test.Descriptors(t)
-	queue := test.IOUringQueue(t, 1)
+	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	test.CloseOnExec(t, test.NewDescriptor(t, before))
 	_, err := queue.SubmitWriteAt(file, []byte("done"), 0)
 	require.NoError(t, err)
@@ -198,10 +198,10 @@ func TestCloseDrainsAndReleasesDescriptors(t *testing.T) {
 }
 
 func TestCloseCanRaceWait(t *testing.T) {
-	if !test.IOUringProcess(t) {
+	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
-	queue := test.IOUringQueue(t, 1)
+	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 1)
 	buffer := make([]byte, 1)
 	id, err := queue.SubmitReadAt(file, buffer, 0)
@@ -221,10 +221,10 @@ func TestCloseCanRaceWait(t *testing.T) {
 }
 
 func TestSubmissionDescriptorExhaustionLeavesQueueEmpty(t *testing.T) {
-	if !test.IOUringProcess(t) {
+	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
-	queue := test.IOUringQueue(t, 1)
+	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 1)
 	test.ExhaustDescriptors(t)
 
@@ -237,10 +237,10 @@ func TestSubmissionDescriptorExhaustionLeavesQueueEmpty(t *testing.T) {
 }
 
 func TestRejectedSubmissionLeavesQueueReusable(t *testing.T) {
-	if !test.IOUringProcess(t) {
+	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
-	queue := test.IOUringQueue(t, 2)
+	queue := test.IOUringQueue(t, 2, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	rejected := []byte("rejected")
 
@@ -264,13 +264,13 @@ func TestRejectedSubmissionLeavesQueueReusable(t *testing.T) {
 }
 
 func TestCloseRetriesOnlyTheMappingThatFailed(t *testing.T) {
-	if !test.IOUringProcess(t) {
+	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
 	before := test.IOUringMappingCount(t)
 	descriptors := test.Descriptors(t)
 	const depth = 16
-	queue := test.IOUringQueue(t, depth)
+	queue := test.IOUringQueue(t, depth, testenv.OrdinaryIO)
 	ringFD := test.NewDescriptor(t, descriptors)
 	require.Equal(t, before+2, test.IOUringMappingCount(t))
 
@@ -296,7 +296,7 @@ func TestCloseRetriesOnlyTheMappingThatFailed(t *testing.T) {
 }
 
 func TestSubmissionRejectsClosedFile(t *testing.T) {
-	queue := test.IOUringQueue(t, 1)
+	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 1)
 	require.NoError(t, file.Close())
 

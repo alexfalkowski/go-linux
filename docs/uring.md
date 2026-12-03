@@ -66,8 +66,45 @@ retried. Once drained, the queue rejects new I/O. If unmapping fails, retry
 Close to release the remaining mappings. Use Wait to collect operation errors
 before closing. Close and Wait can block for as long as the underlying I/O takes.
 
+## Fixed files and buffers
+
+A storage worker that reuses a set of files and page buffers can install
+them once with `queue.RegisterFiles(files)` and `queue.RegisterBuffers(buffers)`.
+`SubmitReadFixedAt(fileSlot, bufferSlot, length, offset)` and
+`SubmitWriteFixedAt(fileSlot, bufferSlot, length, offset)` use the first
+`length` bytes of the selected buffer at the given file offset. Slot numbers
+start at zero. The registered slice lengths determine the maximum transfer
+sizes. Wait returns the same completion type as ordinary submissions. See
+the [fixed write example](../uring/example_test.go).
+
+The file table owns separate kernel references. A caller may close a file
+after registration. Register and update temporarily duplicate the supplied
+files, and closing those duplicates has the POSIX record-lock effect
+described above. The queue keeps Go buffers pinned while registered.
+Exclusive access begins at each submission and ends when its completion is
+consumed. The caller coordinates access to overlapping buffers.
+
+For an external mapping, keep both the mapping and its backing pages stable
+throughout registration, including between requests. For example,
+`region.Advise(mmap.DontNeed)` on a private anonymous mapping can leave the
+slice at the same address while later accesses use new pages. Fixed I/O still
+uses the pages Linux pinned at registration. Before discarding pages, resizing,
+or remapping, drain fixed completions and clear every affected slot or unregister
+the buffer table. Register the current view before the next fixed submission.
+Closing the queue also ends the registration.
+
+Each queue has one table of each kind. A nil entry installs or clears an empty
+slot. A read or write on an empty file slot reports `EBADF` in its completion.
+`UpdateFiles` and `UpdateBuffers` replace consecutive slots. Check the
+returned count even when the error is nil. Linux can stop after a prefix with
+no error. On a short buffer update the remaining slots stay in place. A file
+update may clear the first failing slot as part of replacing it. The update
+and unregister methods return `EBUSY` while a fixed completion is outstanding.
+Drain those completions before replacing or unregistering a table. Close
+drains both forms of I/O and releases the tables.
+
 Linux and the runner's seccomp policy must allow `io_uring_setup` and
-`io_uring_enter`. See [verification](verification.md#io_uring-verification) for
-the isolated profile and prerequisite probe. The package currently covers
-single-shot positional I/O. Caller-controlled cancellation, registration,
-deadlines, linked operations, and readiness integration are outside this API.
+`io_uring_enter`. Fixed I/O also requires `io_uring_register`, the probed
+fixed read and write opcodes, and enough locked-memory allowance for the
+buffer table. See [verification](verification.md#io_uring-verification) for
+the isolated profile. The current API covers single-shot positional I/O.

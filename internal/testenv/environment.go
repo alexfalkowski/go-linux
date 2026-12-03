@@ -93,6 +93,10 @@ type Options struct {
 
 	// DmemCoverage selects the test provider for device-memory accounting.
 	DmemCoverage DmemCoverage
+
+	// IOUringCoverage selects the operations the uring profile probes.
+	// The default includes ordinary and fixed I/O.
+	IOUringCoverage IOUringCoverage
 }
 
 // Required reports whether unavailable selected prerequisites must fail.
@@ -147,7 +151,7 @@ type Report struct {
 	// SeccompNotifyProbe reports discovery of SECCOMP_RET_USER_NOTIF when selected.
 	SeccompNotifyProbe string `json:"seccomp_notify_probe,omitempty"`
 
-	// IOUringProbe records the result of io_uring setup and a positional write.
+	// IOUringProbe records the result of the selected io_uring writes.
 	IOUringProbe string `json:"io_uring_probe,omitempty"`
 
 	// IOUringDisabled records the observed kernel.io_uring_disabled value, when readable.

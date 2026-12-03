@@ -1,11 +1,11 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E28 — Add io_uring registration and cancellation**.
+Next: **E28b — Add typed io_uring request cancellation**.
 
-Resume E27 by verifying its final revision in CircleCI. Confirm native Linux
-7.0 rootless and io_uring jobs on amd64 and arm64, the coverage merge, and
-`wait-all` before starting E28. The required local amd64 Docker run passes on
-Linux 7.3.7.
+Resume E28a (fixed-file and fixed-buffer registration) by verifying its final
+revision in CircleCI. Confirm native Linux 7.0 rootless and io_uring jobs on
+amd64 and arm64, the coverage merge, and `wait-all` before starting E28b.
+The required local amd64 Docker run passes on Linux 7.3.7.
 
 ## Objective and scope
 
@@ -40,7 +40,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E28–E29 | Extend `uring` for registered resources, cancellation, linked operations, and readiness. Implement with existing bindings and liburing as reference. | Required uring/native lane exercising actual queues and GC/lifetime stress. |
+| E28b–E29 | Extend `uring` for cancellation, linked operations, and readiness. Implement with existing bindings and liburing as reference. | Required uring/native lane exercising actual queues and GC/lifetime stress. |
 | E30–E31 | Proposed `perf`: bounded workload counters/groups and sampling records. | New required perf/native lane with software events; hardware PMUs only on configured runners. |
 | E32–E33 | Proposed `bpf`: Cilium-backed cgroup network accounting and process-event tracing composed with `cgroup`, `procfs`, and `pidfd`. | New required eBPF/native lane with private networking/delegation and actual compiled program fixtures. |
 | E36–E37 | Proposed `userfaultfd`: lazy paging and selected checkpoint integration primitives. | New required fault-handling/native lane with bounded faulting children and provisioned memory-type variants. |
@@ -122,11 +122,11 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 
 ### Asynchronous I/O extensions
 
-#### E28 — Add io_uring registration and cancellation
+#### E28b — Add typed io_uring request cancellation
 
-- **Implement:** Add negotiated fixed-file and fixed-buffer registration/update/unregister operations and typed request cancellation. Use `io_uring_register` through owned registration objects or an equally explicit queue-owned lifecycle.
-- **Contracts:** Keep registration references distinct from caller files/buffers, account for partially applied registration results, and retain resources until the target operation's terminal completion. Completion of a cancellation request does not by itself prove the target no longer accesses memory.
-- **Evidence:** Verify registered I/O, updates/unregister, caller closure, duplicate/error cases, cancellation races, and final quiescence before unpin/unmap. Exercise real kernel cancellation and memory safety under GC/race runs; preserve denial and resource-limit errno.
+- **Implement:** Add negotiated typed cancellation of an outstanding request by queue request ID. Keep cancellation usable at the queue's I/O depth and while a caller waits for the target completion.
+- **Contracts:** Preserve cancellation and target outcomes separately. Retain file and buffer resources until the target operation's terminal completion, including when the cancellation completes first.
+- **Evidence:** Exercise real kernel cancellation in a bounded scenario that keeps the target pending, alongside cancellation races and already-completed targets. Verify final quiescence before unpin/unmap under GC and race detection. Preserve kernel errno for cancellation denials and races.
 
 #### E29 — Extend io_uring operations and composition
 

@@ -1,0 +1,396 @@
+//go:build linux
+
+package uring
+
+import (
+	"errors"
+	"math"
+	"os"
+	"runtime"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
+
+// Linux 7.0 io_uring_register opcodes and resource-table limits.
+const (
+	registerBuffers   = 0
+	unregisterBuffers = 1
+	registerFiles     = 2
+	unregisterFiles   = 3
+	updateFiles       = 6
+	registerProbe     = 8
+	updateBuffers     = 16
+	probeSupported    = 1 << 0
+	maxFixedFiles     = 1 << 20
+	maxFixedBuffers   = 1 << 14
+)
+
+type probeOperation struct {
+	opcode uint8
+	_      uint8
+	flags  uint16
+	_      uint32
+}
+
+type operationProbe struct {
+	_          uint8
+	length     uint8
+	_          [14]byte
+	operations [opWriteFixed + 1]probeOperation
+}
+
+type filesUpdate struct {
+	offset uint32
+	_      uint32
+	data   uint64
+}
+
+type buffersUpdate struct {
+	offset uint32
+	_      uint32
+	data   uint64
+	_      uint64
+	count  uint32
+	_      uint32
+}
+
+var (
+	_ [16]byte = [unsafe.Sizeof(filesUpdate{})]byte{}
+	_ [32]byte = [unsafe.Sizeof(buffersUpdate{})]byte{}
+	_ [64]byte = [unsafe.Sizeof(operationProbe{})]byte{}
+)
+
+// RegisterFiles installs a fixed table of regular files indexed from zero.
+// A nil entry reserves an empty slot. The table needs at least one slot.
+// Linux owns a reference to each registered file, so callers may close their
+// files after registration. A second table returns EBUSY.
+//
+// The queue temporarily duplicates the supplied files. Closing those
+// duplicates releases the process's POSIX record locks on the affected
+// inodes. If this cleanup fails after installation, the table remains installed.
+func (q *Queue) RegisterFiles(files []*os.File) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if err := q.checkOpen(); err != nil {
+		return err
+	}
+	if len(files) == 0 || len(files) > maxFixedFiles {
+		return os.ErrInvalid
+	}
+	if q.files != 0 {
+		return unix.EBUSY
+	}
+	if err := q.ring.probeFixedIO(); err != nil {
+		return err
+	}
+
+	fds, err := stageFixedFiles(files)
+	if err != nil {
+		return err
+	}
+	_, err = q.ring.register(registerFiles, unsafe.Pointer(&fds[0]), uintptr(len(fds)))
+	if err != nil {
+		return errors.Join(err, closeStagedFiles(fds))
+	}
+
+	q.files = len(files)
+	return closeStagedFiles(fds)
+}
+
+// UpdateFiles replaces consecutive slots starting at first. A nil entry
+// clears the slot. It returns EBUSY while fixed I/O completions are unread.
+// File ownership and the POSIX lock side effect match [Queue.RegisterFiles].
+//
+// The count is the number of leading replacements Linux reports. Linux can
+// return a short count without an errno and may clear the first failing slot.
+// When cleanup of temporary descriptors fails, the count still applies.
+func (q *Queue) UpdateFiles(first int, files []*os.File) (int, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if err := q.checkOpen(); err != nil {
+		return 0, err
+	}
+	if err := q.checkFixedUpdate(first, len(files), q.files); err != nil {
+		return 0, err
+	}
+	fds, err := stageFixedFiles(files)
+	if err != nil {
+		return 0, err
+	}
+	offset := uint32(first) //nolint:gosec // checkFixedUpdate bounds first to a file slot.
+	update := filesUpdate{offset: offset, data: uint64(uintptr(unsafe.Pointer(&fds[0])))}
+	n, err := q.ring.register(updateFiles, unsafe.Pointer(&update), uintptr(len(fds)))
+	return n, errors.Join(err, closeStagedFiles(fds))
+}
+
+// UnregisterFiles removes the file table and releases its kernel references.
+// It returns ENXIO without a table or EBUSY while fixed I/O completions are unread.
+func (q *Queue) UnregisterFiles() error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if err := q.checkOpen(); err != nil {
+		return err
+	}
+	if err := q.checkFixedUpdate(0, q.files, q.files); err != nil {
+		return err
+	}
+	if _, err := q.ring.register(unregisterFiles, nil, 0); err != nil {
+		return err
+	}
+
+	q.files = 0
+	return nil
+}
+
+// RegisterBuffers installs a fixed table of nonempty byte slices indexed from
+// zero. A nil slice reserves an empty slot. The table needs at least one slot.
+// External mappings must remain open and backed by the same pages throughout
+// registration, including between requests. Before discarding pages, resizing,
+// or remapping, clear every affected slot, unregister the table, or close the
+// queue. Register the current view before reusing it for fixed I/O. Linux
+// charges applicable locked memory limits. A second table returns EBUSY.
+func (q *Queue) RegisterBuffers(buffers [][]byte) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if err := q.checkOpen(); err != nil {
+		return err
+	}
+	if len(buffers) == 0 || len(buffers) > maxFixedBuffers {
+		return os.ErrInvalid
+	}
+	if q.buffers != nil {
+		return unix.EBUSY
+	}
+	if err := q.ring.probeFixedIO(); err != nil {
+		return err
+	}
+
+	fixed, vectors, err := pinFixedBuffers(buffers)
+	if err != nil {
+		return err
+	}
+	if _, err := q.ring.register(registerBuffers, unsafe.Pointer(&vectors[0]), uintptr(len(vectors))); err != nil {
+		releaseFixedBuffers(fixed)
+		return err
+	}
+
+	q.buffers = fixed
+	return nil
+}
+
+// UpdateBuffers replaces consecutive slots starting at first. A nil slice
+// clears its slot. It returns EBUSY while fixed I/O completions are unread.
+// The count identifies the leading replacements Linux installed. A short
+// count can have a nil error and leaves the remaining slots as they were.
+// Installed buffers have the same backing-page lifetime as in [Queue.RegisterBuffers].
+func (q *Queue) UpdateBuffers(first int, buffers [][]byte) (int, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if err := q.checkOpen(); err != nil {
+		return 0, err
+	}
+	if err := q.checkFixedUpdate(first, len(buffers), len(q.buffers)); err != nil {
+		return 0, err
+	}
+	fixed, vectors, err := pinFixedBuffers(buffers)
+	if err != nil {
+		return 0, err
+	}
+	offset := uint32(first)       //nolint:gosec // checkFixedUpdate bounds first to a buffer slot.
+	count := uint32(len(vectors)) //nolint:gosec // checkFixedUpdate bounds the slice length to the buffer table.
+	update := buffersUpdate{
+		offset: offset, data: uint64(uintptr(unsafe.Pointer(&vectors[0]))), count: count,
+	}
+	n, err := q.ring.register(updateBuffers, unsafe.Pointer(&update), unsafe.Sizeof(update))
+	runtime.KeepAlive(vectors)
+	if err != nil {
+		releaseFixedBuffers(fixed)
+		return 0, err
+	}
+
+	installed := q.buffers[first : first+n]
+	releaseFixedBuffers(installed)
+	copy(installed, fixed[:n])
+	releaseFixedBuffers(fixed[n:])
+	return n, nil
+}
+
+// UnregisterBuffers removes the buffer table and releases its pins. It
+// returns ENXIO without a table or EBUSY while fixed I/O completions are unread.
+func (q *Queue) UnregisterBuffers() error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if err := q.checkOpen(); err != nil {
+		return err
+	}
+	if err := q.checkFixedUpdate(0, len(q.buffers), len(q.buffers)); err != nil {
+		return err
+	}
+	if _, err := q.ring.register(unregisterBuffers, nil, 0); err != nil {
+		return err
+	}
+
+	releaseFixedBuffers(q.buffers)
+	q.buffers = nil
+	return nil
+}
+
+// SubmitReadFixedAt reads at offset into the first length bytes of bufferSlot
+// from fileSlot. Both slots belong to this queue. Keep the buffer untouched
+// until its terminal completion is returned or Close drains the queue. The
+// direct I/O fork restriction in [Queue.SubmitReadAt] also applies.
+func (q *Queue) SubmitReadFixedAt(fileSlot, bufferSlot, length int, offset int64) (RequestID, error) {
+	return q.submitFixed(fileSlot, bufferSlot, length, offset, opReadFixed, 0)
+}
+
+// SubmitWriteFixedAt writes the first length bytes of bufferSlot to fileSlot
+// at offset, even when the file was opened with O_APPEND. Buffer lifetime and
+// direct I/O rules match [Queue.SubmitReadFixedAt].
+func (q *Queue) SubmitWriteFixedAt(fileSlot, bufferSlot, length int, offset int64) (RequestID, error) {
+	return q.submitFixed(fileSlot, bufferSlot, length, offset, opWriteFixed, unix.RWF_NOAPPEND)
+}
+
+func (q *Queue) submitFixed(fileSlot, bufferSlot, length int, offset int64, operation uint8, flags uint32) (RequestID, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if err := q.checkOpen(); err != nil {
+		return 0, err
+	}
+	validSlots := slotInTable(fileSlot, q.files) && slotInTable(bufferSlot, len(q.buffers))
+	if !validSlots || length <= 0 || offset < 0 {
+		return 0, os.ErrInvalid
+	}
+	fixed := q.buffers[bufferSlot]
+	if fixed == nil || length > len(fixed.data) {
+		return 0, os.ErrInvalid
+	}
+	if err := q.checkCapacity(); err != nil {
+		return 0, err
+	}
+
+	kernelFile := int32(fileSlot)      //nolint:gosec // The file table has at most maxFixedFiles slots.
+	kernelBuffer := uint16(bufferSlot) //nolint:gosec // The buffer table has at most maxFixedBuffers slots.
+	size := uint32(length)             //nolint:gosec // Length is positive and bounded by the registered slice size.
+	entry := submissionEntry{
+		opcode: operation, flags: sqeFixedFile | sqeAsync, fd: kernelFile, offset: uint64(offset),
+		address: uint64(uintptr(unsafe.Pointer(&fixed.data[0]))), length: size,
+		rwFlags: flags, bufIndex: kernelBuffer,
+	}
+	id, err := q.enqueue(entry, nil)
+	if err != nil {
+		return 0, err
+	}
+	q.fixedPending++
+	return id, nil
+}
+
+func slotInTable(slot, slots int) bool {
+	return slot >= 0 && slot < slots
+}
+
+func (q *Queue) checkFixedUpdate(first, count, slots int) error {
+	if slots == 0 {
+		return unix.ENXIO
+	}
+	if q.fixedPending != 0 {
+		return unix.EBUSY
+	}
+	if first < 0 || count <= 0 || first > slots-count {
+		return os.ErrInvalid
+	}
+	return nil
+}
+
+func stageFixedFiles(files []*os.File) ([]int32, error) {
+	fds := make([]int32, len(files))
+	for index, file := range files {
+		if file == nil {
+			fds[index] = -1
+			continue
+		}
+		fd, err := duplicateRegularFile(file)
+		if err != nil {
+			return nil, errors.Join(err, closeStagedFiles(fds[:index]))
+		}
+		fds[index] = int32(fd) //nolint:gosec // Linux descriptors are signed 32-bit integers.
+	}
+	return fds, nil
+}
+
+func closeStagedFiles(fds []int32) error {
+	var closeErr error
+	for _, fd := range fds {
+		if fd >= 0 {
+			closeErr = errors.Join(closeErr, os.NewSyscallError("close io_uring file reference", unix.Close(int(fd))))
+		}
+	}
+	return closeErr
+}
+
+type fixedBuffer struct {
+	pin  runtime.Pinner
+	data []byte
+}
+
+func pinFixedBuffers(buffers [][]byte) ([]*fixedBuffer, []unix.Iovec, error) {
+	fixed := make([]*fixedBuffer, len(buffers))
+	vectors := make([]unix.Iovec, len(buffers))
+	for index, buffer := range buffers {
+		if buffer == nil {
+			continue
+		}
+		if len(buffer) == 0 || len(buffer) > math.MaxInt32 {
+			releaseFixedBuffers(fixed[:index])
+			return nil, nil, os.ErrInvalid
+		}
+		entry := &fixedBuffer{data: buffer}
+		entry.pin.Pin(&buffer[0])
+		activePins.Store(entry, struct{}{})
+		fixed[index] = entry
+		vectors[index].Base = &buffer[0]
+		vectors[index].SetLen(len(buffer))
+	}
+	return fixed, vectors, nil
+}
+
+func releaseFixedBuffers(buffers []*fixedBuffer) {
+	for _, buffer := range buffers {
+		if buffer != nil {
+			buffer.pin.Unpin()
+			activePins.Delete(buffer)
+		}
+	}
+}
+
+func (r *ring) probeFixedIO() error {
+	if r.fixedIOProbed {
+		return nil
+	}
+	var probe operationProbe
+	if _, err := r.register(registerProbe, unsafe.Pointer(&probe), uintptr(len(probe.operations))); err != nil {
+		return err
+	}
+	for _, opcode := range [...]uint8{opReadFixed, opWriteFixed} {
+		if opcode >= probe.length || probe.operations[opcode].flags&probeSupported == 0 {
+			return os.NewSyscallError("io_uring_register fixed I/O probe", unix.EOPNOTSUPP)
+		}
+	}
+	r.fixedIOProbed = true
+	return nil
+}
+
+func (r *ring) register(operation uintptr, arg unsafe.Pointer, size uintptr) (int, error) {
+	n, _, errno := unix.Syscall6(unix.SYS_IO_URING_REGISTER, uintptr(r.fd), operation, uintptr(arg), size, 0, 0)
+	if errno != 0 {
+		return 0, os.NewSyscallError("io_uring_register", errno)
+	}
+	return int(n), nil
+}

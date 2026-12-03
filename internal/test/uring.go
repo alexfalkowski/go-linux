@@ -25,6 +25,14 @@ func RefuseIOUringEnter(t *testing.T) {
 	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
 }
 
+// RefuseIOUringRegister denies register on a locked thread in an IOUringProcess child.
+func RefuseIOUringRegister(t *testing.T) {
+	t.Helper()
+	require.Equal(t, "io-uring-isolated", os.Args[len(os.Args)-1])
+	filter := SeccompErrnoFilter(t, unix.SYS_IO_URING_REGISTER, unix.EACCES)
+	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
+}
+
 // RefuseIOUringEntriesUnmap rejects munmap of the SQE array on this locked
 // child thread. A basic SQE is 64 bytes and the test uses a power-of-two depth.
 func RefuseIOUringEntriesUnmap(t *testing.T, depth uint32) {
@@ -49,8 +57,8 @@ func IOUringMappingCount(t *testing.T) int {
 	return strings.Count(string(data), "[io_uring]")
 }
 
-// RequireIOUring selects the io_uring profile and checks its runner and prerequisites.
-func RequireIOUring(t *testing.T) {
+// RequireIOUring checks the selected profile, runner, and I/O prerequisites.
+func RequireIOUring(t *testing.T, coverage testenv.IOUringCoverage) {
 	t.Helper()
 
 	options, err := testenv.FromEnvironment()
@@ -59,6 +67,7 @@ func RequireIOUring(t *testing.T) {
 		t.Skip("live io_uring scenarios require profile=uring")
 	}
 
+	options.IOUringCoverage = coverage
 	report, err := testenv.Check(options)
 	require.NoError(t, err)
 	if report.Skip != "" {
@@ -67,9 +76,9 @@ func RequireIOUring(t *testing.T) {
 }
 
 // IOUringQueue opens a test-owned queue under the selected io_uring profile.
-func IOUringQueue(t *testing.T, depth int) *uring.Queue {
+func IOUringQueue(t *testing.T, depth int, coverage testenv.IOUringCoverage) *uring.Queue {
 	t.Helper()
-	RequireIOUring(t)
+	RequireIOUring(t, coverage)
 
 	queue, err := uring.New(depth)
 	require.NoError(t, err)
@@ -79,9 +88,9 @@ func IOUringQueue(t *testing.T, depth int) *uring.Queue {
 
 // IOUringProcess confines blocking or descriptor-exhaustion cases to a
 // subprocess with the repository's standard timeout.
-func IOUringProcess(t *testing.T) bool {
+func IOUringProcess(t *testing.T, coverage testenv.IOUringCoverage) bool {
 	t.Helper()
-	RequireIOUring(t)
+	RequireIOUring(t, coverage)
 	const marker = "io-uring-isolated"
 	if os.Args[len(os.Args)-1] == marker {
 		RecordChildCoverage(t)

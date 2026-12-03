@@ -36,7 +36,7 @@ printf '%s  %s\n' 3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b15266754
 if [[ $rootless_suite == uring ]]; then
   uring_profile=$(mktemp "${TMPDIR:-/tmp}/go-linux-uring-seccomp.XXXXXX")
   trap 'rm -f -- "$rootless_profile" "$uring_profile"' EXIT
-  jq '.syscalls += [{names: ["io_uring_setup", "io_uring_enter"], action: "SCMP_ACT_ALLOW"}]' \
+  jq '.syscalls += [{names: ["io_uring_setup", "io_uring_enter", "io_uring_register"], action: "SCMP_ACT_ALLOW"}]' \
     "$rootless_profile" > "$uring_profile"
   printf 'executor=machine container=%s arch=%s privileged=false uid=%s seccomp=moby-f862455+uring\n' "$rootless_image" "$rootless_arch" "$(id -u)"
   run_nonroot_container "$rootless_image" uring \
