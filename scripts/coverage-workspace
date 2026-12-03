@@ -15,6 +15,7 @@ readonly facilities=(
   mount
   fanotify
   sched
+  rlimit
   timerfd
 )
 readonly architectures=(arm64 amd64)

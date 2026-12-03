@@ -49,4 +49,10 @@ suffix gives v1 and v2 distinct import paths so both can coexist in a Go build.
 Package names still describe their facilities at the call site, such as
 `memfd.New`.
 
+Starting with v7, align the Go module major with the major version of the
+minimum supported Linux kernel. Keep the kernel minimum stable across library
+minor and patch releases so callers can upgrade the library on the same kernel.
+Raising the minimum to a new kernel major requires a new Go import path and
+migration guidance for callers.
+
 The support floor is Linux 7.0 and the Go version declared in [go.mod](../../../go.mod). Check selected operations against versioned Linux sources; runner policy and filesystem support remain separate prerequisites. Newer optional features must not silently raise the floor. Preserve exported names, zero defaults, ownership, error matching, and blocking/close behavior as compatibility surfaces. Record necessary migrations with the affected usage documentation. Runtime results belong to the [verification guide](../../verification.md), and missing execution evidence belongs to [verification limits](../../verification-limits.md), not to parallel status lists here.

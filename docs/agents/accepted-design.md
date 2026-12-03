@@ -40,6 +40,8 @@ its documented contract or tradeoff.
   wait-any ownership.
 - [procfs](accepted-design/procfs.md) covers dependency reuse, observation
   semantics, and data translation.
+- [rlimit](accepted-design/rlimit.md) covers process targeting, atomic updates,
+  and Go child inheritance.
 - [sched](accepted-design/sched.md) covers numeric thread identity, dynamic
   CPU affinity, CPU policy attributes, and block I/O priority.
 - [seccomp](accepted-design/seccomp.md) covers filter scope, ABI guards, and

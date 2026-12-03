@@ -1,10 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E26 — Add typed resource limits**.
+Next: **E27 — Add owned io_uring queues and basic file I/O**.
 
-Resume E25 by verifying the final revision in CircleCI. Confirm both native
-Linux 7.0 rootless and scheduling jobs, the coverage merge, and `wait-all`
-before starting E26.
+Resume E26 by verifying its final revision in CircleCI. Confirm the native
+Linux 7.0 rootless and resource-limit jobs on amd64 and arm64, the coverage
+merge, and `wait-all` before starting E27.
 
 ## Objective and scope
 
@@ -39,7 +39,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E26 | Proposed `rlimit`: constrain worker resources and inspect atomic prior limits. | Rootless bounded children; explicitly isolated privileged transitions. |
 | E27–E29 | Proposed `uring`: asynchronous storage requests, registered resources, cancellation, linked operations, and readiness. Implement with existing bindings and liburing as reference. | New required uring/native lane exercising actual queues and GC/lifetime stress. |
 | E30–E31 | Proposed `perf`: bounded workload counters/groups and sampling records. | New required perf/native lane with software events; hardware PMUs only on configured runners. |
 | E32–E33 | Proposed `bpf`: Cilium-backed cgroup network accounting and process-event tracing composed with `cgroup`, `procfs`, and `pidfd`. | New required eBPF/native lane with private networking/delegation and actual compiled program fixtures. |
@@ -118,14 +117,6 @@ For a new facility whose live operations do not fit the existing lanes, its firs
 New required native jobs must retain environment JSON, test events, JUnit, and raw atomic coverage, participate in coverage staging/merging, and gate the existing downstream workflow. Reports stay directly in `test/reports/`; use filename prefixes when retaining multiple local runs. Do not leave newly added jobs out of the coverage job's dependencies or merger facility list. A representative software/kernel scenario must run even where optional hardware or configuration-specific variants are unavailable. If no available runner can establish a promised core operation, keep that item pending and identify the required runner.
 
 ## Remaining work
-
-### New scheduling and resource facilities
-
-#### E26 — Add typed resource limits
-
-- **Implement:** Introduce the proposed `rlimit` package with typed resources, soft/hard limits, exact unlimited representation, and [prlimit64](https://man7.org/linux/man-pages/man2/getrlimit.2.html) query/update operations. Preserve the atomic previous-limit result supplied by the kernel.
-- **Contracts:** Retain unsigned widths, infinity, cross-process permission checks, irreversible hard-limit reductions, and Linux-specific resources. Do not silently alter Go runtime policy or globally raise limits as package initialization.
-- **Evidence:** Use bounded children to lower/inspect limits and demonstrate an actual constrained operation, then verify that the parent is unaffected. Cover invalid resources, soft/hard relationships, inaccessible/exited targets, and standard errno. Ordinary coverage can join rootless CI; privileged transitions need explicit isolated selection.
 
 ### New asynchronous I/O facility
 
@@ -241,4 +232,11 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 - **Review:** Reconcile the support index and every affected usage guide against current exported operations and Linux 7.0 semantics. Account for remaining flags, ioctls, opcodes, record fields, configuration-specific variants, and genuine technical exclusions. Do not equate a package's existence with complete facility coverage or silently waive an unfinished earlier item.
 - **Integrate:** Exercise allocated/synchronized mapped database files, uring cancellation/registered-resource cleanup, bounded workload measurement, and shared-memory/IPC lifetimes. Add a container-style lifecycle using standard Go child startup and UID/GID mappings, existing namespaces/capabilities/security APIs, a private prepared/activated rootfs, atomic delegated cgroup startup from E23a, and private virtual networking, followed by PID 1/orphan reaping with `process` and cleanup. Include eBPF network counters and process-event tracing with cgroup/procfs/pidfd operations, keeping application control policy separate from observation and preserving attachment cleanup. Run any combined privileged scenario only through an explicit isolated verification route. Document externally supplied pieces such as image/rootfs contents, device policy, NAT/firewall policy, DNS/IP allocation, and optional checkpoint engines; do not imply that the example is a complete secure container runtime.
 - **Verify:** Observe all applicable required native baseline and isolated CI jobs for the actual final revision, including each new facility lane and coverage merge. Reconcile local newer-kernel evidence with exact-baseline evidence, preserve unresolved defensive/configuration limits in the existing verification-limit owner, and verify that no core scenario is covered only by a skip or parser fixture.
-- **Acceptance:** Another agent can use and verify the shipped APIs from their documentation, all agreed items have their required evidence, and remaining technical exclusions are explicit. Remove this file when its last item is complete. Release/tag/publish only under the user's actual authorization.
+- **Acceptance:** Another agent can use and verify the shipped APIs from their documentation, all agreed items have their required evidence, and remaining technical exclusions are explicit.
+
+#### E46 — Prepare a Linux-aligned v7 release
+
+- **Release:** After E45 is verified, prepare `v7.0.0` for the Linux 7.0 baseline under the [module versioning policy](docs/agents/accepted-design/api.md#compatibility).
+- **Kernel support:** Keep Linux 7.0 as the minimum for the entire v7 series, including support for subsequent Linux 7.x point releases and their patch updates. Use Go semantic versioning for library minor and patch releases.
+- **Migration:** Change the module path and imports from `/v2` to `/v7` as part of release preparation. Update examples and release tooling as needed, and document how downstream callers migrate and which kernel versions the release supports. See the [Go Modules Reference](https://go.dev/ref/mod#major-version-suffixes).
+- **Verification:** Build a downstream example that imports the `/v7` module and verify the release revision in the required native Linux 7.0 CI lanes on amd64 and arm64. Remove this file when its last item is complete. Release, tag, and publish only with the user's authorization.

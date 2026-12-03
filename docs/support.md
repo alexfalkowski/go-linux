@@ -35,6 +35,7 @@ All rows assume the supported platform/toolchain and permission for the relevant
 | [namespace](namespace.md) | Namespace kernel support, applicable authority/quotas, and permitted transitions; new user namespaces/mappings use standard Go child startup |
 | [cgroup](cgroup.md) | A v2 hierarchy; mutations require an explicit writable delegation with the requested controllers enabled and correct topology |
 | [sched](sched.md) | An eligible CPU for the requested affinity, applicable authority for priority, and kernel admission for deadline budgets |
+| [rlimit](rlimit.md) | Target credentials or authority in its user namespace. Raising a hard limit requires initial-user-namespace CAP_SYS_RESOURCE. |
 | [capability](capability.md) | Thread credential operations permitted; bounding-set drops require CAP_SETPCAP, and existing permitted/inheritable sets constrain transitions |
 | [seccomp](seccomp.md) | Kernel filter support and either no-new-privileges or applicable CAP_SYS_ADMIN; policies must accommodate the workload and Go runtime |
 | [landlock](landlock.md) | Landlock enabled and the ABI required by selected rights/synchronization; enforcement uses no-new-privileges or applicable authority |
@@ -44,7 +45,7 @@ Use a dedicated locked goroutine and bounded subprocess where the package guide 
 
 ## Coverage index
 
-This index describes the 23 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed contract is callable; it does not mean every Linux interface in that family is wrapped. **Partial** identifies missing mechanisms needed to extend those scenarios. **Absent** means this module has no public operation for the capability. **Externally supplied** and **excluded** boundaries appear below. Detailed operations, accepted flags, returned fields, and omissions belong to the linked usage guides.
+This index describes the 24 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed contract is callable; it does not mean every Linux interface in that family is wrapped. **Partial** identifies missing mechanisms needed to extend those scenarios. **Absent** means this module has no public operation for the capability. **Externally supplied** and **excluded** boundaries appear below. Detailed operations, accepted flags, returned fields, and omissions belong to the linked usage guides.
 
 The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/linux/tree/v7.0/include/uapi/linux), its [memory definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/asm-generic/mman-common.h), and the [v2 cgroup contract](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html), alongside the public APIs. It is a scope comparison; operation evidence and configuration-specific limits remain in the verification guides.
 
@@ -68,6 +69,7 @@ The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/l
 | [namespace](namespace.md) | Implemented | Eight handle types, identity/hierarchy, adoption, and explicit supported thread transitions. New-user-namespace startup/mappings use Go child startup; hostname and time-offset mutation are omitted. |
 | [cgroup](cgroup.md) | Implemented | Explicit delegated v2 handles, atomic command placement, process migration, CPU limits and utilization clamps, local CPU throttling, memory and swap controls and accounting, proactive memory reclaim, PIDs limits, peaks and events, block I/O controls and statistics, pressure snapshots, cpuset placement and partitions, HugeTLB, RDMA, misc, and device-memory controls and accounting, subtree freezing and kill, and event snapshots/watchers. |
 | [sched](sched.md) | Partial | Dynamic CPU affinity, scheduling policies with nice, real-time priority, deadline budgets and utilization clamps, and thread or process-group block I/O priority. SCHED_EXT policy identity is observable. External BPF schedulers own its configuration. |
+| [rlimit](rlimit.md) | Implemented | All 16 baseline resources, exact unsigned soft and hard limits, and atomic replacement with previous limits for the current process or a numeric PID. |
 | [capability](capability.md) | Implemented | All 41 baseline capability masks, thread sets, bounding drops, and ambient controls. Go child credentials/ambient setup complement this; securebits and file-capability policy are omitted. |
 | [seccomp](seccomp.md) | Partial | Native classic-BPF construction, ABI guards, selected actions, action discovery, thread/all-thread loading, and calling-thread notification listeners with ID validation, synthetic or continue responses, and file injection with separate or atomic replies. |
 | [landlock](landlock.md) | Implemented | Baseline ABI 8 filesystem/TCP/scoped IPC policy, logging, and kernel all-thread restriction; explicit optional newer rights. Errata discovery and newer rule interfaces are omitted. |
@@ -78,7 +80,6 @@ The expansion families below are **absent**, including their proposed package ho
 
 | Capability and proposed home | Application contract | Implementation route |
 | --- | --- | --- |
-| Resource limits: `rlimit` | Typed soft/hard limits and atomic previous-limit results | Existing prlimit bindings; no implicit runtime-limit changes. |
 | Asynchronous I/O: `uring` | Requests/completions, registration, cancellation, and buffer lifetime | Internal queue/ABI implementation with x/sys where available and liburing as reference; no C runtime or giouring dependency. |
 | Workload measurements: `perf` | Counters/groups and bounded sample records | Internal perf bindings and ring decoding; application owns profiling products. |
 | Workload eBPF: `bpf` | Compiled-program loading, maps, cgroup traffic accounting, tracepoints, and event readers | Cilium eBPF is the selected future internal backend; it is not yet a module dependency. |
@@ -102,7 +103,7 @@ Use `os/exec` to start workers, Go pipes/message sockets for coordination, and `
 | Prepare rootfs | Standard Go file operations, `file`, `xattr`, and detached `mount` trees | The application supplies image fetching and unpacking, filesystem formatting, and device policy. |
 | Establish isolation | Standard `exec.Cmd.SysProcAttr` clone/unshare flags and UID/GID mappings; namespace handles/explicit entry | Use Go's pre-runtime child setup for new user namespaces. UTS identity/time-offset configuration is outside the current API; selecting a namespace alone does not configure it. |
 | Activate root | Private propagation, mount attachment, `mount.PivotRoot`, and explicit old-root detachment | The application starts the isolated child, prepares the root tree and old-root directory, and controls working-directory changes and cleanup. |
-| Place resources | Explicit cgroup delegation, limits, `Group.Start` for new commands, and `AddProcess` for existing processes | The runtime supplies the delegation, configures the leaf, and coordinates later migration or limit changes. |
+| Place resources | Explicit cgroup delegation, limits, `Group.Start` for new commands, `AddProcess` for existing processes, and [resource limits](rlimit.md) | The runtime supplies the delegation, configures the leaf, and coordinates later migration or limit changes. A cooperating worker can apply its resource limits before starting work. |
 | Connect networking | Standard `net` I/O, veth pairs, bridge membership, namespace moves, and typed address/route operations | IP allocation, DNS, forwarding policy, and NAT/firewalls are external. [Connect a workload to a bridge](netlink-route.md#connect-a-workload-to-a-bridge). |
 | Set credentials/restrictions and exec | Standard child credentials/ambient setup, explicit capability operations, seccomp, and Landlock | Caller chooses order, executable, allowed resources, and policy. Go offers no general pre-exec Go callback; a reexecuted setup child must apply library operations before starting the workload. |
 | Supervise and reap | `pidfd` signals and exit observation, `process` orphan adoption and wait-any reaping, standard `Cmd.Wait` and `os/signal` | The application chooses each child's reaper, handles signal forwarding, and owns restart policy. |

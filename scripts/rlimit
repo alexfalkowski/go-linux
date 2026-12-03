@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Verify hard-limit raises on a disposable native Linux Docker host.
+
+set -eo pipefail
+
+# shellcheck source=scripts/container.sh
+source "$(dirname "$0")/container.sh"
+
+if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ]]; then
+  printf 'usage: make verify-rlimit-container image=<tag> arch=<amd64|arm64>\n' >&2
+  exit 2
+fi
+
+rlimit_image=$1
+rlimit_arch=$2
+
+if [[ $(docker info --format '{{json .SecurityOptions}}') == *'name=rootless'* ]]; then
+  printf 'resource-limit verification requires a rootful Docker daemon with initial-user-namespace CAP_SYS_RESOURCE\n' >&2
+  exit 2
+fi
+
+printf 'executor=machine container=%s arch=%s capability=SYS_RESOURCE\n' "$rlimit_image" "$rlimit_arch"
+
+# DAC_OVERRIDE permits dependency setup and report writes in the bind mount.
+run_verification_container "$rlimit_image" --cap-drop ALL --cap-add SYS_RESOURCE --cap-add DAC_OVERRIDE \
+  --security-opt no-new-privileges \
+  -- verify_facility rlimit "$rlimit_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
