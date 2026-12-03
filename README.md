@@ -8,7 +8,7 @@
 
 Linux APIs with idiomatic Go interfaces.
 
-`github.com/alexfalkowski/go-linux/v2` provides 22 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
+`github.com/alexfalkowski/go-linux/v2` provides 23 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
 
 The library targets Linux 7.0+ and the Go version in `go.mod`. CircleCI requests native arm64 and amd64 runtime verification, including isolated mount tests. The [verification guide](docs/verification.md) records runtime evidence and links to known execution limits.
 
@@ -78,6 +78,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [netlink/route](docs/netlink-route.md) | Inspecting and configuring interfaces, addresses, multipath routes, nexthop objects, neighbors, and policy rules | [iproute2 routing commands](https://github.com/iproute2/iproute2/blob/main/ip/iproute.c) |
 | [namespace](docs/namespace.md) | Inspecting or entering isolated Linux resource views | [runc namespaces](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [cgroup](docs/cgroup.md) | Applying CPU, memory, task, and block I/O limits and placing workloads in a delegated v2 hierarchy | [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) |
+| [sched](docs/sched.md) | Placing Linux worker threads on selected CPUs | [util-linux taskset](https://github.com/util-linux/util-linux/blob/master/schedutils/taskset.c) |
 | [capability](docs/capability.md) | Inspecting and reducing Linux thread privileges | [runc capability policy](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [seccomp](docs/seccomp.md) | Restricting the syscalls a workload may invoke | [runc syscall filters](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [landlock](docs/landlock.md) | Restricting filesystem access and TCP ports without a privileged helper | [Landrun sandboxing](https://landlock.io/integrations/) |
