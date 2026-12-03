@@ -39,7 +39,7 @@ func SetAffinity(set CPUSet) error {
 // Affinity reports the effective CPU set of thread. An invalid ID matches
 // [os.ErrInvalid]. Linux reports ESRCH if the ID has no live thread.
 func (thread ThreadID) Affinity() (CPUSet, error) {
-	if thread <= 0 || thread > math.MaxInt32 {
+	if !thread.valid() {
 		return CPUSet{}, os.NewSyscallError("sched_getaffinity", os.ErrInvalid)
 	}
 
@@ -50,11 +50,15 @@ func (thread ThreadID) Affinity() (CPUSet, error) {
 // as [SetAffinity]. An invalid ID matches [os.ErrInvalid]. Coordinate with
 // the target's owner to keep the thread alive for the operation.
 func (thread ThreadID) SetAffinity(set CPUSet) error {
-	if thread <= 0 || thread > math.MaxInt32 {
+	if !thread.valid() {
 		return os.NewSyscallError("sched_setaffinity", os.ErrInvalid)
 	}
 
 	return setAffinity(thread, set)
+}
+
+func (thread ThreadID) valid() bool {
+	return thread > 0 && thread <= math.MaxInt32
 }
 
 func getAffinity(thread ThreadID) (CPUSet, error) {

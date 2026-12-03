@@ -58,3 +58,34 @@ func ExampleSetAffinity() { //nolint:testableexamples // Executed by TestSetAffi
 func TestSetAffinityExample(t *testing.T) {
 	test.RequireExampleOutput(t, ExampleSetAffinity, "true")
 }
+
+func ExampleSetScheduling() { //nolint:testableexamples // Executed by TestSetSchedulingExample in a bounded subprocess.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runtime.LockOSThread()
+
+		if err := sched.SetScheduling(sched.Attributes{Policy: sched.Batch, Nice: 19}); err != nil {
+			fmt.Println(err)
+			return
+		}
+		priority := sched.IOPriority{Class: sched.IOBestEffort, Level: 6}
+		if err := sched.SetIOPriority(priority); err != nil {
+			fmt.Println(err)
+			return
+		}
+
+		// Run background storage work synchronously on this goroutine.
+		observed, err := sched.GetIOPriority()
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println(observed == priority)
+	}()
+	<-done
+}
+
+func TestSetSchedulingExample(t *testing.T) {
+	test.RequireExampleOutput(t, ExampleSetScheduling, "true")
+}
