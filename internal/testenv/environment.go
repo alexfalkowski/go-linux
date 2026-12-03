@@ -60,7 +60,7 @@ const IncludeDmemFixture DmemCoverage = 1
 
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
-	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify, or sched coverage.
+	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify, sched, or rlimit coverage.
 	Profile string
 
 	// Delegation is an explicitly supplied cgroup v2 subtree for live tests.
@@ -242,7 +242,9 @@ func Check(options Options) (Report, error) {
 	case "seccomp-notify":
 		return checkSeccompNotify(report, options)
 	case "sched":
-		return checkScheduling(report, options)
+		return checkInitialUserCapability(report, options, capability.SysNice, "CAP_SYS_NICE")
+	case "rlimit":
+		return checkInitialUserCapability(report, options, capability.SysResource, "CAP_SYS_RESOURCE")
 	default:
 		return checkNamespaces(report, options)
 	}
@@ -283,9 +285,9 @@ func normalize(options Options) (Options, error) {
 		options.Kernel = "supported"
 	}
 	switch options.Profile {
-	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched":
+	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit":
 	default:
-		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, or sched")
+		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, or rlimit")
 	}
 	switch options.Architecture {
 	case "", "amd64", "arm64":
@@ -345,7 +347,7 @@ func checkSeccompNotify(report Report, options Options) (Report, error) {
 	return report, nil
 }
 
-func checkScheduling(report Report, options Options) (Report, error) {
+func checkInitialUserCapability(report Report, options Options, required capability.Set, name string) (Report, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -353,7 +355,7 @@ func checkScheduling(report Report, options Options) (Report, error) {
 	if err != nil {
 		return report, err
 	}
-	if sets.Effective&capability.SysNice != 0 {
+	if sets.Effective&required != 0 {
 		const path = "/proc/thread-self/ns/user"
 		var namespace unix.Stat_t
 		if err := unix.Stat(path, &namespace); err != nil {
@@ -366,7 +368,7 @@ func checkScheduling(report Report, options Options) (Report, error) {
 		}
 	}
 
-	const reason = "profile=sched requires effective CAP_SYS_NICE in the initial user namespace"
+	reason := fmt.Sprintf("profile=%s requires effective %s in the initial user namespace", options.Profile, name)
 	if options.Required() {
 		return report, errors.New(reason)
 	}
