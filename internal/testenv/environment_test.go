@@ -3,6 +3,7 @@
 package testenv_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -11,12 +12,57 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/capability"
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v2/seccomp"
 	"github.com/stretchr/testify/require"
 )
+
+func TestMain(m *testing.M) {
+	// Model a stuck probe child. The parent must kill and reap it before
+	// this fallback expires, even when prerequisites are optional.
+	if os.Getenv("GO_LINUX_TEST_STALL_PROBE_PARENT") == strconv.Itoa(os.Getppid()) {
+		time.Sleep(15 * time.Second)
+	}
+	testenv.RunIOUringProbeChild()
+	os.Exit(m.Run())
+}
+
+func TestIOUringProbeTimeoutFailsAndRemovesTemporaryFile(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("TMPDIR", directory)
+	t.Setenv("GO_LINUX_TEST_STALL_PROBE_PARENT", strconv.Itoa(os.Getpid()))
+
+	report, err := testenv.Check(testenv.Options{Profile: "uring"})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Empty(t, report.Skip)
+	require.Contains(t, report.IOUringProbe, "deadline exceeded")
+
+	files, err := os.ReadDir(directory)
+	require.NoError(t, err)
+	require.Empty(t, files)
+}
+
+func TestIOUringSetupDenialSkipsOnlyOptionalVerification(t *testing.T) {
+	if !test.SeccompProcess(t) {
+		return
+	}
+	test.RecordChildCoverage(t)
+	test.LockThread()
+	filter := test.SeccompErrnoFilter(t, test.IOUringSetupSyscall, test.ErrPermissionDenied)
+	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
+
+	optional, err := testenv.Check(testenv.Options{Profile: "uring"})
+	require.NoError(t, err)
+	require.Contains(t, optional.Skip, "io_uring_setup")
+
+	required, err := testenv.Check(testenv.Options{Profile: "uring", Prerequisites: testenv.FailUnavailable})
+	require.ErrorIs(t, err, test.ErrPermissionDenied)
+	require.Empty(t, required.Skip)
+}
 
 func TestSelectedProfileMeetsRunnerRequirements(t *testing.T) {
 	options, err := testenv.FromEnvironment()
