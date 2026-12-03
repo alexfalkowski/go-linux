@@ -307,6 +307,23 @@ The same suite exercises advisory locks on test-owned local files. The `Flock` c
 
 The [namespace lane](#namespace-verification) additionally selects live block-device metadata. With the configured tools and a visible `/dev` block inode, use `make specs package=file profile=namespaces required=true`. The test obtains a path-only handle, then compares the translated block-device mode and represented-device numbers with an independent kernel query. It performs no device data I/O or device creation. Ordinary rootless runs leave this fixture unselected; selected required runs fail if no block inode is visible. The privileged namespace container exposes the host's existing device inodes and supplies the CI environment for this scenario.
 
+## Affinity verification
+
+Run `make specs package=sched profile=rootless required=true arch=amd64` on
+native amd64, or select `arch=arm64` on native arm64. The
+[rootless container launcher](#rootless-container-verification) accepts
+`package=sched`. The existing native rootless matrix discovers the package
+on Linux 7.0 with the pinned syscall profile.
+
+Tests intersect each thread's procfs mask with the online CPU list in sysfs
+because the stored thread mask can include offline CPUs. Keep the CPU
+topology stable during these independent reads. In a bounded child,
+the suite requests up to two eligible CPUs along with an unavailable CPU
+and checks which CPUs remain. Other cases verify thread isolation and
+rejected masks. The isolation case needs two eligible CPUs so it can
+observe an actual change. It skips on a single-CPU runner in optional
+mode and fails there with `required=true`.
+
 ## Sysfs verification
 
 Run `make specs package=sysfs profile=rootless required=true` through the standard race/coverage harness. Fixtures use ordinary temporary directories with class symlinks; no device nodes, host mutations, capabilities, or namespace creation are required. Coverage includes partitions, missing and malformed attributes, exact byte preservation and size limits, checked units and numeric widths, path validation, device disappearance/replacement, concurrency, and descriptor cleanup. Shared fixture helpers are in `internal/test`; assertions remain beside the public API scenarios.
@@ -413,6 +430,9 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `cgroup` device-memory limits and accounting | Go 1.27.4 / Linux 7.0.0-1016-aws and 7.3.6-1-t2-resolute / emulated amd64 | Disposable VMs with a writable delegation and a registered 16 KiB test region | Each `make verify-cgroup` run reports 345 passes with race detection and two unselected SEV tests. Both guests verify limit and protection readback, ancestor charge refusal, release, and the prerequisite failure before provider registration. The idle-group peak check observes a missing file on 7.0 and a zero watermark on 7.3. Reports use `test/reports/e23d-dmem-guest-*` and `test/reports/e23d-dmem-newer-guest-*`. |
 | `cgroup` device-memory baseline | Linux 7.0 / native amd64 and arm64 | Required cgroup container lane with a private delegation and a registered test region | Both native jobs pass for `402f8b0`. The coverage merge and `wait-all` pass. [amd64](https://circleci.com/gh/alexfalkowski/go-linux/3365), [arm64](https://circleci.com/gh/alexfalkowski/go-linux/3374), [workflow](https://app.circleci.com/workflow/de581e7c-496a-4e0e-8926-e080c94cb95c). |
 | `cgroup` atomic command placement | Go 1.27.4 / Linux 7.0.0-1016-aws / emulated amd64 | Disposable VM with a writable delegation and a RAM-backed SCSI disk | All 13 startup cases pass with race detection, including first-action membership, initial task accounting, credential preservation, PID 1 in a mapped namespace, admission refusal, and cleanup. The suite reports 347 passes and 10 unselected fixture cases. The concurrent-close case also passes 10 consecutive runs. Reports use `test/reports/e23a-close-guest-*`. |
+| `cgroup` atomic command placement baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required cgroup container lane with a private delegation | Both reports for `b2dac11` record passes for all 13 startup cases. The coverage merge and `wait-all` pass. [amd64](https://circleci.com/gh/alexfalkowski/go-linux/3422), [arm64](https://circleci.com/gh/alexfalkowski/go-linux/3436), [workflow](https://app.circleci.com/workflow/1decaa4d-df3e-4fae-b8f6-16dcb84576e9). |
+| `sched` thread CPU affinity | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | UID 1000, empty capability sets, pinned Moby syscall profile in the container | All 11 checks pass with race detection directly and in the required rootless container. Reports use `test/reports/e24-rootless-*`. |
+| `sched` affinity with an offline CPU | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / emulated amd64 | UID 1000, CPUs 0–1 online, CPU 2 offline but present in the thread's procfs mask | All 11 checks pass with race detection in required mode. Guest output is in `test/reports/e24-offline-guest.log`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

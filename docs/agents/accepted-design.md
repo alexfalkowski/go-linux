@@ -40,6 +40,8 @@ its documented contract or tradeoff.
   wait-any ownership.
 - [procfs](accepted-design/procfs.md) covers dependency reuse, observation
   semantics, and data translation.
+- [sched](accepted-design/sched.md) covers numeric thread identity and dynamic
+  CPU affinity.
 - [seccomp](accepted-design/seccomp.md) covers filter scope, ABI guards, and
   partial application.
 - [socket](accepted-design/socket.md) covers message I/O, polling, and ancillary

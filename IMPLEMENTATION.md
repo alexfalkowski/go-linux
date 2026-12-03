@@ -1,11 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E24 — Add typed CPU affinity**.
+Next: **E25 — Add scheduling policies and I/O priorities**.
 
-Resume E23a by verifying the final revision in the required CircleCI workflow,
-including both native Linux 7.0 cgroup jobs and coverage merge. The delegated
-suite passed in an emulated amd64 Linux 7.0 guest. Resolve the pending CI
-evidence before starting E24.
+Resume E24 by verifying the final revision in CircleCI. Confirm the affinity
+suite in both native Linux 7.0 rootless jobs and confirm the coverage merge
+and required workflow before starting E25.
 
 ## Objective and scope
 
@@ -40,8 +39,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E23a | Extend `cgroup` to start a standard Go command directly in its owned delegation. Reuse Go's clone-into-cgroup startup internally. | Existing delegated lane, observing membership and accounting from the child's first action. |
-| E24 | Proposed `sched`: place worker threads on permitted CPUs. | Rootless bounded affinity children and native architecture lanes. |
 | E25 | Extend `sched` for worker policy, deadline budgets, and I/O priority. | Rootless permitted transitions plus a new explicitly selected required scheduling lane for privileged policies. |
 | E26 | Proposed `rlimit`: constrain worker resources and inspect atomic prior limits. | Rootless bounded children; explicitly isolated privileged transitions. |
 | E27–E29 | Proposed `uring`: asynchronous storage requests, registered resources, cancellation, linked operations, and readiness. Implement with existing bindings and liburing as reference. | New required uring/native lane exercising actual queues and GC/lifetime stress. |
@@ -124,12 +121,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### New scheduling and resource facilities
-
-#### E24 — Add typed CPU affinity
-
-- **Implement:** Introduce the proposed `sched` package with typed [CPU sets and thread affinity](https://man7.org/linux/man-pages/man2/sched_setaffinity.2.html). Handle masks larger than a fixed small CPU count and distinguish current-thread operations from operations targeting an explicit TID.
-- **Contracts:** Affinity belongs to Linux threads, not Go goroutines. Preserve online/cpuset restrictions, intersection behavior, target lifetime, and errno. Use a dedicated locked goroutine when mutating the current thread and document that contract.
-- **Evidence:** In bounded children, choose CPUs from the permitted set, set/query affinity, verify thread isolation, and cover sparse/large masks and invalid targets. Ordinary tests must not change the parent runner's affinity. Establish the package's documentation and required runtime path.
 
 #### E25 — Add scheduling policies and I/O priorities
 
