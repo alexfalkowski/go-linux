@@ -11,7 +11,10 @@ import (
 	"github.com/alexfalkowski/go-linux/v2/process"
 )
 
-func ExampleWait() { //nolint:testableexamples // Executed in a dedicated subprocess by TestWaitExample.
+// The supervisor prints the exit code it reaped.
+//
+//	23
+func ExampleWait() {
 	// Run this in a dedicated supervisor that owns wait status for its children.
 	if err := process.EnableChildSubreaper(); err != nil {
 		panic(err)
@@ -28,7 +31,7 @@ func ExampleWait() { //nolint:testableexamples // Executed in a dedicated subpro
 		panic(err)
 	}
 
-	fmt.Println(exit.Code) // 23
+	fmt.Println(exit.Code)
 }
 
 func TestWaitExample(t *testing.T) {

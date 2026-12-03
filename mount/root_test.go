@@ -51,7 +51,7 @@ func TestPivotRootActivatesPreparedRootInChild(t *testing.T) {
 	require.NoError(t, err)
 	test.Cleanup(t, oldRootReference)
 
-	ExamplePivotRoot()
+	require.Equal(t, "/\n", test.ExampleOutput(t, ExamplePivotRoot))
 
 	cwd, err := os.Getwd()
 	require.NoError(t, err)

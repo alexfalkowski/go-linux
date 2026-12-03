@@ -19,12 +19,19 @@ outstanding I/O to the requested depth, including unread completions, and
 reserving one cancellation slot fits within Linux's default CQ capacity of
 twice the rounded SQ depth. Each request produces one CQE.
 
-Each request duplicates the file under `RawConn.Control` and pins the buffer
-until userspace observes its terminal CQE. Kernel addresses are invisible to
-Go's collector. Pending pin holders have independent Go roots so abandoning
-an open queue cannot cause the collector to release memory the kernel may
-still access. Callers close queues explicitly to release those roots and
-kernel resources.
+Each ordinary file request duplicates the file under `RawConn.Control` and
+pins any buffers until userspace observes its terminal CQE. Kernel addresses
+are invisible to Go's collector. Pending pin holders have independent Go
+roots so abandoning an open queue cannot cause the collector to release
+memory the kernel may still access. Callers close queues explicitly to
+release those roots and kernel resources.
+
+Scatter/gather requests build an x/sys iovec array from caller slices and pin
+the array and each nonempty backing buffer through completion. This keeps
+kernel-visible addresses stable without copying payloads or retaining
+caller-owned slice headers. Whole-file sync uses the same descriptor ownership
+and completion slots as ordinary file I/O. A caller orders standalone writes
+and sync by checking write completions before submitting sync.
 
 Close drains using the same completion path as Wait and can block
 until the files complete. Closing the ring descriptor alone does not prove

@@ -33,6 +33,7 @@ linters:
     - revive
     - tagalign
     - tagliatelle
+    - testableexamples
     - varnamelen
     - wrapcheck
     - wsl

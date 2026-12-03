@@ -3,6 +3,7 @@
 package test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -124,6 +125,34 @@ func RequireExampleOutput(t *testing.T, example func(), want string) {
 	require.NoError(t, ctx.Err())
 	require.NoError(t, err, "%s", output)
 	require.Contains(t, strings.Split(string(output), "\n"), want)
+}
+
+// ExampleOutput captures stdout in the current fixture. Use it in serial tests
+// when the example needs this process's namespace, open files, or workload.
+func ExampleOutput(t *testing.T, example func()) string {
+	t.Helper()
+
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	defer reader.Close()
+	defer writer.Close()
+
+	// A mount listing can exceed the pipe capacity. Drain it while the example runs.
+	var output bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(&output, reader)
+		done <- err
+	}()
+
+	previous := os.Stdout
+	os.Stdout = writer
+	defer func() { os.Stdout = previous }()
+	example()
+
+	require.NoError(t, writer.Close())
+	require.NoError(t, <-done)
+	return output.String()
 }
 
 // TempFile creates a sized, zero-filled ordinary file and closes it at cleanup.

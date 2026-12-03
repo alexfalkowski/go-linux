@@ -42,7 +42,10 @@ func ExampleActionAvailable() {
 	// Output: true
 }
 
-func ExampleFilter_Listen() { //nolint:testableexamples // TestListenExample runs the irreversible example in a bounded child.
+// The worker receives the value supplied by the supervisor.
+//
+//	12345
+func ExampleFilter_Listen() {
 	architecture, err := seccomp.NativeArchitecture()
 	if err != nil {
 		panic(err)
@@ -85,7 +88,7 @@ func ExampleFilter_Listen() { //nolint:testableexamples // TestListenExample run
 	if err := listener.Respond(request.ID, 12345); err != nil {
 		panic(err)
 	}
-	fmt.Println(<-values) // 12345
+	fmt.Println(<-values)
 }
 
 func TestListenExample(t *testing.T) {
@@ -93,7 +96,10 @@ func TestListenExample(t *testing.T) {
 	test.RequireExampleOutput(t, ExampleFilter_Listen, "12345")
 }
 
-func ExampleListener_AddFileAndRespond() { //nolint:testableexamples // TestAddFileAndRespondExample runs the example in a bounded child.
+// The worker reads the first byte from the injected /dev/zero file.
+//
+//	0
+func ExampleListener_AddFileAndRespond() {
 	// The supervisor opens the file it intends to make available to the worker.
 	source, err := os.Open("/dev/zero")
 	if err != nil {
@@ -150,7 +156,7 @@ func ExampleListener_AddFileAndRespond() { //nolint:testableexamples // TestAddF
 	if _, err := listener.AddFileAndRespond(request.ID, source, seccomp.FileOptions{}); err != nil {
 		panic(err)
 	}
-	fmt.Println(<-bytesRead) // 0
+	fmt.Println(<-bytesRead)
 }
 
 func TestAddFileAndRespondExample(t *testing.T) {

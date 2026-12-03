@@ -19,6 +19,9 @@ const (
 	enterGetEvents = 1 << 0
 	sqeFixedFile   = 1 << 0
 	sqeAsync       = 1 << 4
+	opReadv        = 1
+	opWritev       = 2
+	opFsync        = 3
 	opReadFixed    = 4
 	opWriteFixed   = 5
 	opAsyncCancel  = 14
@@ -60,7 +63,7 @@ type submissionEntry struct {
 	offset   uint64
 	address  uint64
 	length   uint32
-	rwFlags  uint32
+	opFlags  uint32
 	userData uint64
 	bufIndex uint16
 	reserved [22]byte

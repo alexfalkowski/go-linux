@@ -11,7 +11,10 @@ import (
 	"github.com/alexfalkowski/go-linux/v2/mount"
 )
 
-func ExampleList() { //nolint:testableexamples // Executed in the isolated mount fixture with environment-dependent paths.
+// Each line gives the mount ID, filesystem type, and mount point. A tmpfs mounted at /work could appear as follows.
+//
+//	3000000000 tmpfs /work
+func ExampleList() {
 	page := mount.ListOptions{Limit: 32}
 	mask := mount.MaskMount | mount.MaskMountPoint | mount.MaskFilesystemType
 	for {
@@ -39,7 +42,10 @@ func ExampleList() { //nolint:testableexamples // Executed in the isolated mount
 	}
 }
 
-func ExampleConfig() { //nolint:testableexamples // Executed by the isolated namespace fixture; requires mount privileges.
+// The detached mount reports its execution restriction before attachment.
+//
+//	noexec: true
+func ExampleConfig() {
 	// Run in a caller-provided isolated mount namespace with CAP_SYS_ADMIN.
 	// This example is executed by the namespace integration fixture.
 	config, err := mount.Open("tmpfs")
@@ -72,10 +78,17 @@ func ExampleConfig() { //nolint:testableexamples // Executed by the isolated nam
 		panic(err)
 	}
 
-	// The mount remains detached; closing it releases this reference.
+	attributes, err := handle.Attributes()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("noexec:", attributes&mount.NoExec != 0)
 }
 
-func ExampleHandle_Attach() { //nolint:testableexamples // Executed by the isolated namespace fixture; requires mount privileges.
+// Reading the file on the attached tmpfs returns its contents.
+//
+//	hello
+func ExampleHandle_Attach() {
 	// The caller has already isolated its mount namespace and made propagation
 	// private. This example runs only in the namespace integration fixture.
 	path, err := os.MkdirTemp("", "go-linux-mount-example-")
@@ -115,12 +128,21 @@ func ExampleHandle_Attach() { //nolint:testableexamples // Executed by the isola
 		}
 	}()
 
-	if err := os.WriteFile(filepath.Join(path, "hello"), []byte("hello\n"), 0o600); err != nil {
+	name := filepath.Join(path, "hello")
+	if err := os.WriteFile(name, []byte("hello\n"), 0o600); err != nil {
 		panic(err)
 	}
+	contents, err := os.ReadFile(name)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Print(string(contents))
 }
 
-func ExamplePick() { //nolint:testableexamples // Executed by the isolated namespace fixture; requires mount privileges.
+// After the kernel accepts the new tmpfs size, the example reports the applied setting.
+//
+//	tmpfs size set to 2m
+func ExamplePick() {
 	// Run in a caller-provided isolated mount namespace with private propagation.
 	path, err := os.MkdirTemp("", "go-linux-reconfigure-")
 	if err != nil {
@@ -158,15 +180,20 @@ func ExamplePick() { //nolint:testableexamples // Executed by the isolated names
 	}
 	defer config.Close()
 
-	if err := config.SetString("size", "2m"); err != nil {
+	const size = "2m"
+	if err := config.SetString("size", size); err != nil {
 		panic(err)
 	}
 	if err := config.Reconfigure(); err != nil {
 		panic(err)
 	}
+	fmt.Println("tmpfs size set to", size)
 }
 
-func ExamplePivotRoot() { //nolint:testableexamples // Executed by the isolated root activation fixture.
+// After switching roots and detaching the old root, the child prints its working directory.
+//
+//	/
+func ExamplePivotRoot() {
 	// Run in a dedicated mount namespace child. Make / recursively private
 	// with SetPropagation before attaching rootfs, then create an empty
 	// rootfs/old-root directory inside that mount.
@@ -182,4 +209,9 @@ func ExamplePivotRoot() { //nolint:testableexamples // Executed by the isolated 
 	if err := os.Remove("/old-root"); err != nil {
 		panic(err)
 	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(cwd)
 }

@@ -135,7 +135,11 @@ func ExampleOpen() {
 	// Output: opened cgroup v2 hierarchy
 }
 
-func ExampleGroup_MemoryStat() { //nolint:testableexamples // Executed by TestMemoryStatExample in a delegated group.
+// An empty workload with zswap accounting reports the following values. Kernels without a zswap counter omit the second line.
+//
+//	anonymous memory: 0 bytes
+//	zswap memory: 0 bytes
+func ExampleGroup_MemoryStat() {
 	// CGROUP_WORKLOAD names a group with the memory controller enabled.
 	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
 	if err != nil {
@@ -154,13 +158,23 @@ func ExampleGroup_MemoryStat() { //nolint:testableexamples // Executed by TestMe
 }
 
 func TestMemoryStatExample(t *testing.T) {
-	_, path := test.DelegatedCgroupWithPath(t)
+	group, path := test.DelegatedCgroupWithPath(t)
 	t.Setenv("CGROUP_WORKLOAD", path)
 
-	ExampleGroup_MemoryStat()
+	stats, err := group.MemoryStat()
+	require.NoError(t, err)
+	want := "anonymous memory: 0 bytes\n"
+	if _, available := stats["zswap"]; available {
+		want += "zswap memory: 0 bytes\n"
+	}
+	require.Equal(t, want, test.ExampleOutput(t, ExampleGroup_MemoryStat))
 }
 
-func ExampleGroup_PIDsPeak() { //nolint:testableexamples // Executed by TestPIDsPeakExample in a delegated group.
+// A new, empty workload reports its peak and local limit events.
+//
+//	peak tasks: 0
+//	local task limit hits: 0
+func ExampleGroup_PIDsPeak() {
 	// CGROUP_WORKLOAD names a group with the pids controller enabled.
 	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
 	if err != nil {
@@ -187,10 +201,13 @@ func TestPIDsPeakExample(t *testing.T) {
 	_, path := test.DelegatedCgroupWithPath(t)
 	t.Setenv("CGROUP_WORKLOAD", path)
 
-	ExampleGroup_PIDsPeak()
+	require.Equal(t, "peak tasks: 0\nlocal task limit hits: 0\n", test.ExampleOutput(t, ExampleGroup_PIDsPeak))
 }
 
-func ExampleGroup_SetHugeTLBMax() { //nolint:testableexamples // Executed by TestHugeTLBMaxExample in a delegated group.
+// A group with two supported huge-page sizes reports how many reservation limits it set.
+//
+//	reservation limits set: 2
+func ExampleGroup_SetHugeTLBMax() {
 	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
 	if err != nil {
 		panic(err)
@@ -207,6 +224,7 @@ func ExampleGroup_SetHugeTLBMax() { //nolint:testableexamples // Executed by Tes
 			panic(err)
 		}
 	}
+	fmt.Printf("reservation limits set: %d\n", len(sizes))
 }
 
 func TestHugeTLBMaxExample(t *testing.T) {
@@ -216,16 +234,20 @@ func TestHugeTLBMaxExample(t *testing.T) {
 	workloadPath := filepath.Join(path, "example")
 	t.Setenv("CGROUP_WORKLOAD", workloadPath)
 
-	ExampleGroup_SetHugeTLBMax()
+	output := test.ExampleOutput(t, ExampleGroup_SetHugeTLBMax)
 
 	limits := test.HugeTLBReservationLimits(t, workloadPath)
 	require.NotEmpty(t, limits)
+	require.Equal(t, fmt.Sprintf("reservation limits set: %d\n", len(limits)), output)
 	for name, limit := range limits {
 		require.Equal(t, "0", limit, "reservation limit in %s", name)
 	}
 }
 
-func ExampleGroup_Freeze() { //nolint:testableexamples // Executed in an explicitly delegated group by TestFreezeExample.
+// The worker reports the observed frozen state before the deferred thaw.
+//
+//	workload frozen
+func ExampleGroup_Freeze() {
 	// Set CGROUP_WORKLOAD to the target group. Run outside its subtree and
 	// coordinate all writes to its local freeze request until the operation ends.
 	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
@@ -264,13 +286,14 @@ func ExampleGroup_Freeze() { //nolint:testableexamples // Executed in an explici
 		panic(err)
 	}
 	// The workload is paused. Perform maintenance before the deferred thaw.
+	fmt.Println("workload frozen")
 }
 
 func TestFreezeExample(t *testing.T) {
 	group, path := test.DelegatedCgroupWithPath(t)
 	t.Setenv("CGROUP_WORKLOAD", path)
 
-	ExampleGroup_Freeze()
+	require.Equal(t, "workload frozen\n", test.ExampleOutput(t, ExampleGroup_Freeze))
 
 	require.False(t, test.Value(t, group.FreezeRequested))
 }
@@ -301,7 +324,10 @@ func waitForFrozen(group *cgroup.Group, watcher *cgroup.EventWatcher) error {
 	return nil
 }
 
-func ExampleGroup_Start() { //nolint:testableexamples // Executed in an explicit delegation by TestStartExample.
+// The command exits successfully inside the delegated group.
+//
+//	exit code: 0
+func ExampleGroup_Start() {
 	// Set CGROUP_WORKLOAD to an empty, explicitly delegated leaf with task accounting.
 	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
 	if err != nil {
@@ -318,13 +344,14 @@ func ExampleGroup_Start() { //nolint:testableexamples // Executed in an explicit
 	if err := command.Wait(); err != nil {
 		panic(err)
 	}
+	fmt.Printf("exit code: %d\n", command.ProcessState.ExitCode())
 }
 
 func TestStartExample(t *testing.T) {
 	group, path := test.DelegatedCgroupWithPath(t)
 	t.Setenv("CGROUP_WORKLOAD", path)
 
-	ExampleGroup_Start()
+	require.Equal(t, "exit code: 0\n", test.ExampleOutput(t, ExampleGroup_Start))
 
 	require.Equal(t, uint64(1), test.Value(t, group.PIDsPeak))
 }
