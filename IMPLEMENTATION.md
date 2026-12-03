@@ -1,10 +1,11 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E27 — Add owned io_uring queues and basic file I/O**.
+Next: **E28 — Add io_uring registration and cancellation**.
 
-Resume E26 by verifying its final revision in CircleCI. Confirm the native
-Linux 7.0 rootless and resource-limit jobs on amd64 and arm64, the coverage
-merge, and `wait-all` before starting E27.
+Resume E27 by verifying its final revision in CircleCI. Confirm native Linux
+7.0 rootless and io_uring jobs on amd64 and arm64, the coverage merge, and
+`wait-all` before starting E28. The required local amd64 Docker run passes on
+Linux 7.3.7.
 
 ## Objective and scope
 
@@ -39,7 +40,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E27–E29 | Proposed `uring`: asynchronous storage requests, registered resources, cancellation, linked operations, and readiness. Implement with existing bindings and liburing as reference. | New required uring/native lane exercising actual queues and GC/lifetime stress. |
+| E28–E29 | Extend `uring` for registered resources, cancellation, linked operations, and readiness. Implement with existing bindings and liburing as reference. | Required uring/native lane exercising actual queues and GC/lifetime stress. |
 | E30–E31 | Proposed `perf`: bounded workload counters/groups and sampling records. | New required perf/native lane with software events; hardware PMUs only on configured runners. |
 | E32–E33 | Proposed `bpf`: Cilium-backed cgroup network accounting and process-event tracing composed with `cgroup`, `procfs`, and `pidfd`. | New required eBPF/native lane with private networking/delegation and actual compiled program fixtures. |
 | E36–E37 | Proposed `userfaultfd`: lazy paging and selected checkpoint integration primitives. | New required fault-handling/native lane with bounded faulting children and provisioned memory-type variants. |
@@ -106,25 +107,20 @@ make verify-netlink-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-namespace-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-seccomp-notify-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-cgroup-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-uring-container image=alexfalkowski/go:5.27 arch=amd64
 ```
 
 Select the matching launcher; these are alternatives for different scopes, not a checklist to run for every item. The existing fanotify and clock-change launchers remain available for changes affecting those packages. Clock changes require an explicitly disposable VM. Container launchers perform dependency setup and can write vendor/report files; use a writable disposable checkout if necessary, without changing ownership of unrelated work.
 
 Use `kernel=supported` for local runs on any supported newer kernel. Add `kernel=7.0` on an actual Linux 7.0 host to collect exact-baseline evidence. A container image does not supply a different kernel. The rootless, Netlink, namespace, seccomp notification, cgroup, and mount CI matrices require exact Linux 7.0. All required native amd64 and arm64 matrices remain gates. New core facility lanes must also establish the Linux 7.0 baseline on both native architectures. Newer optional-feature runs supplement those results.
 
-For a new facility whose live operations do not fit the existing lanes, its first implementation item must add a repository-defined verification target and matching local/container/CI path. Future names such as `verify-uring-container` are proposals, not currently available commands. Extend `internal/testenv`, explicit profile selection, container prerequisites, `.circleci/config.yml`, script lint inputs, and `scripts/coverage-workspace` together where needed. Keep new live suites selected deliberately so ordinary rootless runs do not acquire privileges or mutate shared state. Use narrowly justified syscall permissions; do not weaken the pinned rootless profile globally to obtain a pass.
+For a new facility whose live operations do not fit the existing lanes, its first implementation item must add a repository-defined verification target and matching local/container/CI path. Extend `internal/testenv`, explicit profile selection, container prerequisites, `.circleci/config.yml`, script lint inputs, and `scripts/coverage-workspace` together where needed. Keep new live suites selected deliberately so ordinary rootless runs do not acquire privileges or mutate shared state. Use narrowly justified syscall permissions; do not weaken the pinned rootless profile globally to obtain a pass.
 
 New required native jobs must retain environment JSON, test events, JUnit, and raw atomic coverage, participate in coverage staging/merging, and gate the existing downstream workflow. Reports stay directly in `test/reports/`; use filename prefixes when retaining multiple local runs. Do not leave newly added jobs out of the coverage job's dependencies or merger facility list. A representative software/kernel scenario must run even where optional hardware or configuration-specific variants are unavailable. If no available runner can establish a promised core operation, keep that item pending and identify the required runner.
 
 ## Remaining work
 
-### New asynchronous I/O facility
-
-#### E27 — Add owned io_uring queues and basic file I/O
-
-- **Implement:** Introduce the proposed `uring` package around `io_uring_setup`, `io_uring_enter`, and negotiated shared queues. Deliver typed asynchronous file reads/writes and completion records with stable request identities, bounded queue capacity, and an explicit submit/wait interface. Any internal draining/cancellation necessary for safe close belongs here; E28 adds the caller-facing cancellation/registration operations.
-- **Contracts:** Specify SQ/CQ memory ordering, completion errno, short I/O, queue overflow, file duplication/borrowing, buffer pinning, and concurrent use. Keep kernel pointers, raw SQEs, and local descriptor integers internal. Define how close quiesces in-flight access before releasing buffers or mappings.
-- **Evidence:** Prove actual I/O, short/error completions, multiple outstanding requests, queue boundaries, descriptor lifetime, concurrent close, and cleanup. Stress GC while operations are pending. Add required native verification that performs the real syscalls and identifies seccomp/sysctl prerequisites without changing host policy. Use the [io_uring interface](https://man7.org/linux/man-pages/man7/io_uring.7.html) and upstream liburing as primary references.
+### Asynchronous I/O extensions
 
 #### E28 — Add io_uring registration and cancellation
 

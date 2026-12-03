@@ -136,6 +136,16 @@ verify-rlimit-container: export image := $(value image)
 verify-rlimit-container:
 	@bash scripts/rlimit "$$image" "$$GO_LINUX_TEST_ARCH"
 
+# Record prerequisites and run required asynchronous file I/O tests.
+verify-uring:
+	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=uring required=true | tee test/reports/environment.json'
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/uring $(MODULE)/internal/testenv" profile=uring required=true
+
+# Run required io_uring verification in a nonroot Docker container (image and native arch required).
+verify-uring-container: export image := $(value image)
+verify-uring-container:
+	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" uring
+
 # Run clock-changing timerfd tests only on a disposable VM (set clock_change=true).
 verify-timerfd: export GO_LINUX_TEST_CLOCK_CHANGE := $(clock_change)
 verify-timerfd: override export GOFLAGS := $(GOFLAGS) -tags=clockchange

@@ -11,6 +11,7 @@ import (
 )
 
 func main() {
+	testenv.RunIOUringProbeChild()
 	options, err := testenv.FromEnvironment()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

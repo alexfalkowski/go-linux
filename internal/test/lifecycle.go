@@ -5,6 +5,7 @@ package test
 import (
 	"context"
 	"errors"
+	"flag"
 	"io"
 	"os"
 	"os/exec"
@@ -15,6 +16,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+// RecordChildCoverage directs the re-executed test harness to write its
+// counters to the coverage directory inherited from the parent go test run.
+func RecordChildCoverage(t *testing.T) {
+	t.Helper()
+	directory := os.Getenv("GOCOVERDIR")
+	if testing.CoverMode() != "" && directory != "" {
+		require.NoError(t, flag.Set("test.gocoverdir", directory))
+	}
+}
 
 // Cleanup closes an owned resource after its test, allowing an earlier Close.
 func Cleanup(t *testing.T, owner io.Closer) {

@@ -52,5 +52,7 @@ its documented contract or tradeoff.
   and observation semantics.
 - [timerfd](accepted-design/timerfd.md) covers clock domains, exceptional reads,
   and readiness lifetime.
+- [uring](accepted-design/uring.md) covers queue ownership, memory ordering,
+  and completion-based buffer lifetimes.
 - [xattr](accepted-design/xattr.md) covers borrowed files, the Linux baseline
   interface, and bounded observations.

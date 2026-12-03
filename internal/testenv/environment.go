@@ -60,7 +60,7 @@ const IncludeDmemFixture DmemCoverage = 1
 
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
-	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify, sched, or rlimit coverage.
+	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify, sched, rlimit, or uring coverage.
 	Profile string
 
 	// Delegation is an explicitly supplied cgroup v2 subtree for live tests.
@@ -146,6 +146,12 @@ type Report struct {
 
 	// SeccompNotifyProbe reports discovery of SECCOMP_RET_USER_NOTIF when selected.
 	SeccompNotifyProbe string `json:"seccomp_notify_probe,omitempty"`
+
+	// IOUringProbe records the result of io_uring setup and a positional write.
+	IOUringProbe string `json:"io_uring_probe,omitempty"`
+
+	// IOUringDisabled records the observed kernel.io_uring_disabled value, when readable.
+	IOUringDisabled string `json:"io_uring_disabled,omitempty"`
 
 	// Skip explains an unavailable optional selected profile; otherwise it is empty.
 	Skip string `json:"skip,omitempty"`
@@ -245,6 +251,8 @@ func Check(options Options) (Report, error) {
 		return checkInitialUserCapability(report, options, capability.SysNice, "CAP_SYS_NICE")
 	case "rlimit":
 		return checkInitialUserCapability(report, options, capability.SysResource, "CAP_SYS_RESOURCE")
+	case "uring":
+		return checkIOUring(report, options)
 	default:
 		return checkNamespaces(report, options)
 	}
@@ -285,9 +293,9 @@ func normalize(options Options) (Options, error) {
 		options.Kernel = "supported"
 	}
 	switch options.Profile {
-	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit":
+	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring":
 	default:
-		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, or rlimit")
+		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, rlimit, or uring")
 	}
 	switch options.Architecture {
 	case "", "amd64", "arm64":
