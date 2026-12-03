@@ -46,6 +46,49 @@ func TestExampleQueue(t *testing.T) {
 	test.RequireExampleOutput(t, ExampleQueue, "true 4")
 }
 
+func ExampleQueue_SubmitCancel() { //nolint:testableexamples // TestExampleCancel selects the io_uring fixture.
+	file, err := os.CreateTemp("", "pages")
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+
+	queue, err := uring.New(1)
+	if err != nil {
+		panic(err)
+	}
+	defer queue.Close()
+
+	buffer := make([]byte, 4096)
+	readID, err := queue.SubmitReadAt(file, buffer, 0)
+	if err != nil {
+		panic(err)
+	}
+	cancelID, err := queue.SubmitCancel(readID)
+	if err != nil {
+		panic(err)
+	}
+
+	completions := make(map[uring.RequestID]uring.Completion)
+	for range 2 {
+		completion, err := queue.Wait()
+		if err != nil {
+			panic(err)
+		}
+		completions[completion.ID] = completion
+	}
+	// Each completion has its own outcome. The buffer can now be reused.
+	_, readCompleted := completions[readID]
+	_, cancelCompleted := completions[cancelID]
+	fmt.Printf("read=%t cancel=%t\n", readCompleted, cancelCompleted)
+}
+
+func TestExampleCancel(t *testing.T) {
+	test.RequireIOUring(t, testenv.CancellationIO)
+	test.RequireExampleOutput(t, ExampleQueue_SubmitCancel, "read=true cancel=true")
+}
+
 func ExampleQueue_SubmitWriteFixedAt() { //nolint:testableexamples // TestExampleFixedWrite selects the io_uring fixture.
 	file, err := os.CreateTemp("", "pages")
 	if err != nil {

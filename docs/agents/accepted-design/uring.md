@@ -15,9 +15,9 @@ Single-entry submission makes ownership transfer explicit even when enter
 fails. With SQ polling disabled, userspace can withdraw an SQE whose head
 never advanced. One mutex serializes changes by Go callers, and atomic tail
 publication and head consumption order access with the kernel. Limiting
-outstanding requests to the requested depth, including unread completions,
-puts an upper bound of one CQE per slot and avoids ring overflow for these
-single-shot operations.
+outstanding I/O to the requested depth, including unread completions, and
+reserving one cancellation slot fits within Linux's default CQ capacity of
+twice the rounded SQ depth. Each request produces one CQE.
 
 Each request duplicates the file under `RawConn.Control` and pins the buffer
 until userspace observes its terminal CQE. Kernel addresses are invisible to
@@ -26,7 +26,7 @@ an open queue cannot cause the collector to release memory the kernel may
 still access. Callers close queues explicitly to release those roots and
 kernel resources.
 
-Close drains using the same serialized completion path as Wait and can block
+Close drains using the same completion path as Wait and can block
 until the files complete. Closing the ring descriptor alone does not prove
 quiescence for a Go buffer. An enter failure during the drain leaves the ring
 available for retry and retains resources for the requests still outstanding.
@@ -47,3 +47,11 @@ retirement mechanism. Buffer updates commit only the reported prefix. File
 updates leave slot occupancy with the kernel because Linux can clear a slot
 before its replacement fails. Closing a drained queue drops all Go pins and
 lets the kernel retire the registration tables with the ring context.
+
+Cancellation uses a separate SQE and request ID so callers receive the kernel
+outcome for both requests. The queue releases resources only when it consumes
+the I/O's terminal CQE, which keeps a successful or refused cancellation from
+changing buffer or file ownership. The completion consumer keeps the queue's
+descriptor and mappings open while it waits in the kernel. The submission lock can
+then admit a cancellation from another goroutine during Wait or Close while
+preserving the serialization of ordinary I/O and table operations.

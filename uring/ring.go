@@ -21,6 +21,7 @@ const (
 	sqeAsync       = 1 << 4
 	opReadFixed    = 4
 	opWriteFixed   = 5
+	opAsyncCancel  = 14
 	opRead         = 22
 	opWrite        = 23
 	offSQRing      = 0
@@ -86,6 +87,7 @@ type ring struct {
 	fd              int
 	sqMask, cqMask  uint32
 	fixedIOProbed   bool
+	cancelProbed    bool
 }
 
 func openRing(depth uint32) (ring, error) {
@@ -110,6 +112,8 @@ func mapRing(fd int, params ringParams) (ring, error) {
 
 	// With NO_SQARRAY the one shared mapping ends with the CQ entries.
 	// SQEs live in their own mapping. Entry counts are powers of two.
+	// Linux defaults to twice as many CQ entries as SQ entries, enough
+	// for one completion per I/O slot and the separate cancellation slot.
 	cqeOffset := params.cq.entries
 	cqBytes := int(cqeOffset) + int(params.cqEntries)*int(unsafe.Sizeof(completionEntry{}))
 	sqeBytes := int(params.sqEntries) * int(unsafe.Sizeof(submissionEntry{}))

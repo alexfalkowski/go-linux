@@ -391,16 +391,24 @@ capabilities as a nonroot user. The kernel's existing io_uring policy also
 applies. On an ordinary-user runner that permits the same syscalls, run
 `make verify-uring arch=amd64` directly.
 The environment report includes the observed `io_uring_disabled` setting and
-the outcome of completing ordinary and fixed writes to a temporary file.
+the outcome of ordinary and fixed writes to a temporary file and a
+cancellation issued after the target completes.
 The probe runs in a child with a five-second deadline. The parent reaps it and
 removes the temporary file even after a timeout. A timeout fails verification.
 The required lane tests partial buffer updates with a read-only replacement,
 locked-memory exhaustion in a child, and ordinary writes when registration
-is denied. In optional package runs, ordinary scenarios probe only a positional
-write. Fixed scenarios also probe a registered write. If the runner denies
-registration, only fixed scenarios skip. The full environment check probes
-both operations, and `make verify-uring` requires both to succeed. File I/O,
-memory limit, timeout, and cleanup errors fail the selected probe.
+is denied. It also exercises cancellation at depth one with a waiter already
+blocked in the kernel. A bounded nonroot child temporarily lowers its soft
+`RLIMIT_NPROC` to delay creation of the I/O worker and restores the limit after
+submitting cancellation. If Go reports that the limit prevented OS thread
+creation, the parent can start up to two fresh children. One child must
+observe the blocked wait, collect both terminal completions, and verify
+descriptor cleanup after garbage collection.
+In optional package runs, ordinary scenarios probe only a positional write.
+Fixed and cancellation scenarios probe their respective additional operations.
+If the runner denies registration, those scenarios skip. The full environment
+check requires all three operations to pass. File I/O, memory limit, timeout,
+and cleanup errors fail the selected probe.
 Direct `make specs package=uring profile=uring` runs also check the selected
 architecture and kernel. CI requests exact Linux 7.0 on native amd64 and arm64
 and merges both coverage profiles.
@@ -520,7 +528,9 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `rlimit` resource limits and atomic replacement | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native and emulated amd64 | Rootless container with the pinned Moby profile and a disposable guest with initial-user-namespace CAP_SYS_RESOURCE | The rootless suite verifies a real `EMFILE`, atomic predecessor values, and unprivileged denials with race detection. The guest also verifies raising a hard limit and round-tripping a finite value above the signed range and the unlimited sentinel. Reports use `test/reports/e26-rlimit-rootless-*` and `test/reports/e26-rlimit-guest-*`. |
 | `rlimit` resource limits and atomic replacement baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated resource-limit profiles | For `2346658`, each report records 13 passes. The hard-limit raise is selected in the isolated profile, and different-UID refusal is selected in the rootless profile. The coverage merge and `wait-all` pass. [CircleCI workflow](https://app.circleci.com/workflow/a2ad4cf2-d2fe-4de6-9c67-2f9f2032a00e). |
 | `uring` positional I/O baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless jobs and both isolated jobs pass for `edf6fa3`. The coverage merge and `wait-all` pass. [amd64 io_uring](https://circleci.com/gh/alexfalkowski/go-linux/3653), [arm64 io_uring](https://circleci.com/gh/alexfalkowski/go-linux/3655), [CircleCI workflow](https://app.circleci.com/workflow/54cd7c30-eadb-4919-80f1-dafd201e2263). |
+| `uring` fixed file and buffer registration baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `7c12845`, along with the coverage merge and `wait-all`. [CircleCI workflow](https://app.circleci.com/workflow/8f505612-b69a-44f5-81ee-9103072c4ca4). |
 | `uring` asynchronous positional I/O | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile, no capabilities, `io_uring_disabled=0` | All 15 queue cases pass with race detection, including reuse after refusal and retry after a partial unmap. The prerequisite suite verifies timeout cleanup and syscall-denial policy. Its namespace-only scheduling test is unselected. |
+| `uring` request cancellation | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile, no capabilities, `io_uring_disabled=0` | All 40 queue cases pass with race detection, including cancellation while Wait blocks at full I/O depth and retention of the target buffer and file reference until its completion is consumed. The prerequisite suite passes 37 cases and leaves one namespace-only scheduling case unselected. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

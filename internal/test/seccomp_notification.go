@@ -148,6 +148,19 @@ func RunNotificationTarget(t *testing.T) {
 
 	threadID := LockThread()
 	require.Equal(t, byte('!'), ChildMarker(t, os.Stdin))
+
+	// A handled signal can restart the intercepted syscall with a new ID
+	// while the supervisor is still checking the first one. Keep this
+	// fixture's single call pending. The parent can still kill the child.
+	var blocked, previous unix.Sigset_t
+	for i := range blocked.Val {
+		blocked.Val[i] = ^blocked.Val[i]
+	}
+	require.NoError(t, unix.PthreadSigmask(unix.SIG_BLOCK, &blocked, &previous))
+	defer func() {
+		require.NoError(t, unix.PthreadSigmask(unix.SIG_SETMASK, &previous, nil))
+	}()
+
 	result := NotificationResult{ThreadID: threadID}
 	if marker == notificationTarget {
 		value, _, errno := unix.Syscall(unix.SYS_GETPGID, uintptr(os.Getpid()), 0, 0)

@@ -13,7 +13,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ErrQueueFull means all request slots are occupied. Wait frees a slot.
+// ErrQueueFull means the requested kind of submission has no free slot.
+// Wait frees the slot when it returns the completion that occupies it.
 var ErrQueueFull = errors.New("io_uring queue is full")
 
 // ErrNoPending means the queue has no outstanding completion to wait for.
@@ -22,19 +23,21 @@ var ErrNoPending = errors.New("io_uring queue has no pending requests")
 // RequestID identifies one request within its queue. A failed submission returns zero.
 type RequestID uint64
 
-// Completion contains the outcome of one terminal file operation.
+// Completion contains the outcome of one terminal request.
 type Completion struct {
 	// Err preserves a failed operation's Linux errno and any file-reference
 	// close error. A positive short transfer can have a nil Err.
 	Err error
-	// ID identifies the request whose buffer is available again.
+	// ID identifies the request that completed. For I/O, its buffer is available again.
 	ID RequestID
 	// N is the number of bytes transferred. Zero can indicate end of file.
+	// Cancellation completions have a zero N.
 	N int
 }
 
-// New opens a queue with room for depth outstanding requests, including
-// completions the caller has yet to read. Depth must be between 1 and 32768.
+// New opens a queue with room for depth outstanding I/O requests and one
+// cancellation request, including completions the caller has yet to read.
+// Depth must be between 1 and 32768.
 func New(depth int) (*Queue, error) {
 	if depth <= 0 || depth > maxDepth {
 		return nil, os.ErrInvalid
@@ -50,16 +53,18 @@ func New(depth int) (*Queue, error) {
 
 // Queue owns an io_uring descriptor and its mappings. Use it through a
 // pointer and close it explicitly. Its zero value returns os.ErrInvalid.
-// Operations are safe for concurrent use and serialize, including while
-// Wait or Close blocks for a kernel completion.
+// Operations are safe for concurrent use and serialize. SubmitCancel can
+// submit while Wait or Close is blocked for a kernel completion.
 type Queue struct {
 	pending      map[RequestID]*request
 	buffers      []*fixedBuffer
 	ring         ring
 	nextID       RequestID
+	cancelID     RequestID
 	depth        int
 	files        int
 	fixedPending int
+	ioMu         sync.Mutex
 	mu           sync.Mutex
 }
 
@@ -83,17 +88,59 @@ func (q *Queue) SubmitWriteAt(file *os.File, buffer []byte, offset int64) (Reque
 	return q.submit(file, buffer, offset, opWrite, unix.RWF_NOAPPEND)
 }
 
-// Wait consumes the next available completion in kernel completion order.
-// It blocks while requests are pending and none has completed. A syscall
-// error leaves outstanding requests and their buffers owned by the queue.
-func (q *Queue) Wait() (Completion, error) {
+// SubmitCancel asks Linux to cancel a request by its queue-local ID.
+// It requires a nonzero target and probes the cancellation opcode on first use.
+// An accepted cancellation occupies its own slot until its completion is
+// consumed. SubmitCancel returns ErrQueueFull while that slot is occupied,
+// even if there is room for more I/O.
+//
+// Wait reports the cancellation and the target separately. A target that has
+// already completed can yield ENOENT for the cancellation. Linux can also
+// report EALREADY if cancellation could not stop a running operation. Keep
+// the target's buffer available to the kernel until the target's completion
+// is consumed or Close finishes draining the queue.
+func (q *Queue) SubmitCancel(target RequestID) (RequestID, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
 	if err := q.checkOpen(); err != nil {
+		return 0, err
+	}
+	if target == 0 {
+		return 0, os.ErrInvalid
+	}
+	if q.cancelID != 0 {
+		return 0, ErrQueueFull
+	}
+	if q.nextID == math.MaxUint64 {
+		return 0, unix.EOVERFLOW
+	}
+	if !q.ring.cancelProbed {
+		if err := q.ring.probeOpcodes(opAsyncCancel); err != nil {
+			return 0, err
+		}
+		q.ring.cancelProbed = true
+	}
+
+	id, err := q.submitEntry(submissionEntry{opcode: opAsyncCancel, fd: -1, address: uint64(target)})
+	if err != nil {
+		return 0, err
+	}
+	q.cancelID = id
+	return id, nil
+}
+
+// Wait consumes the next available completion in kernel completion order.
+// It blocks while requests are pending and none has completed. A syscall
+// error leaves outstanding requests and their buffers owned by the queue.
+func (q *Queue) Wait() (Completion, error) {
+	q.lockIO()
+	defer q.unlockIO()
+
+	if err := q.checkOpen(); err != nil {
 		return Completion{}, err
 	}
-	if len(q.pending) == 0 {
+	if !q.hasPending() {
 		return Completion{}, ErrNoPending
 	}
 
@@ -116,15 +163,15 @@ func (q *Queue) Wait() (Completion, error) {
 // Close can be retried. Once drained, the queue rejects further I/O. If an
 // unmap fails, retry Close to release the remaining mappings.
 func (q *Queue) Close() error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.lockIO()
+	defer q.unlockIO()
 
 	if q.ring.entries == nil && q.ring.shared == nil {
 		return q.checkOpen()
 	}
 
 	var cleanupErr error
-	for len(q.pending) != 0 {
+	for q.hasPending() {
 		_, releaseErr, err := q.reap()
 		if err != nil {
 			return errors.Join(cleanupErr, err)
@@ -140,8 +187,8 @@ func (q *Queue) Close() error {
 }
 
 func (q *Queue) submit(file *os.File, buffer []byte, offset int64, operation uint8, flags uint32) (RequestID, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.lockIO()
+	defer q.unlockIO()
 
 	if err := q.checkOpen(); err != nil {
 		return 0, err
@@ -186,6 +233,15 @@ func (q *Queue) checkCapacity() error {
 }
 
 func (q *Queue) enqueue(entry submissionEntry, req *request) (RequestID, error) {
+	id, err := q.submitEntry(entry)
+	if err != nil {
+		return 0, err
+	}
+	q.pending[id] = req
+	return id, nil
+}
+
+func (q *Queue) submitEntry(entry submissionEntry) (RequestID, error) {
 	id := q.nextID + 1
 	entry.userData = uint64(id)
 	if err := q.ring.submit(entry); err != nil {
@@ -193,8 +249,23 @@ func (q *Queue) enqueue(entry submissionEntry, req *request) (RequestID, error) 
 	}
 
 	q.nextID = id
-	q.pending[id] = req
 	return id, nil
+}
+
+// Only cancellation bypasses ioMu. Holding it protects the ring and preserves
+// I/O and table serialization when reap releases mu for a kernel wait.
+func (q *Queue) lockIO() {
+	q.ioMu.Lock()
+	q.mu.Lock()
+}
+
+func (q *Queue) unlockIO() {
+	q.mu.Unlock()
+	q.ioMu.Unlock()
+}
+
+func (q *Queue) hasPending() bool {
+	return len(q.pending) != 0 || q.cancelID != 0
 }
 
 func (q *Queue) checkOpen() error {
@@ -208,12 +279,18 @@ func (q *Queue) checkOpen() error {
 }
 
 func (q *Queue) reap() (completionEntry, error, error) {
+	q.mu.Unlock()
 	entry, err := q.ring.nextCompletion()
+	q.mu.Lock()
 	if err != nil {
 		return completionEntry{}, nil, err
 	}
 
 	id := RequestID(entry.userData)
+	if id == q.cancelID && id != 0 {
+		q.cancelID = 0
+		return entry, nil, nil
+	}
 	req, found := q.pending[id]
 	if !found {
 		return completionEntry{}, nil, os.NewSyscallError("io_uring completion ID", unix.EIO)
