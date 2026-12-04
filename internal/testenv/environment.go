@@ -19,6 +19,7 @@ import (
 	"github.com/alexfalkowski/go-linux/v2/capability"
 	"github.com/alexfalkowski/go-linux/v2/cgroup"
 	"github.com/alexfalkowski/go-linux/v2/seccomp"
+	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
 	"golang.org/x/sys/unix"
 )
 
@@ -60,6 +61,10 @@ const IncludeDmemFixture DmemCoverage = 1
 
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
+	// UserfaultFDFeatures selects the features needed by an optional userfaultfd
+	// test. A nil mask or a required run probes the full suite.
+	UserfaultFDFeatures *userfaultfd.Features
+
 	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify, sched, rlimit, uring, perf, or userfaultfd coverage.
 	Profile string
 
@@ -163,7 +168,7 @@ type Report struct {
 	// PerfEventParanoid records the observed kernel.perf_event_paranoid value, when readable.
 	PerfEventParanoid string `json:"perf_event_paranoid,omitempty"`
 
-	// UserfaultFDProbe records user-mode creation, negotiation, and anonymous registration.
+	// UserfaultFDProbe records user-mode creation, negotiation, and private and shared registration.
 	UserfaultFDProbe string `json:"userfaultfd_probe,omitempty"`
 
 	// Skip explains an unavailable optional selected profile; otherwise it is empty.

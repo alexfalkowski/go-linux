@@ -1,4 +1,4 @@
-# Handle missing pages with userfaultfd
+# Resolve page faults with userfaultfd
 
 Use `userfaultfd` to restore pages from a checkpoint into a [mapping](mmap.md).
 For ordinary Go readers, populate each page with `Copy` or `Zero` before
@@ -40,19 +40,60 @@ The mapping must stay at the same address throughout registration. Coordinate
 pages. Keep the resolver, its stack, and its source data outside unresolved
 mappings. A source slice must stay readable and unchanged throughout `Copy`.
 Linux determines backing eligibility and reports allowed resolution operations
-through `Registration.Operations`. The required suite exercises private
-anonymous memory. Backing-specific alignment and restrictions still apply to
-other Linux-supported mappings.
+through `Registration.Operations`.
+
+## Track writes and map cached pages
+
+- Call `RegisterWithModes` with `userfaultfd.WriteProtect` to monitor writes.
+  `WriteProtect` marks a range. A fault with `FaultWriteProtected` can be
+  resolved with `ClearWriteProtection` after recording or copying the old
+  contents. With `DontWake`, call `Wake` when the writer can resume. A failed
+  protection ioctl can leave part of its range changed.
+- Request `WriteProtectUnpopulated` at `New` to mark unpopulated private
+  anonymous pages too. With `Missing` also registered, a write to an
+  unpopulated anonymous page reports a missing fault first. Shmem and
+  hugetlb mark unpopulated pages by default. Request `WriteProtectShmemHugetlb`
+  to require support for protection on those backings.
+- Register a shmem or hugetlb range with `userfaultfd.Minor` to intercept
+  accesses to backing pages already in the cache. Seed the backing outside
+  the registered view, for example through `WriteAt` on the same memfd.
+  Resolve `FaultMinor` with `Continue`. A successful call maps existing
+  contents, and an error can include bytes mapped before the failure.
+  [Executable shmem example](../userfaultfd/example_test.go).
+
+Combine modes with `|` when the resolver handles multiple fault types. With
+`WriteProtect` also registered, pass `ResolveWriteProtected` to `Copy` or
+`Continue` to establish protection atomically with the new page-table entry.
+An access that resumed after population can then report a write-protect fault.
+For example, a write to a cached shmem page can first require `Continue` for
+the minor fault and then `ClearWriteProtection` for the same offset.
+
+Use `New` with the backing's required feature bits such as `MissingShmem`,
+`MissingHugetlb`, `MinorShmem`, or `MinorHugetlb` to fail negotiation when
+support is absent. The offered capabilities and each registration's operation
+mask remain separate. Use the backing huge-page size for hugetlb ranges.
+Before handing a minor-fault range to Go code, successfully unregister it.
+`Continue` installs the current page-table entry. Memory reclaim can remove
+that entry and a later read or write can fault again. To keep monitoring
+active, let Go use a separate, unregistered mapping of the same backing, or
+perform faulting accesses in a native worker. For private anonymous pages
+registered in missing mode, populate them with `Copy` or `Zero` before Go
+access, and clear write protection before Go writes. [Linux userfaultfd guide](https://docs.kernel.org/admin-guide/mm/userfaultfd.html)
 
 ## Stop workers and release resources
 
 `Unregister` removes one registration and lets its faulting threads retry
-under normal mapping rules. `Close` releases the handler's descriptor. Linux
-drops the remaining registrations and wakes their waiters when the last
-reference to the userfaultfd is closed. A forked child can keep the parent's
-faults pending until it closes its inherited descriptor, successfully execs,
-or exits. If the child may keep running, unregister the ranges before closing
-the handler. [userfaultfd(2)](https://man7.org/linux/man-pages/man2/userfaultfd.2.html)
+under normal mapping rules. If it returns a `UFFDIO_WAKE` error, the
+registration has already been removed and an unread fault may still be queued.
+The handler closes itself and retires all its registrations. Release any
+inherited descriptor references before joining workers that are still waiting.
+Use a new handler for subsequent registrations.
+
+`Close` releases the handler's descriptor. Linux drops the remaining
+registrations and wakes waiters when the last reference to the userfaultfd
+is closed. A forked child can keep the parent's faults pending until it
+closes its inherited descriptor, successfully execs, or exits. If the child
+may keep running, unregister the ranges before closing the handler. [userfaultfd(2)](https://man7.org/linux/man-pages/man2/userfaultfd.2.html)
 
 The original caller still owns each mapping. Join its workers before unmapping
 or resizing it. Retained events refer to their original token after unregister
@@ -66,9 +107,9 @@ fails, then join them before releasing their mapping.
 
 The package uses `UFFD_USER_MODE_ONLY`. The runner must permit that creation
 syscall and the relevant ioctls. Kernel-mode fault capture, descriptor transfer,
-write protection, minor faults, and fork/remap/remove/unmap events are outside
+asynchronous write protection, and fork/remap/remove/unmap events are outside
 this API. Complete process checkpoint and restore can be composed with an
-external engine. [Linux userfaultfd guide](https://docs.kernel.org/admin-guide/mm/userfaultfd.html)
+external engine.
 
 See the [required verification profile](verification.md#userfaultfd-verification)
 for runner setup.

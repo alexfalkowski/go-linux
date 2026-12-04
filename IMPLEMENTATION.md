@@ -1,10 +1,11 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E37 — Add userfaultfd write protection and further events**.
+Next: **E37a — Add userfaultfd remap, remove, and unmap events**.
 
-Resume E36 verification before starting E37. Observe the required native
-Linux 7.0 jobs on amd64 and arm64 and the coverage merge for the E36
-implementation revision. Local Linux 7.3 evidence cannot close this gate.
+Resume E37 verification before starting E37a. Observe both required native
+Linux 7.0 userfaultfd jobs and the coverage merge for the write-protection
+and minor-fault revision. The [verification limits](docs/verification-limits.md)
+record the remaining hugetlb fixture requirement.
 
 ## Objective and scope
 
@@ -37,7 +38,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E37 | Extend `userfaultfd` with write protection, minor faults, and selected mapping lifecycle events. | Required userfaultfd/native lane with bounded faulting children and provisioned memory-type variants. |
+| E37a–E37b | Extend `userfaultfd` with mapping lifecycle events and owned fork event descriptors. | Required userfaultfd/native verification with bounded children and an isolated fork fixture. |
 | E38–E39 | Proposed `keyring`: private worker keys, requests, expiry, and selected key controls. | New required keyring/native lane with private session rings and controlled request helpers when selected. |
 | E40–E41 | Proposed `mqueue`: cross-process priority messages, timing, and readiness. | New required IPC/native lane inside private IPC namespaces. |
 | E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
@@ -117,11 +118,17 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 
 ### New userspace fault handling
 
-#### E37 — Add userfaultfd write protection and further events
+#### E37a — Add userfaultfd remap, remove, and unmap events
 
-- **Implement:** Extend negotiated support for write-protect faults, minor faults, and fork/remap/remove/unmap events available for the selected memory types on the baseline. Handle child fault descriptors through typed owners with failure cleanup.
-- **Contracts:** Preserve per-memory-type feature support, event ordering, write-protect state, unpopulated-page rules, continued/woken ranges, and concurrent unregister/remap behavior. No requested feature may disappear silently during negotiation.
-- **Evidence:** Use isolated mappings and bounded faulting workers to prove actual protection/minor-fault resolution and each selected lifecycle event. Huge-page/shmem variants need suitable explicitly provisioned fixtures; document and retain missing execution evidence rather than inferring it from anonymous-memory tests.
+- **Implement:** Negotiate and report remap, remove, and unmap events available for the selected memory types on the baseline.
+- **Contracts:** Preserve event ordering, per-memory-type support, and registration identity and validity through concurrent unregister and remap. Preserve kernel distinctions between removing page contents, moving a range, and unmapping it. Fail negotiation for unavailable requested features.
+- **Evidence:** Trigger each event on isolated mappings with bounded workers and verify how it changes subsequent fault resolution. Use explicitly provisioned shmem or hugetlb variants where relevant and record missing execution evidence in the verification limits.
+
+#### E37b — Add userfaultfd fork events and child ownership
+
+- **Implement:** Negotiate and report fork events. Adopt each kernel-delivered child descriptor through a typed owner with failure cleanup.
+- **Contracts:** Preserve event ordering and the independence of parent and child address spaces, registrations, and descriptors. Keep descriptor access internal and preserve Linux's fork feature authorization and negotiation errors.
+- **Evidence:** Use a bounded fork fixture on an isolated native runner with the capability Linux requires to negotiate fork events. Prove child fault resolution, independent close, and descriptor cleanup alongside negotiation refusal under the ordinary nonroot profile.
 
 ### New key management and IPC facilities
 

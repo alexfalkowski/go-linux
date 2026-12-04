@@ -35,7 +35,7 @@ func ReadByte(address *byte) byte {
 }
 
 // WriteByte blocks signals on the native worker during the store so a signal
-// cannot independently resume the writer between a deferred zero and its Wake.
+// cannot independently resume the writer before a deferred Wake.
 func WriteByte(address *byte, value byte) error {
 	if errno := C.write_byte((*C.uchar)(address), C.uchar(value)); errno != 0 {
 		return unix.Errno(errno)

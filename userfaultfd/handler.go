@@ -15,14 +15,36 @@ import (
 )
 
 // Features is a Linux userfaultfd feature mask. Kernel reports may contain
-// bits beyond the named features. Only ThreadID and ExactAddress are accepted by New.
+// bits beyond the named features. New accepts the named bits.
 type Features uint64
+
+// WriteProtectFaults requires kernel support for synchronous write-protect faults.
+const WriteProtectFaults Features = 1 << 0
+
+// MissingHugetlb requires support for missing faults on hugetlb mappings.
+const MissingHugetlb Features = 1 << 4
+
+// MissingShmem requires support for missing faults on shared-memory mappings.
+const MissingShmem Features = 1 << 5
 
 // ThreadID includes the faulting Linux thread ID in page-fault events.
 const ThreadID Features = 1 << 8
 
+// MinorHugetlb requires support for minor faults on hugetlb mappings.
+const MinorHugetlb Features = 1 << 9
+
+// MinorShmem requires support for minor faults on shared-memory mappings.
+const MinorShmem Features = 1 << 10
+
 // ExactAddress preserves the byte offset within the faulting page in events.
 const ExactAddress Features = 1 << 11
+
+// WriteProtectShmemHugetlb requires write protection on shmem and hugetlb mappings.
+const WriteProtectShmemHugetlb Features = 1 << 12
+
+// WriteProtectUnpopulated extends write protection to unpopulated anonymous
+// pages. Shmem and hugetlb already protect unpopulated pages by default.
+const WriteProtectUnpopulated Features = 1 << 13
 
 // Operations is a Linux ioctl availability mask. Unnamed kernel bits are preserved.
 type Operations uint64
@@ -36,6 +58,12 @@ const (
 	OpCopy
 	OpZero
 )
+
+// OpWriteProtect reports that a registration can set and clear write protection.
+const OpWriteProtect Operations = 1 << 6
+
+// OpContinue reports that a registration can map existing backing pages.
+const OpContinue Operations = 1 << 7
 
 // Capabilities reports the kernel's available features and handler operations.
 // Available features include ones that were not requested or that New cannot enable.
@@ -60,11 +88,14 @@ type Handler struct {
 
 // New creates an owned handler and negotiates the Linux userfaultfd API.
 // Zero features requests page-aligned event offsets without thread IDs.
-// Unknown or unimplemented input bits match os.ErrInvalid. Kernel negotiation
-// and creation errors retain errno identity. The caller must close the handler
-// on success. Creation sets close-on-exec and requires Go poll support.
+// Unknown or unimplemented input bits match os.ErrInvalid. If any requested
+// feature is unavailable, New fails. Kernel errors retain errno identity.
+// The caller must close the handler on success. Creation sets close-on-exec
+// and requires Go poll support.
 func New(features Features) (*Handler, error) {
-	if features & ^(ThreadID|ExactAddress) != 0 {
+	const supported = ThreadID | ExactAddress | MissingHugetlb | MissingShmem |
+		WriteProtectFaults | WriteProtectShmemHugetlb | WriteProtectUnpopulated | MinorHugetlb | MinorShmem
+	if features & ^supported != 0 {
 		return nil, os.ErrInvalid
 	}
 	flags := uintptr(unix.O_NONBLOCK | unix.O_CLOEXEC | userModeOnly)
@@ -106,17 +137,28 @@ type FaultFlags uint64
 // FaultWrite indicates that a write caused the fault.
 const FaultWrite FaultFlags = 1
 
-// Event describes one missing-page fault. Offsets are relative to Registration.
-// Offset is page-aligned unless ExactAddress was enabled. PageOffset rounds
-// Offset down to the system base-page size. For hugetlb mappings, round Offset
-// down to the backing huge-page size and copy a multiple of that size.
-// ThreadID is zero unless it was requested at creation.
+// FaultWriteProtected identifies a write-protect fault. Clear protection to
+// let faulting writes retry.
+const FaultWriteProtected FaultFlags = 1 << 1
+
+// FaultMinor identifies a minor fault. Continue maps the cached backing page.
+const FaultMinor FaultFlags = 1 << 2
+
+// Event describes one page fault. Offsets are relative to Registration. When
+// neither FaultWriteProtected nor FaultMinor is set, the page is missing.
 type Event struct {
+	// Registration identifies the range at the time ReadEvent consumed the record.
 	Registration *Registration
-	Flags        FaultFlags
-	Offset       int
-	PageOffset   int
-	ThreadID     uint32
+	// Flags reports the access and fault type, including unnamed kernel bits.
+	Flags FaultFlags
+	// Offset is the byte offset within Registration. It is page-aligned unless
+	// ExactAddress was enabled. For hugetlb resolution, round down to the
+	// backing huge-page size and use a length that is a multiple of that size.
+	Offset int
+	// PageOffset rounds Offset down to the system base-page size.
+	PageOffset int
+	// ThreadID is the faulting Linux thread ID, or zero unless ThreadID was requested.
+	ThreadID uint32
 }
 
 // ReadEvent consumes one fault record. It waits for a fault, a read deadline,

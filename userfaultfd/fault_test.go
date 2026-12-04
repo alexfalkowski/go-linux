@@ -16,12 +16,13 @@ import (
 )
 
 func TestCopyResolvesFaultWithRegistrationIdentity(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	const features = userfaultfd.ThreadID | userfaultfd.ExactAddress
+	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
 	page := os.Getpagesize()
 	region := test.Anonymous(t, 3*page, mmap.Options{Protection: mmap.Read | mmap.Write})
-	handler := test.FaultHandler(t, userfaultfd.ThreadID|userfaultfd.ExactAddress)
+	handler := test.FaultHandler(t, features)
 	available := handler.Capabilities()
 	require.Equal(t, userfaultfd.ThreadID|userfaultfd.ExactAddress, available.Features&(userfaultfd.ThreadID|userfaultfd.ExactAddress))
 	require.Equal(t, userfaultfd.OpRegister|userfaultfd.OpUnregister, available.Operations&(userfaultfd.OpRegister|userfaultfd.OpUnregister))
@@ -54,7 +55,7 @@ func TestCopyResolvesFaultWithRegistrationIdentity(t *testing.T) {
 }
 
 func TestZeroWithDeferredWakeResumesWriter(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()
@@ -84,7 +85,7 @@ func TestZeroWithDeferredWakeResumesWriter(t *testing.T) {
 }
 
 func TestClosingHandlerReleasesFaultWithoutUnmapping(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()
@@ -106,7 +107,7 @@ func TestClosingHandlerReleasesFaultWithoutUnmapping(t *testing.T) {
 }
 
 func TestFaultingProcessCanExitWithPendingFault(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()
@@ -126,7 +127,7 @@ func TestFaultingProcessCanExitWithPendingFault(t *testing.T) {
 }
 
 func TestUnregisterReleasesFaultAndRetiresToken(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()
@@ -151,7 +152,7 @@ func TestUnregisterReleasesFaultAndRetiresToken(t *testing.T) {
 }
 
 func TestCopyRejectsRegisteredSourceAndAllowsRecovery(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()
@@ -175,7 +176,7 @@ func TestCopyRejectsRegisteredSourceAndAllowsRecovery(t *testing.T) {
 }
 
 func TestResolverCanCollectWhileWorkerIsFaulted(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	runtime.GOMAXPROCS(1)
