@@ -9,11 +9,12 @@ import (
 
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/mmap"
+	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRegistrationRejectsInvalidRanges(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()
@@ -39,7 +40,7 @@ func TestRegistrationRejectsInvalidRanges(t *testing.T) {
 }
 
 func TestRegistrationRejectsOverlap(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()
@@ -53,8 +54,78 @@ func TestRegistrationRejectsOverlap(t *testing.T) {
 	require.Nil(t, overlap)
 }
 
+func TestRegistrationRejectsInvalidModes(t *testing.T) {
+	if !test.UserfaultFDProcess(t, 0) {
+		return
+	}
+	page := os.Getpagesize()
+	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
+	handler := test.FaultHandler(t, 0)
+
+	for _, scenario := range []struct {
+		name  string
+		modes userfaultfd.RegistrationModes
+	}{
+		{name: "empty"},
+		{name: "unknown bit with valid mode", modes: userfaultfd.Missing | 1<<63},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			registration, err := handler.RegisterWithModes(region, 0, page, scenario.modes)
+			require.ErrorIs(t, err, os.ErrInvalid)
+			require.Nil(t, registration)
+		})
+	}
+}
+
+func TestPrivateAnonymousRegistrationRejectsMinorMode(t *testing.T) {
+	if !test.UserfaultFDProcess(t, userfaultfd.MinorShmem) {
+		return
+	}
+	page := os.Getpagesize()
+	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
+	handler := test.FaultHandler(t, userfaultfd.MinorShmem)
+
+	registration, err := handler.RegisterWithModes(region, 0, page, userfaultfd.Missing|userfaultfd.Minor)
+	require.ErrorIs(t, err, test.ErrInvalidArgument)
+	require.Nil(t, registration)
+
+	_, err = handler.Register(region, 0, page)
+	require.NoError(t, err, "a refused mode leaves the mapping available for a later registration")
+}
+
+func TestMissingRegistrationRejectsWriteProtection(t *testing.T) {
+	if !test.UserfaultFDProcess(t, userfaultfd.WriteProtectFaults) {
+		return
+	}
+	page := os.Getpagesize()
+	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
+	handler := test.FaultHandler(t, userfaultfd.WriteProtectFaults)
+	registration, err := handler.Register(region, 0, page)
+	require.NoError(t, err)
+
+	require.ErrorIs(t, registration.WriteProtect(0, page), test.ErrNotSupported)
+	copied, err := registration.Copy(0, make([]byte, page), userfaultfd.ResolveWriteProtected)
+	require.ErrorIs(t, err, test.ErrNotSupported)
+	require.Zero(t, copied)
+}
+
+func TestZeroRejectsWriteProtectedPopulation(t *testing.T) {
+	if !test.UserfaultFDProcess(t, userfaultfd.WriteProtectFaults) {
+		return
+	}
+	page := os.Getpagesize()
+	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
+	handler := test.FaultHandler(t, userfaultfd.WriteProtectFaults)
+	registration, err := handler.RegisterWithModes(region, 0, page, userfaultfd.Missing|userfaultfd.WriteProtect)
+	require.NoError(t, err)
+
+	zeroed, err := registration.Zero(0, page, userfaultfd.ResolveWriteProtected)
+	require.ErrorIs(t, err, os.ErrInvalid)
+	require.Zero(t, zeroed)
+}
+
 func TestUnregisterWaitsForPendingCopy(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()
@@ -76,7 +147,7 @@ func TestUnregisterWaitsForPendingCopy(t *testing.T) {
 }
 
 func TestCopyReportsPartialProgress(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()

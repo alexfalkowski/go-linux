@@ -12,15 +12,31 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ResolutionFlags is a mask for Copy and Zero. Zero flags wake faulting threads
-// after resolving their pages.
+// RegistrationModes selects independent fault types. Combine modes with |.
+type RegistrationModes uint64
+
+// Missing reports accesses that need a new page.
+const Missing RegistrationModes = 1 << 0
+
+// WriteProtect reports writes to pages protected through the registration.
+const WriteProtect RegistrationModes = 1 << 1
+
+// Minor reports accesses to cached backing pages without a page-table entry.
+const Minor RegistrationModes = 1 << 2
+
+// ResolutionFlags selects options for resolution. Zero flags wake faulting
+// threads after resolving their pages.
 type ResolutionFlags uint64
 
 // DontWake suppresses the ioctl's wakeup. A thread interrupted independently
-// of the ioctl can retry its fault and use the populated page.
+// of the ioctl can retry its access before an explicit Wake.
 const DontWake ResolutionFlags = 1
 
-// Registration identifies a missing-page registration in a Handler. Its methods
+// ResolveWriteProtected makes Copy or Continue install a write-protected
+// page atomically. The registration must support write protection.
+const ResolveWriteProtected ResolutionFlags = 1 << 1
+
+// Registration identifies a registered range in a Handler. Its methods
 // are safe for concurrent use. Do not copy it. Its zero value owns nothing and
 // error-returning operations match os.ErrInvalid. After Unregister or handler
 // Close, operations that change the registration match os.ErrClosed.
@@ -28,23 +44,31 @@ type Registration struct {
 	handler    *Handler
 	span       addressRange
 	operations Operations
+	modes      RegistrationModes
 }
 
-// Register subscribes to missing-page faults within an owned mapping. Offset
-// and positive length must be page-aligned and fully within region.Bytes().
-// Invalid ranges and overlaps with an existing registration on h match
-// os.ErrInvalid and EBUSY respectively. Linux determines backing eligibility
-// and reports the available resolution operations. Failed registrations return
-// nil and leave the mapping caller-owned. A kernel error that could follow
-// partial registration triggers cleanup. If cleanup fails, Register also
+// Register subscribes to missing-page faults within an owned mapping.
+// It is equivalent to RegisterWithModes with Missing.
+func (h *Handler) Register(region *mmap.Region, offset, length int) (*Registration, error) {
+	return h.RegisterWithModes(region, offset, length, Missing)
+}
+
+// RegisterWithModes subscribes to the selected faults within an owned mapping.
+// Modes must specify at least one supported bit. Offset and positive length
+// must be page-aligned and fully within region.Bytes().
+// Invalid modes or ranges match os.ErrInvalid. Overlaps with an existing
+// registration on h match EBUSY. Linux determines backing eligibility and
+// alignment, and reports the available resolution operations. Failed registrations
+// return nil and leave the mapping caller-owned. A kernel error that could follow
+// partial registration triggers cleanup. If cleanup fails, RegisterWithModes also
 // closes the handler. See [Handler.Close] for the lifetime of inherited references.
 //
-// Register borrows the mapping while the kernel registration is active.
+// The handler borrows the mapping while the kernel registration is active.
 // Coordinate its lifetime explicitly, including all calls that can move,
 // unmap, or change the registered pages. Start users after successful Register
 // and join them before unmapping, even when teardown has already released
 // the fault waiters. Pending events must not be used as proof of a live waiter.
-func (h *Handler) Register(region *mmap.Region, offset, length int) (_ *Registration, err error) {
+func (h *Handler) RegisterWithModes(region *mmap.Region, offset, length int, modes RegistrationModes) (_ *Registration, err error) {
 	h.controlMu.Lock()
 	closeFile := false
 	defer func() {
@@ -56,7 +80,8 @@ func (h *Handler) Register(region *mmap.Region, offset, length int) (_ *Registra
 	if err := h.stateError(); err != nil {
 		return nil, err
 	}
-	if region == nil {
+	validModes := modes != 0 && modes & ^(Missing|WriteProtect|Minor) == 0
+	if region == nil || !validModes {
 		return nil, os.ErrInvalid
 	}
 	data := region.Bytes()
@@ -71,13 +96,13 @@ func (h *Handler) Register(region *mmap.Region, offset, length int) (_ *Registra
 			return nil, os.NewSyscallError("UFFDIO_REGISTER", unix.EBUSY)
 		}
 	}
-	request := registerRequest{span: span, mode: registerMissing}
+	request := registerRequest{span: span, mode: modes}
 	if err := h.ioctl(ioctlRegister, unsafe.Pointer(&request)); err != nil {
 		closeFile, err = h.rollbackRegistration(span, err)
 		return nil, err
 	}
 
-	registration := &Registration{handler: h, span: span, operations: request.operations}
+	registration := &Registration{handler: h, span: span, operations: request.operations, modes: modes}
 	h.eventMu.Lock()
 	h.registrations[registration] = struct{}{}
 	h.eventMu.Unlock()
@@ -106,29 +131,44 @@ func (r *Registration) Operations() Operations {
 }
 
 // Unregister removes the registration and lets pending faults retry under
-// normal mapping rules. It leaves the mapping open. A failed ioctl leaves
-// the token active and returns the kernel error. Linux may have unregistered
-// part of the range. Closing the last reference to the handler's userfaultfd
-// drops any remaining registrations.
-// After a successful Unregister, repeated calls match os.ErrClosed.
+// normal mapping rules. It leaves the mapping open. A UFFDIO_UNREGISTER error
+// leaves the token active, even if Linux removed part of the range.
+// Once removal succeeds, repeated calls match os.ErrClosed. If the subsequent
+// UFFDIO_WAKE fails, Unregister retires every registration and closes the
+// handler, returning the wake error and any close error. Waiters can retry
+// when the last reference to the userfaultfd closes (see [Handler.Close]).
 func (r *Registration) Unregister() error {
 	if r.handler == nil {
 		return os.ErrInvalid
 	}
 	h := r.handler
 	h.controlMu.Lock()
-	defer h.controlMu.Unlock()
 
 	if err := r.stateError(); err != nil {
+		h.controlMu.Unlock()
 		return err
 	}
 	span := r.span
 	if err := h.ioctl(ioctlUnregister, unsafe.Pointer(&span)); err != nil {
+		h.controlMu.Unlock()
 		return os.NewSyscallError("UFFDIO_UNREGISTER", err)
+	}
+
+	// Linux 7.0 wakes waiters during UFFDIO_UNREGISTER only for ranges
+	// registered with Missing. Wake the other modes before reusing the range.
+	if r.modes&Missing == 0 {
+		if err := h.ioctl(ioctlWake, unsafe.Pointer(&span)); err != nil {
+			// An unread fault may still carry this address. Prevent reuse
+			// before releasing controlMu, as on a failed registration rollback.
+			h.retireRegistrations()
+			h.controlMu.Unlock()
+			return errors.Join(os.NewSyscallError("UFFDIO_WAKE", err), h.file.Close())
+		}
 	}
 	h.eventMu.Lock()
 	delete(h.registrations, r)
 	h.eventMu.Unlock()
+	h.controlMu.Unlock()
 	return nil
 }
 
@@ -139,8 +179,9 @@ func (r *Registration) Unregister() error {
 // registered with this handler. Callers must keep sources outside unresolved
 // ranges managed by other handlers as well.
 //
-// Copy and Zero return the byte progress reported by the kernel alongside any
-// error, including positive progress with EAGAIN. They do not retry mutations.
+// Copy accepts DontWake and ResolveWriteProtected. It returns the byte progress
+// reported by the kernel alongside any error, including positive progress with
+// EAGAIN. Copy does not retry mutations.
 // Unknown flags or invalid ranges match os.ErrInvalid. If the range does not
 // support the operation, the result matches EOPNOTSUPP.
 func (r *Registration) Copy(offset int, src []byte, flags ResolutionFlags) (int, error) {
@@ -151,7 +192,7 @@ func (r *Registration) Copy(offset int, src []byte, flags ResolutionFlags) (int,
 	h.controlMu.Lock()
 	defer h.controlMu.Unlock()
 
-	span, err := r.resolutionRange(offset, len(src), OpCopy, flags)
+	span, err := r.populateRange(offset, len(src), OpCopy, flags)
 	if err != nil {
 		return 0, err
 	}
@@ -171,8 +212,8 @@ func (r *Registration) Copy(offset int, src []byte, flags ResolutionFlags) (int,
 	return resolutionResult("UFFDIO_COPY", request.copied, err)
 }
 
-// Zero populates missing pages with zeros. The range, flags, progress, and
-// errors follow Copy's contract. Linux may offer Copy without Zero for a backing.
+// Zero populates missing pages with zeros. It accepts DontWake. The range,
+// progress, and errors follow Copy's contract. Hugetlb supports Copy without Zero.
 func (r *Registration) Zero(offset, length int, flags ResolutionFlags) (int, error) {
 	if r.handler == nil {
 		return 0, os.ErrInvalid
@@ -181,7 +222,7 @@ func (r *Registration) Zero(offset, length int, flags ResolutionFlags) (int, err
 	h.controlMu.Lock()
 	defer h.controlMu.Unlock()
 
-	span, err := r.resolutionRange(offset, length, OpZero, flags)
+	span, err := r.resolutionRange(offset, length, OpZero, flags & ^DontWake)
 	if err != nil {
 		return 0, err
 	}
@@ -190,8 +231,66 @@ func (r *Registration) Zero(offset, length int, flags ResolutionFlags) (int, err
 	return resolutionResult("UFFDIO_ZEROPAGE", request.zeroed, err)
 }
 
-// Wake resumes fault waiters in the page-aligned range after Copy or Zero with
-// DontWake. Wake does not populate pages. A missing page may fault again.
+// Continue maps existing backing pages in a minor-fault registration. The
+// range, flags, byte progress, and errors follow Copy's contract. Linux can
+// return EFAULT if a backing page is absent. Keep the backing pages available
+// while resolving the fault.
+func (r *Registration) Continue(offset, length int, flags ResolutionFlags) (int, error) {
+	if r.handler == nil {
+		return 0, os.ErrInvalid
+	}
+	h := r.handler
+	h.controlMu.Lock()
+	defer h.controlMu.Unlock()
+
+	span, err := r.populateRange(offset, length, OpContinue, flags)
+	if err != nil {
+		return 0, err
+	}
+	request := continueRequest{span: span, mode: flags}
+	err = h.ioctl(ioctlContinue, unsafe.Pointer(&request))
+	return resolutionResult("UFFDIO_CONTINUE", request.mapped, err)
+}
+
+// WriteProtect makes writes to the page-aligned range fault. Protection of
+// unpopulated anonymous pages requires WriteProtectUnpopulated. Shmem and
+// hugetlb protect unpopulated pages by default. Invalid ranges match
+// os.ErrInvalid, and a registration without write protection matches EOPNOTSUPP.
+// An ioctl error can leave part of the range changed.
+func (r *Registration) WriteProtect(offset, length int) error {
+	return r.writeProtect(offset, length, writeProtectModeSet, 0)
+}
+
+// ClearWriteProtection removes protection and lets writes retry. DontWake
+// defers the wakeup until Wake. The range and errors follow WriteProtect's
+// contract. Flags other than DontWake match os.ErrInvalid.
+func (r *Registration) ClearWriteProtection(offset, length int, flags ResolutionFlags) error {
+	var mode uint64
+	if flags&DontWake != 0 {
+		mode = writeProtectModeDontWake
+	}
+	return r.writeProtect(offset, length, mode, flags & ^DontWake)
+}
+
+func (r *Registration) writeProtect(offset, length int, mode uint64, invalidFlags ResolutionFlags) error {
+	if r.handler == nil {
+		return os.ErrInvalid
+	}
+	h := r.handler
+	h.controlMu.Lock()
+	defer h.controlMu.Unlock()
+
+	span, err := r.resolutionRange(offset, length, OpWriteProtect, invalidFlags)
+	if err != nil {
+		return err
+	}
+	request := writeProtectRequest{span: span, mode: mode}
+	return os.NewSyscallError("UFFDIO_WRITEPROTECT", h.ioctl(ioctlWriteProtect, unsafe.Pointer(&request)))
+}
+
+// Wake resumes fault waiters in the page-aligned range after a resolution
+// with DontWake. Wake leaves page contents and protection unchanged. An
+// unresolved access may fault again.
 func (r *Registration) Wake(offset, length int) error {
 	if r.handler == nil {
 		return os.ErrInvalid
@@ -207,15 +306,24 @@ func (r *Registration) Wake(offset, length int) error {
 	return os.NewSyscallError("UFFDIO_WAKE", h.ioctl(ioctlWake, unsafe.Pointer(&span)))
 }
 
-func (r *Registration) resolutionRange(offset, length int, operation Operations, flags ResolutionFlags) (addressRange, error) {
+// Both population ioctls use the same mode bits and require the registered
+// write-protection mode to install a protected page.
+func (r *Registration) populateRange(offset, length int, operation Operations, flags ResolutionFlags) (addressRange, error) {
+	if flags&ResolveWriteProtected != 0 {
+		operation |= OpWriteProtect
+	}
+	return r.resolutionRange(offset, length, operation, flags & ^(DontWake|ResolveWriteProtected))
+}
+
+func (r *Registration) resolutionRange(offset, length int, operations Operations, invalidFlags ResolutionFlags) (addressRange, error) {
 	if err := r.stateError(); err != nil {
 		return addressRange{}, err
 	}
 	size := int(r.span.length) //nolint:gosec // Register bounds this length to the Go slice.
-	if flags & ^DontWake != 0 || !validRange(size, offset, length) {
+	if invalidFlags != 0 || !validRange(size, offset, length) {
 		return addressRange{}, os.ErrInvalid
 	}
-	if r.operations&operation == 0 {
+	if r.operations&operations != operations {
 		return addressRange{}, unix.EOPNOTSUPP
 	}
 	start := r.span.start + uint64(offset) //nolint:gosec // validRange bounds offset to the registration.

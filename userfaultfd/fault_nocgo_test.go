@@ -11,7 +11,7 @@ import (
 )
 
 func TestNativeFaultWorkerRequiresCgo(t *testing.T) {
-	test.RequireUserfaultFD(t)
+	test.RequireUserfaultFD(t, 0)
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
 

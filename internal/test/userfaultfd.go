@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v2/memfd"
+	"github.com/alexfalkowski/go-linux/v2/mmap"
 	"github.com/alexfalkowski/go-linux/v2/seccomp"
 	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
 	"github.com/stretchr/testify/require"
@@ -19,13 +21,14 @@ import (
 const UserfaultFDSyscall = unix.SYS_USERFAULTFD
 
 // RequireUserfaultFD selects and probes the live userfaultfd profile.
-func RequireUserfaultFD(t *testing.T) {
+func RequireUserfaultFD(t *testing.T, features userfaultfd.Features) {
 	t.Helper()
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
 	if options.Profile != "userfaultfd" {
 		t.Skip("live fault scenarios require profile=userfaultfd")
 	}
+	options.UserfaultFDFeatures = &features
 	report, err := testenv.Check(options)
 	require.NoError(t, err)
 	if report.Skip != "" {
@@ -35,14 +38,14 @@ func RequireUserfaultFD(t *testing.T) {
 
 // UserfaultFDProcess reexecutes the selected test with a hard bound so a
 // stranded fault only affects the child. The child owns its mappings.
-func UserfaultFDProcess(t *testing.T) bool {
+func UserfaultFDProcess(t *testing.T, features userfaultfd.Features) bool {
 	t.Helper()
 	const marker = "userfaultfd-child"
 	if os.Args[len(os.Args)-1] == marker {
 		RecordChildCoverage(t)
 		return true
 	}
-	RequireUserfaultFD(t)
+	RequireUserfaultFD(t, features)
 	ctx, command := Command(t, t.Name(), "-test.v", "--", marker)
 	output, err := command.CombinedOutput()
 	require.NoError(t, ctx.Err(), "%s", output)
@@ -61,7 +64,19 @@ func FaultHandler(t *testing.T, features userfaultfd.Features) *userfaultfd.Hand
 	return handler
 }
 
-// StartFault starts a worker that must block on a missing page. Even after a
+// FaultFileMapping maps a test-owned memfd with no PTEs installed. The returned
+// file permits callers to populate or update the backing without faulting the view.
+func FaultFileMapping(t *testing.T, length int) (*memfd.File, *mmap.Region) {
+	t.Helper()
+	file := Memfd(t, memfd.Options{})
+	require.NoError(t, file.Truncate(int64(length)))
+	region, err := file.Map(0, length, mmap.Options{Mode: mmap.Shared, Protection: mmap.Read | mmap.Write})
+	require.NoError(t, err)
+	Cleanup(t, region)
+	return file, region
+}
+
+// StartFault starts a worker that must block on a fault. Even after a
 // failed assertion, release the fault and join the worker before unmapping.
 func StartFault[T any](t *testing.T, handler *userfaultfd.Handler, access func() T) <-chan T {
 	t.Helper()
@@ -94,5 +109,20 @@ func FaultDescriptors(t *testing.T) map[int]string {
 func RefuseFaultNegotiation(t *testing.T) {
 	t.Helper()
 	filter := SeccompErrnoFilter(t, unix.SYS_IOCTL, ErrPermissionDenied)
+	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
+}
+
+// RefuseFaultWake denies only UFFDIO_WAKE on the locked thread of a bounded child.
+func RefuseFaultWake(t *testing.T) {
+	t.Helper()
+	const wakeRequest = 0x8010aa02 // _IOR(0xaa, 0x02, struct uffdio_range) on amd64 and arm64.
+	filter := SeccompFilter(t, []seccomp.Instruction{
+		{Code: seccomp.LoadWord, K: seccomp.SyscallOffset},
+		{Code: seccomp.JumpEqual, K: unix.SYS_IOCTL, Jf: 3},
+		{Code: seccomp.LoadWord, K: seccomp.ArgumentsOffset + 8},
+		{Code: seccomp.JumpEqual, K: wakeRequest, Jf: 1},
+		{Code: seccomp.Return, K: uint32(seccomp.Errno) | uint32(unix.EACCES)},
+		{Code: seccomp.Return, K: uint32(seccomp.Allow)},
+	})
 	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
 }

@@ -30,7 +30,7 @@ func TestZeroOwners(t *testing.T) {
 }
 
 func TestNegotiationFailureClosesDescriptor(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	test.LockThread()
@@ -45,7 +45,7 @@ func TestNegotiationFailureClosesDescriptor(t *testing.T) {
 }
 
 func TestReadDeadlineInterruptsPendingEventRead(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	handler := test.FaultHandler(t, 0)
@@ -56,7 +56,7 @@ func TestReadDeadlineInterruptsPendingEventRead(t *testing.T) {
 }
 
 func TestReadDeadlineExpiresWhileCopyIsPending(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	page := os.Getpagesize()
@@ -78,7 +78,7 @@ func TestReadDeadlineExpiresWhileCopyIsPending(t *testing.T) {
 }
 
 func TestCloseInterruptsPendingEventRead(t *testing.T) {
-	if !test.UserfaultFDProcess(t) {
+	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
 	handler := test.FaultHandler(t, 0)

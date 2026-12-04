@@ -13,7 +13,8 @@ import (
 )
 
 func checkUserfaultFD(report Report, options Options) (Report, error) {
-	if err := probeUserfaultFD(); err != nil {
+	missing, err := probeUserfaultFD(options)
+	if err != nil {
 		report.UserfaultFDProbe = err.Error()
 		var call *os.SyscallError
 		creationDenied := errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) || errors.Is(err, unix.ENOSYS)
@@ -23,33 +24,69 @@ func checkUserfaultFD(report Report, options Options) (Report, error) {
 		}
 		return report, fmt.Errorf("profile=userfaultfd prerequisite: %w", err)
 	}
+	if missing != 0 {
+		report.UserfaultFDProbe = fmt.Sprintf("kernel does not offer requested feature bits %#x", missing)
+		report.Skip = "profile=userfaultfd prerequisite unavailable: " + report.UserfaultFDProbe
+		return report, nil
+	}
 	report.UserfaultFDProbe = "available"
 	return report, nil
 }
 
-func probeUserfaultFD() (err error) {
-	// Classify a creation denial before acquiring anything that needs cleanup.
-	handler, err := userfaultfd.New(userfaultfd.ThreadID | userfaultfd.ExactAddress)
+func probeUserfaultFD(options Options) (userfaultfd.Features, error) {
+	if options.UserfaultFDFeatures != nil && !options.Required() {
+		// Discover offered bits without requesting optional features. The
+		// selected scenario negotiates its own features and exercises its range.
+		handler, err := userfaultfd.New(0)
+		if err != nil {
+			return 0, err
+		}
+		missing := *options.UserfaultFDFeatures &^ handler.Capabilities().Features
+		return missing, handler.Close()
+	}
+	return 0, probeUserfaultFDRanges()
+}
+
+func probeUserfaultFDRanges() (err error) {
+	const features = userfaultfd.ThreadID | userfaultfd.ExactAddress | userfaultfd.WriteProtectFaults |
+		userfaultfd.WriteProtectUnpopulated | userfaultfd.WriteProtectShmemHugetlb |
+		userfaultfd.MissingShmem | userfaultfd.MinorShmem
+	handler, err := userfaultfd.New(features)
 	if err != nil {
 		return err
 	}
-
 	page := os.Getpagesize()
 	region, err := mmap.Anonymous(page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	if err != nil {
 		return errors.Join(err, handler.Close())
 	}
-	defer func() { err = errors.Join(err, handler.Close(), region.Close()) }()
+	shared, err := mmap.Anonymous(page, mmap.Options{Mode: mmap.Shared, Protection: mmap.Read | mmap.Write})
+	if err != nil {
+		return errors.Join(err, handler.Close(), region.Close())
+	}
+	defer func() { err = errors.Join(err, handler.Close(), shared.Close(), region.Close()) }()
 
-	registration, err := handler.Register(region, 0, page)
+	registration, err := handler.RegisterWithModes(region, 0, page, userfaultfd.Missing|userfaultfd.WriteProtect)
 	if err != nil {
 		return err
 	}
+	const required = userfaultfd.OpCopy | userfaultfd.OpZero | userfaultfd.OpWake | userfaultfd.OpWriteProtect
 	operations := registration.Operations()
-	unregisterErr := registration.Unregister()
-	const required = userfaultfd.OpCopy | userfaultfd.OpZero | userfaultfd.OpWake
 	if operations&required != required {
-		return errors.Join(fmt.Errorf("anonymous registration reports operation mask %#x, need %#x", operations, required), unregisterErr)
+		return fmt.Errorf("anonymous registration reports operation mask %#x, need %#x", operations, required)
 	}
-	return unregisterErr
+	if err := registration.Unregister(); err != nil {
+		return err
+	}
+
+	registration, err = handler.RegisterWithModes(shared, 0, page, userfaultfd.Minor|userfaultfd.WriteProtect)
+	if err != nil {
+		return err
+	}
+	const requiredShared = userfaultfd.OpContinue | userfaultfd.OpWake | userfaultfd.OpWriteProtect
+	operations = registration.Operations()
+	if operations&requiredShared != requiredShared {
+		return fmt.Errorf("shmem registration reports operation mask %#x, need %#x", operations, requiredShared)
+	}
+	return registration.Unregister()
 }

@@ -67,7 +67,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=rlimit` | Select a live hard-limit raise in a bounded child. Requires a disposable runner with initial-user-namespace CAP_SYS_RESOURCE. |
 | `profile=uring` | Select live queue tests. Ordinary I/O and polling need setup and enter. Fixed I/O, cancellation, and eventfd notifications also need register. Fixed buffers need sufficient locked memory. See [io_uring verification](#io_uring-verification). |
 | `profile=perf` | Select software counters, fixed groups, and sampling. Requires permitted userspace software events, group control, and a mappable sample ring. See [perf verification](#perf-verification). |
-| `profile=userfaultfd` | Select live user-mode missing-page faults on private anonymous mappings. See [userfaultfd verification](#userfaultfd-verification). |
+| `profile=userfaultfd` | Select live user-mode missing, write-protect, and minor faults on private anonymous or shmem mappings. See [userfaultfd verification](#userfaultfd-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -480,17 +480,22 @@ Use the native architecture of the Linux host. The container runs as a nonroot
 user with no capabilities. Its pinned syscall profile adds `userfaultfd` only
 when `UFFD_USER_MODE_ONLY` is set. Neither route changes host sysctls. The
 required prerequisite report checks creation, API negotiation, and the
-resolution operations advertised for a private anonymous mapping.
+resolution operations advertised for private anonymous and shmem mappings.
+Optional package tests check the kernel's offered features for each scenario.
+An absent feature skips that scenario. A negotiation or range operation
+that fails after the feature check still fails the test.
 
 The race-enabled suite uses bounded children and a cgo test worker to fault
 on test-owned mappings. It runs Go garbage collection with a fault pending
-and verifies fault identity, copy, zero, deferred wake, partial progress,
+and verifies fault identity, copy, zero, continue, synchronous write
+protection, unpopulated-page behavior, deferred wake, partial progress,
 unregister, close, and process exit. Two concurrency tests use thread-local
 seccomp notifications to hold a copy ioctl pending while a read deadline
 expires or a registration is being retired. The ordinary rootless profile runs
 argument and runner-denial coverage and leaves live faults unselected. Reports
 are written directly to `test/reports/`. CI requires Linux 7.0 on native amd64
 and arm64 and merges both `userfaultfd-<arch>` coverage partitions.
+See the [verification limits](verification-limits.md) for hugetlb fixtures.
 
 ## Sysfs verification
 
@@ -620,6 +625,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `perf` software counters and groups baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required Docker perf profile with `CAP_PERFMON` and `perf_event_paranoid=4` | The merge revision `59bb4e1` passed both perf and rootless jobs, coverage merge, and `wait-all`. [amd64 perf](https://circleci.com/gh/alexfalkowski/go-linux/4132), [arm64 perf](https://circleci.com/gh/alexfalkowski/go-linux/4134), [workflow](https://app.circleci.com/workflow/3fc11d27-8633-47a3-b0b9-58ceceeb85ae). |
 | `perf` software sampling | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot Docker perf profile with empty capability sets and `perf_event_paranoid=2` | All 71 perf cases and 37 prerequisite cases passed with race detection, including event shutdown and retry after a failed unmap. Two unrelated profile cases were unselected. Reports use `test/reports/e31-perf-followup-*`. |
 | `userfaultfd` missing-page resolution | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell with `GOMAXPROCS=1` and required nonroot Docker profile with empty capability sets | All 18 userfaultfd cases passed with race detection in both environments, including garbage collection with a pending fault and deadline expiry during a pending copy. Two unrelated prerequisite tests were unselected. Docker reports use `test/reports/e36-review-userfaultfd-*`. |
+| `userfaultfd` missing-page resolution baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required nonroot Docker userfaultfd profile | Each job reports all 18 userfaultfd cases passing for `cfcc379`. Both coverage partitions merged successfully. [amd64 userfaultfd](https://circleci.com/gh/alexfalkowski/go-linux/4476), [arm64 userfaultfd](https://circleci.com/gh/alexfalkowski/go-linux/4458), [coverage](https://app.circleci.com/workflow/38eb12f4-065f-4ddf-9a81-636464faf4a7/job/2aa3d77b-a9ab-4209-b559-b4243774d324). |
+| `userfaultfd` write protection and minor faults | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot Docker userfaultfd profile with empty capability sets, run from a writable disposable source copy | All 35 userfaultfd cases and 40 prerequisite cases pass with race detection. They cover protected copy, unpopulated private and shmem pages, memfd-backed continuation, deferred wakeup, partial progress, and handler closure when the unregister wake is denied. The two successful-unregister regressions also passed before the explicit wake on this kernel. Two unrelated profile cases were unselected. Reports use `test/reports/e37-revision-userfaultfd-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

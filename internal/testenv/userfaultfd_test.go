@@ -8,6 +8,7 @@ import (
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
 	"github.com/alexfalkowski/go-linux/v2/seccomp"
+	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,4 +28,29 @@ func TestUserfaultFDOpenDenialSkipsOnlyOptionalVerification(t *testing.T) {
 	required, err := testenv.Check(testenv.Options{Profile: "userfaultfd", Prerequisites: testenv.FailUnavailable})
 	require.ErrorIs(t, err, test.ErrPermissionDenied)
 	require.Empty(t, required.Skip)
+}
+
+func TestOptionalMissingPageProbeWorksWithoutWriteProtectionWake(t *testing.T) {
+	if !test.UserfaultFDProcess(t, 0) {
+		return
+	}
+	test.LockThread()
+	test.RefuseFaultWake(t)
+
+	var features userfaultfd.Features
+	options := testenv.Options{Profile: "userfaultfd", UserfaultFDFeatures: &features}
+	optional, err := testenv.Check(options)
+	require.NoError(t, err)
+	require.Empty(t, optional.Skip)
+}
+
+func TestOptionalUserfaultFDProbeSkipsUnofferedFeatures(t *testing.T) {
+	test.RequireUserfaultFD(t, 0)
+	handler := test.FaultHandler(t, 0)
+	unavailable := ^handler.Capabilities().Features
+	require.NotZero(t, unavailable)
+
+	report, err := testenv.Check(testenv.Options{Profile: "userfaultfd", UserfaultFDFeatures: &unavailable})
+	require.NoError(t, err)
+	require.Contains(t, report.Skip, "kernel does not offer requested feature bits")
 }

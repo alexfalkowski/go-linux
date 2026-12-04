@@ -28,6 +28,9 @@ const ErrWouldBlock = syscall.EWOULDBLOCK
 // ErrBadDescriptor preserves Linux EBADF for exact error assertions.
 const ErrBadDescriptor = syscall.EBADF
 
+// ErrBadAddress preserves Linux EFAULT for exact error assertions.
+const ErrBadAddress = syscall.EFAULT
+
 // ErrBusy preserves Linux EBUSY for exact error assertions.
 const ErrBusy = syscall.EBUSY
 

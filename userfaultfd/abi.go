@@ -12,22 +12,28 @@ import (
 // Linux 7.0 userfaultfd UAPI. x/sys provides the syscall numbers, but does
 // not define these ioctl payloads. Supported architectures use asm-generic ioctl encoding.
 const (
-	apiVersion      = 0xaa
-	userModeOnly    = 1
-	registerMissing = 1
-	pageFaultEvent  = 0x12
-	eventSize       = 32
+	apiVersion     = 0xaa
+	userModeOnly   = 1
+	pageFaultEvent = 0x12
+	eventSize      = 32
 
 	ioctlRead  = 2 << 30
 	ioctlWrite = 1 << 30
 	ioctlType  = apiVersion << 8
 
-	ioctlAPI        = ioctlRead | ioctlWrite | ioctlType | 0x3f | unsafe.Sizeof(apiRequest{})<<16
-	ioctlRegister   = ioctlRead | ioctlWrite | ioctlType | unsafe.Sizeof(registerRequest{})<<16
-	ioctlUnregister = ioctlRead | ioctlType | 0x01 | unsafe.Sizeof(addressRange{})<<16
-	ioctlWake       = ioctlRead | ioctlType | 0x02 | unsafe.Sizeof(addressRange{})<<16
-	ioctlCopy       = ioctlRead | ioctlWrite | ioctlType | 0x03 | unsafe.Sizeof(copyRequest{})<<16
-	ioctlZero       = ioctlRead | ioctlWrite | ioctlType | 0x04 | unsafe.Sizeof(zeroRequest{})<<16
+	ioctlAPI          = ioctlRead | ioctlWrite | ioctlType | 0x3f | unsafe.Sizeof(apiRequest{})<<16
+	ioctlRegister     = ioctlRead | ioctlWrite | ioctlType | unsafe.Sizeof(registerRequest{})<<16
+	ioctlUnregister   = ioctlRead | ioctlType | 0x01 | unsafe.Sizeof(addressRange{})<<16
+	ioctlWake         = ioctlRead | ioctlType | 0x02 | unsafe.Sizeof(addressRange{})<<16
+	ioctlCopy         = ioctlRead | ioctlWrite | ioctlType | 0x03 | unsafe.Sizeof(copyRequest{})<<16
+	ioctlZero         = ioctlRead | ioctlWrite | ioctlType | 0x04 | unsafe.Sizeof(zeroRequest{})<<16
+	ioctlWriteProtect = ioctlRead | ioctlWrite | ioctlType | 0x06 | unsafe.Sizeof(writeProtectRequest{})<<16
+	ioctlContinue     = ioctlRead | ioctlWrite | ioctlType | 0x07 | unsafe.Sizeof(continueRequest{})<<16
+)
+
+const (
+	writeProtectModeSet      = 1 << 0
+	writeProtectModeDontWake = 1 << 1
 )
 
 type apiRequest struct {
@@ -47,7 +53,7 @@ func (r addressRange) overlaps(other addressRange) bool {
 
 type registerRequest struct {
 	span       addressRange
-	mode       uint64
+	mode       RegistrationModes
 	operations Operations
 }
 
@@ -63,6 +69,17 @@ type zeroRequest struct {
 	span   addressRange
 	mode   ResolutionFlags
 	zeroed int64
+}
+
+type writeProtectRequest struct {
+	span addressRange
+	mode uint64
+}
+
+type continueRequest struct {
+	span   addressRange
+	mode   ResolutionFlags
+	mapped int64
 }
 
 func ioctl(fd, request uintptr, data unsafe.Pointer) error {
