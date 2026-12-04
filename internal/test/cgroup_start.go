@@ -10,8 +10,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/seccomp"
-	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
 
@@ -46,37 +44,7 @@ func PauseAtClone3(t *testing.T, start func() error) func() error {
 	runtime.GOMAXPROCS(max(2, runtime.GOMAXPROCS(0)))
 	debug.SetGCPercent(-1)
 
-	filter := SeccompSyscallFilter(t, unix.SYS_CLONE3, uint32(seccomp.Notify))
-	ready := make(chan ReadResult[*seccomp.Listener], 1)
-	started := make(chan error, 1)
-	go func() {
-		defer close(started)
-		LockThread()
-		listener, err := filter.Listen(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges})
-		if err != nil {
-			ready <- ReadResult[*seccomp.Listener]{Err: err}
-			return
-		}
-		ready <- ReadResult[*seccomp.Listener]{Value: listener}
-		started <- start()
-	}()
-
-	owner := Receive(t, ready)
-	require.NoError(t, owner.Err)
-	listener := owner.Value
-	// Closing the listener releases a pending clone if an assertion fails.
-	t.Cleanup(func() { _ = Receive(t, started) })
-	Cleanup(t, listener)
-	request, err := listener.Receive()
-	require.NoError(t, err)
-
-	return func() error {
-		t.Helper()
-		require.NoError(t, listener.Continue(request.ID))
-		err := Receive(t, started)
-		require.NoError(t, listener.Close())
-		return err
-	}
+	return pauseAtSyscall(t, unix.SYS_CLONE3, start)
 }
 
 // CleanupCommand reaps a started command if a test stops before waiting for it.

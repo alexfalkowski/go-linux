@@ -56,5 +56,7 @@ its documented contract or tradeoff.
   and readiness lifetime.
 - [uring](accepted-design/uring.md) covers queue ownership, memory ordering,
   and completion-based buffer lifetimes.
+- [userfaultfd](accepted-design/userfaultfd.md) covers borrowed mapping
+  lifetimes, registration identity, and cooperative fault resolution.
 - [xattr](accepted-design/xattr.md) covers borrowed files, the Linux baseline
   interface, and bounded observations.
