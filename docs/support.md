@@ -38,6 +38,7 @@ All rows assume the supported platform/toolchain and permission for the relevant
 | [rlimit](rlimit.md) | Target credentials or authority in its user namespace. Raising a hard limit requires initial-user-namespace CAP_SYS_RESOURCE. |
 | [uring](uring.md) | An enabled io_uring facility, permitted setup and enter syscalls, and files supporting the requested operations. Fixed I/O, cancellation, and eventfd notifications need the register syscall. Fixed buffers also need sufficient locked memory. |
 | [perf](perf.md) | A permitted `perf_event_open` under the runner's syscall policy and `perf_event_paranoid` setting. Hardware and raw events require a compatible PMU. |
+| [bpf](bpf.md) | BPF syscalls permitted, compatible compiled ELF and any required kernel BTF, and authority to load and attach cgroup socket-buffer programs |
 | [capability](capability.md) | Thread credential operations permitted; bounding-set drops require CAP_SETPCAP, and existing permitted/inheritable sets constrain transitions |
 | [seccomp](seccomp.md) | Kernel filter support and either no-new-privileges or applicable CAP_SYS_ADMIN; policies must accommodate the workload and Go runtime |
 | [landlock](landlock.md) | Landlock enabled and the ABI required by selected rights/synchronization; enforcement uses no-new-privileges or applicable authority |
@@ -47,7 +48,7 @@ Use a dedicated locked goroutine and bounded subprocess where the package guide 
 
 ## Coverage index
 
-This index describes the 26 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed contract is callable; it does not mean every Linux interface in that family is wrapped. **Partial** identifies missing mechanisms needed to extend those scenarios. **Absent** means this module has no public operation for the capability. **Externally supplied** and **excluded** boundaries appear below. Detailed operations, accepted flags, returned fields, and omissions belong to the linked usage guides.
+This index describes the 27 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed contract is callable. **Partial** identifies missing mechanisms needed to extend those scenarios. **Absent** means this module has no public operation for the capability. **Externally supplied** and **excluded** boundaries appear below. Detailed operations, accepted flags, returned fields, and omissions belong to the linked usage guides.
 
 The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/linux/tree/v7.0/include/uapi/linux), its [memory definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/asm-generic/mman-common.h), and the [v2 cgroup contract](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html), alongside the public APIs. It is a scope comparison; operation evidence and configuration-specific limits remain in the verification guides.
 
@@ -74,6 +75,7 @@ The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/l
 | [rlimit](rlimit.md) | Implemented | All 16 baseline resources, exact unsigned soft and hard limits, and atomic replacement with previous limits for the current process or a numeric PID. |
 | [uring](uring.md) | Partial | Bounded owned io_uring queues with asynchronous positional and vectored I/O, whole-file sync, soft-linked operations, one-shot polls and timeouts, bounded waits, eventfd completion notifications, cancellation by request ID, close draining, and fixed file and buffer tables. |
 | [perf](perf.md) | Partial | Owned software, hardware, and raw counters, fixed event groups, task and CPU targeting, count inheritance, raw counts with IDs and timing, and bounded forward sampling streams with loss and throttle records. |
+| [bpf](bpf.md) | Partial | ELF loading and verifier diagnostics, independent programs and maps, hash/array and per-CPU map operations, and cgroup ingress/egress links. Tracepoint attachment and event readers are planned. |
 | [capability](capability.md) | Implemented | All 41 baseline capability masks, thread sets, bounding drops, and ambient controls. Go child credentials/ambient setup complement this; securebits and file-capability policy are omitted. |
 | [seccomp](seccomp.md) | Partial | Native classic-BPF construction, ABI guards, selected actions, action discovery, thread/all-thread loading, and calling-thread notification listeners with ID validation, synthetic or continue responses, and file injection with separate or atomic replies. |
 | [landlock](landlock.md) | Implemented | Baseline ABI 8 filesystem/TCP/scoped IPC policy, logging, and kernel all-thread restriction; explicit optional newer rights. Errata discovery and newer rule interfaces are omitted. |
@@ -84,13 +86,12 @@ The expansion families below are **absent**, including their proposed package ho
 
 | Capability and proposed home | Application contract | Implementation route |
 | --- | --- | --- |
-| Workload eBPF: `bpf` | Compiled-program loading, maps, cgroup traffic accounting, tracepoints, and event readers | Cilium eBPF is the selected future internal backend; it is not yet a module dependency. |
 | Fault handling: `userfaultfd` | Negotiated registration, missing/write-protect/minor fault resolution, and lifecycle events | Internal typed fault/mapping owners over Linux bindings; full checkpoint orchestration remains external. |
 | Workload credentials: `keyring` | Private rings/keys, permissions, requests, and expiry | Internal typed key-management operations; no application secret-management policy. |
 | Priority IPC: `mqueue` | POSIX queue identity, message priorities, timing, and readiness | Internal Linux queue operations; no stream abstraction that loses records/priorities. |
 | Persistent IPC: `sysvipc` | System V queues, atomic semaphore sets, and shared-memory attachments | Internal typed operations with explicit removal and mapping lifetimes. |
 
-Existing `file`, `mmap`, `mount`, `pidfd`, `seccomp`, and the new scheduling/IPC owners should first reuse `x/sys` operations where they fit. Complex routing extensions will evaluate [vishvananda/netlink](https://github.com/vishvananda/netlink); cgroup extensions will evaluate [containerd/cgroups](https://github.com/containerd/cgroups). Those are evaluation candidates, not current dependencies or decided backend replacements. The [API conventions](agents/accepted-design/api.md) require any adapter to retain project-owned types, ownership, errors, and namespace behavior. Cilium is the selected eBPF backend because the expanded loading/relocation/BTF work is substantial; its types and descriptors must remain private when introduced.
+Existing `file`, `mmap`, `mount`, `pidfd`, `seccomp`, and the new scheduling/IPC owners should first reuse `x/sys` operations where they fit. Complex routing extensions will evaluate [vishvananda/netlink](https://github.com/vishvananda/netlink); cgroup extensions will evaluate [containerd/cgroups](https://github.com/containerd/cgroups). Those are evaluation candidates, not current dependencies or decided backend replacements. The [API conventions](agents/accepted-design/api.md) require any adapter to retain project-owned types, ownership, errors, and namespace behavior.
 
 ### Compose storage and worker lifecycles
 
@@ -109,7 +110,7 @@ Use `os/exec` to start workers, Go pipes/message sockets for coordination, and `
 | Connect networking | Standard `net` I/O, veth pairs, bridge membership, namespace moves, and typed address/route operations | IP allocation, DNS, forwarding policy, and NAT/firewalls are external. [Connect a workload to a bridge](netlink-route.md#connect-a-workload-to-a-bridge). |
 | Set credentials/restrictions and exec | Standard child credentials/ambient setup, explicit capability operations, seccomp, and Landlock | Caller chooses order, executable, allowed resources, and policy. Go offers no general pre-exec Go callback; a reexecuted setup child must apply library operations before starting the workload. |
 | Supervise and reap | `pidfd` signals and exit observation, `process` orphan adoption and wait-any reaping, standard `Cmd.Wait` and `os/signal` | The application chooses each child's reaper, handles signal forwarding, and owns restart policy. |
-| Observe and tear down | Mount discovery, procfs/sysfs snapshots, cgroup events and recursive kill, explicit handle close, unmount, and empty-group removal | Workload BPF observation is absent. The application orders workload termination and reaping, attachment release, unmount, and object removal. |
+| Observe and tear down | Mount discovery, procfs/sysfs snapshots, cgroup events and recursive kill, BPF cgroup traffic accounting, explicit handle close, unmount, and empty-group removal | The application supplies BPF programs and orders workload termination and reaping, attachment release, unmount, and object removal. |
 
 NAT/firewall configuration should compose with [google/nftables](https://github.com/google/nftables) or the application's existing networking stack. Full checkpoint/restore should compose with CRIU and [go-criu](https://github.com/checkpoint-restore/go-criu). OCI runtime lifecycle, CNI plugins/IPAM, image distribution, cluster scheduling/reconciliation, security policy compilation, and general init policy remain **externally supplied**, without becoming dependencies of this module. Their integration needs separate actual workload evidence; a package inventory does not establish a working container runtime.
 
@@ -151,10 +152,11 @@ The [device-memory test module](../test/fixtures/dmem/go_linux_dmem.c) carries a
 
 | Module | Version | License files |
 | --- | --- | --- |
+| `github.com/cilium/ebpf` | v0.22.0 | MIT: `vendor/github.com/cilium/ebpf/LICENSE` |
 | `github.com/prometheus/procfs` | v0.23.0 | Apache-2.0: `vendor/github.com/prometheus/procfs/LICENSE` and `NOTICE` |
 | `golang.org/x/sys` | v0.50.0 | BSD-3-Clause: `vendor/golang.org/x/sys/LICENSE` |
 | `golang.org/x/sync` | v0.24.0 | BSD-3-Clause: `vendor/golang.org/x/sync/LICENSE` |
 | `github.com/stretchr/testify` | v1.12.1 | MIT: `vendor/github.com/stretchr/testify/LICENSE`; bundled BSD/ISC terms: `internal/difflib/LICENSE` and `internal/spew/LICENSE` within that directory |
 | `go.yaml.in/yaml/v3` | v3.0.5 | File-specific MIT/Apache-2.0: `vendor/go.yaml.in/yaml/v3/LICENSE` and `NOTICE` |
 
-`go.mod`, `go.sum`, and `vendor/modules.txt` own the resolved versions; preserve the applicable dependency licenses/notices when redistributing their source or binaries. The project MIT license does not replace dependency terms. `testify` and YAML serve the test harness; procfs/sysfs use the private Prometheus dependency, with `x/sys` supplying native bindings.
+`go.mod`, `go.sum`, and `vendor/modules.txt` own the resolved versions; preserve the applicable dependency licenses/notices when redistributing their source or binaries. The project MIT license does not replace dependency terms. `testify` and YAML serve the test harness. Cilium supplies eBPF loading and kernel operations, Prometheus supplies procfs/sysfs parsing, and `x/sys` supplies native bindings.

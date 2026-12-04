@@ -60,7 +60,7 @@ const IncludeDmemFixture DmemCoverage = 1
 
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
-	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify, sched, rlimit, uring, or perf coverage.
+	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify, sched, rlimit, uring, perf, or bpf coverage.
 	Profile string
 
 	// Delegation is an explicitly supplied cgroup v2 subtree for live tests.
@@ -163,6 +163,9 @@ type Report struct {
 	// PerfEventParanoid records the observed kernel.perf_event_paranoid value, when readable.
 	PerfEventParanoid string `json:"perf_event_paranoid,omitempty"`
 
+	// BPFProbe records the cgroup, program, map, link, and network namespace probe result.
+	BPFProbe string `json:"bpf_probe,omitempty"`
+
 	// Skip explains an unavailable optional selected profile; otherwise it is empty.
 	Skip string `json:"skip,omitempty"`
 
@@ -238,7 +241,8 @@ func (options *Options) readCgroupCoverage() error {
 // calling process's namespaces, cgroup, or host policy. Known unavailable
 // prerequisites can be recorded in Skip for optional runs. Unexpected errors
 // and runner identity mismatches always fail. Cgroup discovery checks readable
-// identity and controller files. Live tests verify mutation permissions.
+// identity and controller files. The BPF profile probes a temporary child of
+// its explicit delegation. Live tests verify workload behavior.
 func Check(options Options) (Report, error) {
 	options, err := normalize(options)
 	if err != nil {
@@ -269,6 +273,8 @@ func checkProfile(report Report, options Options) (Report, error) {
 		return checkIOUring(report, options)
 	case "perf":
 		return checkPerf(report, options)
+	case "bpf":
+		return checkBPF(report, options)
 	default:
 		return checkNamespaces(report, options)
 	}
@@ -309,9 +315,9 @@ func normalize(options Options) (Options, error) {
 		options.Kernel = "supported"
 	}
 	switch options.Profile {
-	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring", "perf":
+	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring", "perf", "bpf":
 	default:
-		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, rlimit, uring, or perf")
+		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, rlimit, uring, perf, or bpf")
 	}
 	switch options.Architecture {
 	case "", "amd64", "arm64":

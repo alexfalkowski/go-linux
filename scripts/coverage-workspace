@@ -18,6 +18,7 @@ readonly facilities=(
   rlimit
   uring
   perf
+  bpf
   timerfd
 )
 readonly architectures=(arm64 amd64)

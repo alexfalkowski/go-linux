@@ -56,6 +56,27 @@ verify_facility() {
   make "verify-$facility" arch="$arch" "$@"
 }
 
+# Scope BPF attachments to children of the private container cgroup root.
+verify_bpf_delegation() {
+  local arch=$1 kernel=$2
+  local cgroup_root=/sys/fs/cgroup
+  local delegation=$cgroup_root/go-linux-bpf
+
+  if ! grep -qx '0::/' /proc/self/cgroup; then
+    printf 'eBPF verification requires a private v2 namespace rooted at the container\n' >&2
+    exit 2
+  fi
+
+  mount --make-rprivate /
+  mount -t cgroup2 none "$cgroup_root"
+  mkdir "$delegation"
+
+  prepare_verification_checkout
+  # Dependency setup needs network access. The verification suite runs in
+  # a fresh network namespace and gives each workload its own namespace.
+  exec unshare --net -- make verify-bpf delegation="$delegation" arch="$arch" kernel="$kernel"
+}
+
 # Trust the mounted checkout under the container user and refresh dependencies.
 prepare_verification_checkout() {
   git config --global --add safe.directory /home/circleci/go-linux

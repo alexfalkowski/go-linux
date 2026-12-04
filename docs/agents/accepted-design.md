@@ -9,6 +9,7 @@ its documented contract or tradeoff.
 
 - [API conventions](accepted-design/api.md) covers the standard-library boundary,
   descriptor ownership, record boundaries, clocks, errors, and compatibility.
+- [bpf](accepted-design/bpf.md) covers ELF loading, map layouts, and cgroup link ownership.
 - [capability](accepted-design/capability.md) covers typed masks, thread scope,
   and exec policy.
 - [cgroup](accepted-design/cgroup.md) covers hierarchy ownership, controller

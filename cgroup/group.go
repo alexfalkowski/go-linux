@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alexfalkowski/go-linux/v2/internal/cgroupfd"
 	"golang.org/x/sys/unix"
 )
 
@@ -30,9 +31,7 @@ func Open(path string) (*Group, error) {
 // os.ErrInvalid. Nil receivers are unsupported. Invalid arguments precede closed
 // state; valid operations after Close match os.ErrClosed. Removal by another
 // owner can leave an open handle whose operations return kernel errors.
-type Group struct {
-	file *os.File
-}
+type Group cgroupfd.Handle
 
 // New creates a single child named name and opens an independent owned handle.
 // name must be a single nonempty component other than . or .., without slash
@@ -55,7 +54,7 @@ func (g *Group) New(name string) (*Group, error) {
 			return errors.Join(err, unix.Unlinkat(fd, name, unix.AT_REMOVEDIR))
 		}
 
-		child = &Group{file: os.NewFile(uintptr(opened), name)}
+		child = (*Group)(cgroupfd.New(os.NewFile(uintptr(opened), name)))
 		return nil
 	})
 	return child, err
@@ -169,7 +168,7 @@ func (g *Group) Kill() error {
 // Close releases only the local directory reference. Repeated Close matches
 // os.ErrClosed. It does not remove the group or undo any kernel changes.
 func (g *Group) Close() error {
-	return g.file.Close()
+	return (*cgroupfd.Handle)(g).File().Close()
 }
 
 func (g *Group) read(name string) ([]byte, error) {
@@ -211,7 +210,7 @@ func (g *Group) openFile(name string, flags int) (*os.File, error) {
 }
 
 func (g *Group) control(op, name string, operation func(int) error) error {
-	conn, err := g.file.SyscallConn()
+	conn, err := (*cgroupfd.Handle)(g).File().SyscallConn()
 	if err != nil {
 		return &os.PathError{Op: op, Path: name, Err: err}
 	}
@@ -236,7 +235,7 @@ func validName(name string) bool {
 }
 
 func checkedGroup(file *os.File) (*Group, error) {
-	group := &Group{file: file}
+	group := (*Group)(cgroupfd.New(file))
 	err := group.control("fstatfs", file.Name(), func(fd int) error {
 		var stat unix.Statfs_t
 		if err := unix.Fstatfs(fd, &stat); err != nil {

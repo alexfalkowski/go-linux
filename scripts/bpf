@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Verify eBPF cgroup hooks inside a disposable container subtree.
+
+set -eo pipefail
+
+# shellcheck source=scripts/container.sh
+source "$(dirname "$0")/container.sh"
+
+if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ]]; then
+  printf 'usage: make verify-bpf-container image=<tag> arch=<amd64|arm64> [kernel=<supported|7.0|newer>]\n' >&2
+  exit 2
+fi
+
+docker_security=$(docker info --format '{{json .SecurityOptions}}')
+if [[ $docker_security == *'name=rootless'* || $docker_security == *'name=userns'* ]]; then
+  printf 'eBPF verification requires rootful Docker with initial user namespace capabilities\n' >&2
+  exit 2
+fi
+
+printf 'executor=machine container=%s arch=%s privileged=true cgroupns=private\n' "$1" "$2"
+
+run_privileged_container_command "$1" --cgroupns=private -- \
+  verify_bpf_delegation "$2" "${GO_LINUX_TEST_KERNEL:-supported}"

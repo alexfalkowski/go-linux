@@ -156,6 +156,16 @@ verify-perf-container: export image := $(value image)
 verify-perf-container:
 	@bash scripts/perf "$$image" "$$GO_LINUX_TEST_ARCH"
 
+# Record prerequisites and run required eBPF cgroup accounting tests in a disposable delegation.
+verify-bpf:
+	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=bpf required=true | tee test/reports/environment.json'
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/bpf $(MODULE)/internal/testenv" profile=bpf required=true
+
+# Run required eBPF verification in rootful Docker (image and native arch required).
+verify-bpf-container: export image := $(value image)
+verify-bpf-container:
+	@bash scripts/bpf "$$image" "$$GO_LINUX_TEST_ARCH"
+
 # Run clock-changing timerfd tests only on a disposable VM (set clock_change=true).
 verify-timerfd: export GO_LINUX_TEST_CLOCK_CHANGE := $(clock_change)
 verify-timerfd: override export GOFLAGS := $(GOFLAGS) -tags=clockchange
@@ -177,7 +187,7 @@ vet:
 
 # Check repository-owned Bash scripts with ShellCheck.
 scripts-lint:
-	@shellcheck -x scripts/coverage scripts/coverage-workspace scripts/rootless scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/sched scripts/rlimit scripts/perf scripts/container.sh
+	@shellcheck -x scripts/coverage scripts/coverage-workspace scripts/rootless scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/sched scripts/rlimit scripts/perf scripts/bpf scripts/container.sh
 
 # Validate CircleCI configuration with the official CLI (requires CircleCI API access).
 ci-validate:

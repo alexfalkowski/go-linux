@@ -265,6 +265,25 @@ jobs:
           root: /tmp/go-linux-reports
           paths:
             - perf-<< parameters.arch >>
+  build-bpf:
+    parameters:
+      arch:
+        type: enum
+        enum: [arm64, amd64]
+    executor: go-<< parameters.arch >>
+    working_directory: ~/go-linux
+    steps:
+      - checkout-submodules
+      - run: make verify-bpf-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - store_test_results:
+          path: test/reports
+      - store_artifacts:
+          path: test/reports
+      - run: make coverage-workspace-stage partition=bpf-<< parameters.arch >>
+      - persist_to_workspace:
+          root: /tmp/go-linux-reports
+          paths:
+            - bpf-<< parameters.arch >>
   build-timerfd:
     parameters:
       arch:
@@ -378,6 +397,11 @@ workflows:
           matrix:
             parameters:
               arch: [arm64, amd64]
+      - build-bpf:
+          name: build-bpf-<< matrix.arch >>
+          matrix:
+            parameters:
+              arch: [arm64, amd64]
       - build-timerfd:
           name: build-timerfd-<< matrix.arch >>
           matrix:
@@ -396,6 +420,7 @@ workflows:
             - build-rlimit
             - build-uring
             - build-perf
+            - build-bpf
             - build-timerfd
       - sync:
           requires:

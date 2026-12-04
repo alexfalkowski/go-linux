@@ -33,9 +33,9 @@ Go `Example` functions run with the standard output check. Examples with optiona
 
 Cross-package examples run with their owning packages: select `package=memfd` for a shared mmap region, `package=eventfd` for counter readiness through epoll, and `package=timerfd` for expiration readiness through epoll. The counter/timer registration suites exercise nonconsuming readiness, one-shot rearming, independent source/registration/poller lifetimes, rejected-input cleanup, and registration racing source close. Their ordinary rootless runs do not change clocks; cancellation-readiness coverage runs in the [disposable-VM clock-change lane](#clock-changing-tests).
 
-CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, `perf`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains the single raw profile produced by testing both packages together. `make coverage` applies `.gocov` exclusions after merging.
+CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, `perf`, `bpf`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains the single raw profile produced by testing both packages together. `make coverage` applies `.gocov` exclusions after merging.
 
-The coverage job retains the combined reports and uploads `final.cov` once through `make codecov-upload`. Sync and release wait for this job. The rootless, Netlink, namespace, seccomp-notify, cgroup, mount, scheduling, resource-limit, io_uring, and perf jobs explicitly request `kernel=7.0`, so a newer host kernel fails their baseline checks. The combined report records statements exercised across the matrix. Individual job reports provide the evidence for each architecture and environment.
+The coverage job retains the combined reports and uploads `final.cov` once through `make codecov-upload`. Sync and release wait for this job. The rootless, Netlink, namespace, seccomp-notify, cgroup, mount, scheduling, resource-limit, io_uring, perf, and eBPF jobs explicitly request `kernel=7.0`, so a newer host kernel fails their baseline checks. The combined report records statements exercised across the matrix. Individual job reports provide the evidence for each architecture and environment.
 
 The inotify overflow fixture fills only its own instance queue and never changes host limits. It bounds generation at `max_queued_events <= 65536`; a larger existing host limit skips the fixture in optional mode and fails with `required=true`. Decoder fixtures still cover the overflow record independently.
 
@@ -67,7 +67,8 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=rlimit` | Select a live hard-limit raise in a bounded child. Requires a disposable runner with initial-user-namespace CAP_SYS_RESOURCE. |
 | `profile=uring` | Select live queue tests. Ordinary I/O and polling need setup and enter. Fixed I/O, cancellation, and eventfd notifications also need register. Fixed buffers need sufficient locked memory. See [io_uring verification](#io_uring-verification). |
 | `profile=perf` | Select software counters, fixed groups, and sampling. Requires permitted userspace software events, group control, and a mappable sample ring. See [perf verification](#perf-verification). |
-| `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
+| `profile=bpf` | Select [eBPF verification](#ebpf-verification). Requires permitted map, program, and link operations, private network namespace creation, and a disposable writable cgroup v2 delegation. |
+| `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup` or `profile=bpf`. Exported as `GO_LINUX_TEST_CGROUP`. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
 | `rdma-device=/absolute/character/device` | Select delegated RDMA limit and allocation tests against a disposable Soft-RoCE uverbs device. Exported as `GO_LINUX_TEST_CGROUP_RDMA_DEVICE`. |
@@ -468,6 +469,33 @@ and raw event evidence requires
 a configured PMU. CI selects `kernel=7.0` on native amd64 and arm64, stores the
 standard reports in `test/reports/`, and stages both perf coverage partitions.
 
+## eBPF verification
+
+```sh
+make verify-bpf-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-bpf arch=amd64 delegation=/absolute/disposable/cgroup
+```
+
+Use native Linux with rootful Docker or a disposable, explicitly delegated
+local runner. The required profile checks `CAP_BPF`, `CAP_NET_ADMIN`, and
+`CAP_SYS_ADMIN` in the initial user namespace. It probes loading the
+compiled cgroup programs and maps and creates a cgroup link. The probe
+rejects a frozen delegation and starts a child in a private network namespace
+before moving it into the test cgroup so its timeout can kill and reap it.
+The traffic suite verifies atomic startup in the workload cgroup. Selected probes fail
+on policy or kernel errors. Optional runs can skip an omitted delegation
+or missing capabilities. The container refreshes dependencies, mounts the
+private cgroup hierarchy, then enters a fresh network namespace before
+running the suite. Neither command changes host BPF sysctls.
+
+The suite observes real ingress and egress counts for a datagram exchanged
+by a bounded child, then repeats the exchange after detachment. It also
+checks verifier rejection, cleanup, owner lifetimes, map operations, and
+attachment after the open cgroup's path alias disappears. The checked-in test ELF objects run on both
+supported architectures. Regenerate them with `go generate ./internal/test/bpffixture`
+using Clang with the BPF target. CI selects `kernel=7.0`, records standard
+reports in `test/reports/`, and stages both eBPF profiles for coverage.
+
 ## Sysfs verification
 
 Run `make specs package=sysfs profile=rootless required=true` through the standard race/coverage harness. Fixtures use ordinary temporary directories with class symlinks; no device nodes, host mutations, capabilities, or namespace creation are required. Coverage includes partitions, missing and malformed attributes, exact byte preservation and size limits, checked units and numeric widths, path validation, device disappearance/replacement, concurrency, and descriptor cleanup. Shared fixture helpers are in `internal/test`; assertions remain beside the public API scenarios.
@@ -595,6 +623,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `perf` software counters and groups | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker profile with empty capability sets and `perf_event_paranoid=2` | Both runs pass all 22 perf cases and 37 prerequisite cases with race detection. The io_uring registration and namespace-only scheduling cases are unselected. The Docker reports use `test/reports/e30-perf-*`. |
 | `perf` software counters and groups baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required Docker perf profile with `CAP_PERFMON` and `perf_event_paranoid=4` | The merge revision `59bb4e1` passed both perf and rootless jobs, coverage merge, and `wait-all`. [amd64 perf](https://circleci.com/gh/alexfalkowski/go-linux/4132), [arm64 perf](https://circleci.com/gh/alexfalkowski/go-linux/4134), [workflow](https://app.circleci.com/workflow/3fc11d27-8633-47a3-b0b9-58ceceeb85ae). |
 | `perf` software sampling | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot Docker perf profile with empty capability sets and `perf_event_paranoid=2` | All 71 perf cases and 37 prerequisite cases passed with race detection, including event shutdown and retry after a failed unmap. Two unrelated profile cases were unselected. Reports use `test/reports/e31-perf-followup-*`. |
+| `perf` software sampling baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and Docker perf profiles, with `CAP_PERFMON` and `perf_event_paranoid=4` in the perf containers | Each perf report for `334943c` records 71 perf passes and 37 prerequisite passes. Both rootless jobs, the coverage merge, and `wait-all` passed. [amd64 perf](https://circleci.com/gh/alexfalkowski/go-linux/4220), [arm64 perf](https://circleci.com/gh/alexfalkowski/go-linux/4216), [workflow](https://app.circleci.com/workflow/732c0120-5a5b-4a2d-9b67-ad3cf13c0826). |
+| `bpf` cgroup traffic accounting | Go 1.27.4 / Linux 7.0.0-1016-aws and 7.3.7-1-t2-resolute / emulated amd64 | Disposable VMs with a writable v2 delegation and private network namespaces | Both `make verify-bpf` runs passed 19 BPF cases and 40 prerequisite cases with race detection. Two unrelated cases skipped in each run. Counters stayed stable after detachment with another link reference open. On 7.0 the test observed the child frozen before the probe deadline and the delegation empty after cleanup. Reports in `test/reports/` use the prefixes `e32-bpf-7.0-guest-` and `e32-bpf-revision-guest-` respectively. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |
