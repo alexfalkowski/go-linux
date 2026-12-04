@@ -247,33 +247,27 @@ func (q *Queue) UnregisterBuffers() error {
 // until its terminal completion is returned or Close drains the queue. The
 // direct I/O fork restriction in [Queue.SubmitReadAt] also applies.
 func (q *Queue) SubmitReadFixedAt(fileSlot, bufferSlot, length int, offset int64) (RequestID, error) {
-	return q.submitFixed(fileSlot, bufferSlot, length, offset, opReadFixed, 0)
+	return q.submitOperation(ReadFixedAt(fileSlot, bufferSlot, length, offset))
 }
 
 // SubmitWriteFixedAt writes the first length bytes of bufferSlot to fileSlot
 // at offset, even when the file was opened with O_APPEND. Buffer lifetime and
 // direct I/O rules match [Queue.SubmitReadFixedAt].
 func (q *Queue) SubmitWriteFixedAt(fileSlot, bufferSlot, length int, offset int64) (RequestID, error) {
-	return q.submitFixed(fileSlot, bufferSlot, length, offset, opWriteFixed, unix.RWF_NOAPPEND)
+	return q.submitOperation(WriteFixedAt(fileSlot, bufferSlot, length, offset))
 }
 
-func (q *Queue) submitFixed(fileSlot, bufferSlot, length int, offset int64, operation uint8, flags uint32) (RequestID, error) {
-	q.lockIO()
-	defer q.unlockIO()
-
-	if err := q.checkOpen(); err != nil {
-		return 0, err
-	}
+func (q *Queue) prepareFixed(fileSlot, bufferSlot, length int, offset int64, maxBytes int, operation uint8, flags uint32) (submission, error) {
 	validSlots := slotInTable(fileSlot, q.files) && slotInTable(bufferSlot, len(q.buffers))
-	if !validSlots || length <= 0 || offset < 0 {
-		return 0, os.ErrInvalid
+	if !validSlots || length <= 0 || length > maxBytes || offset < 0 {
+		return submission{}, os.ErrInvalid
 	}
 	fixed := q.buffers[bufferSlot]
 	if fixed == nil || length > len(fixed.data) {
-		return 0, os.ErrInvalid
+		return submission{}, os.ErrInvalid
 	}
-	if err := q.checkCapacity(); err != nil {
-		return 0, err
+	if err := q.checkCapacity(1); err != nil {
+		return submission{}, err
 	}
 
 	kernelFile := int32(fileSlot)      //nolint:gosec // The file table has at most maxFixedFiles slots.
@@ -284,12 +278,7 @@ func (q *Queue) submitFixed(fileSlot, bufferSlot, length int, offset int64, oper
 		address: uint64(uintptr(unsafe.Pointer(&fixed.data[0]))), length: size,
 		opFlags: flags, bufIndex: kernelBuffer,
 	}
-	id, err := q.enqueue(entry, nil)
-	if err != nil {
-		return 0, err
-	}
-	q.fixedPending++
-	return id, nil
+	return submission{entry: entry}, nil
 }
 
 func slotInTable(slot, slots int) bool {

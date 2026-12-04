@@ -3,7 +3,6 @@
 package uring
 
 import (
-	"math"
 	"os"
 	"unsafe"
 
@@ -25,33 +24,27 @@ const (
 // queue. File borrowing, POSIX record locks, and the direct I/O fork
 // restriction follow [Queue.SubmitReadAt].
 func (q *Queue) SubmitReadvAt(file *os.File, buffers [][]byte, offset int64) (RequestID, error) {
-	return q.submitVector(file, buffers, offset, opReadv, 0)
+	return q.submitOperation(ReadvAt(file, buffers, offset))
 }
 
 // SubmitWritevAt starts one positional write from successive buffers, at
 // offset even when the regular file has O_APPEND. Length limits, completion
 // counts, and ownership follow [Queue.SubmitReadvAt].
 func (q *Queue) SubmitWritevAt(file *os.File, buffers [][]byte, offset int64) (RequestID, error) {
-	return q.submitVector(file, buffers, offset, opWritev, unix.RWF_NOAPPEND)
+	return q.submitOperation(WritevAt(file, buffers, offset))
 }
 
-func (q *Queue) submitVector(file *os.File, buffers [][]byte, offset int64, operation uint8, flags uint32) (RequestID, error) {
-	q.lockIO()
-	defer q.unlockIO()
-
-	if err := q.checkOpen(); err != nil {
-		return 0, err
+func (q *Queue) prepareVector(file *os.File, buffers [][]byte, offset int64, maxBytes int, operation uint8, flags uint32) (submission, error) {
+	if file == nil || offset < 0 || !validVectorSize(buffers, maxBytes) {
+		return submission{}, os.ErrInvalid
 	}
-	if file == nil || offset < 0 || !validVectorSize(buffers) {
-		return 0, os.ErrInvalid
-	}
-	if err := q.checkCapacity(); err != nil {
-		return 0, err
+	if err := q.checkCapacity(1); err != nil {
+		return submission{}, err
 	}
 
 	fd, err := duplicateRegularFile(file)
 	if err != nil {
-		return 0, err
+		return submission{}, err
 	}
 
 	req := &request{fd: fd}
@@ -70,16 +63,16 @@ func (q *Queue) submitVector(file *os.File, buffers [][]byte, offset int64, oper
 		opcode: operation, flags: sqeAsync, offset: uint64(offset),
 		address: uint64(uintptr(unsafe.Pointer(&vectors[0]))), length: count, opFlags: flags,
 	}
-	return q.enqueueFile(entry, req)
+	return fileSubmission(entry, req), nil
 }
 
-func validVectorSize(buffers [][]byte) bool {
+func validVectorSize(buffers [][]byte, maxBytes int) bool {
 	if len(buffers) > maxVectors {
 		return false
 	}
 	size := 0
 	for _, buffer := range buffers {
-		if len(buffer) > math.MaxInt32-size {
+		if len(buffer) > maxBytes-size {
 			return false
 		}
 		size += len(buffer)

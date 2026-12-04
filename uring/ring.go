@@ -5,7 +5,9 @@ package uring
 import (
 	"errors"
 	"os"
+	"runtime"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -14,17 +16,22 @@ import (
 // Linux 7.0 include/uapi/linux/io_uring.h. x/sys supplies the syscall
 // numbers but does not declare the queue layouts or their constants.
 const (
+	setupSubmitAll = 1 << 7
 	setupNoSQArray = 1 << 16
 	featSingleMmap = 1 << 0
 	enterGetEvents = 1 << 0
+	enterExtArg    = 1 << 3
 	sqeFixedFile   = 1 << 0
+	sqeLink        = 1 << 2
 	sqeAsync       = 1 << 4
 	opReadv        = 1
 	opWritev       = 2
 	opFsync        = 3
 	opReadFixed    = 4
 	opWriteFixed   = 5
+	opTimeout      = 11
 	opAsyncCancel  = 14
+	opLinkTimeout  = 15
 	opRead         = 22
 	opWrite        = 23
 	offSQRing      = 0
@@ -75,10 +82,16 @@ type completionEntry struct {
 	flags    uint32
 }
 
+type getEventsArg struct {
+	_        [2]uint64
+	timespec uint64
+}
+
 var (
 	_ [120]byte = [unsafe.Sizeof(ringParams{})]byte{}
 	_ [64]byte  = [unsafe.Sizeof(submissionEntry{})]byte{}
 	_ [16]byte  = [unsafe.Sizeof(completionEntry{})]byte{}
+	_ [24]byte  = [unsafe.Sizeof(getEventsArg{})]byte{}
 )
 
 type ring struct {
@@ -94,7 +107,7 @@ type ring struct {
 }
 
 func openRing(depth uint32) (ring, error) {
-	params := ringParams{flags: setupNoSQArray}
+	params := ringParams{flags: setupNoSQArray | setupSubmitAll}
 	fd, _, errno := unix.Syscall(unix.SYS_IO_URING_SETUP, uintptr(depth), uintptr(unsafe.Pointer(&params)), 0)
 	if errno != 0 {
 		return ring{}, os.NewSyscallError("io_uring_setup", errno)
@@ -145,34 +158,50 @@ func mapRing(fd int, params ringParams) (ring, error) {
 	}, nil
 }
 
-func (r *ring) submit(entry submissionEntry) error {
+func (r *ring) submit(entries []submissionEntry) (int, error) {
 	tail := atomic.LoadUint32(r.sqTail)
-	r.sqes[tail&r.sqMask] = entry
-	// Publish the SQE before the kernel can read it.
-	atomic.StoreUint32(r.sqTail, tail+1)
+	for index, entry := range entries {
+		position := tail + uint32(index)
+		r.sqes[position&r.sqMask] = entry
+	}
+	count := uint32(len(entries)) //nolint:gosec // A submission fits in the bounded SQ.
+	atomic.StoreUint32(r.sqTail, tail+count)
 
-	count, _, errno := unix.Syscall6(unix.SYS_IO_URING_ENTER, uintptr(r.fd), 1, 0, 0, 0, 0)
-	submitted := errno == 0 && count == 1
-	if submitted || atomic.LoadUint32(r.sqHead) == tail+1 {
-		return nil
+	_, _, errno := unix.Syscall6(unix.SYS_IO_URING_ENTER, uintptr(r.fd), uintptr(count), 0, 0, 0, 0)
+	head := atomic.LoadUint32(r.sqHead)
+	consumed := int(head - tail)
+	if head == tail+count {
+		return consumed, nil
 	}
 
-	// There is no SQ polling thread. An unconsumed SQE can be withdrawn
-	// after enter returns, before its file and buffer are released.
-	atomic.StoreUint32(r.sqTail, tail)
+	// With SQ polling disabled, no kernel thread consumes the suffix after
+	// enter returns. Linux has already finalized any links in the prefix.
+	atomic.StoreUint32(r.sqTail, head)
 	if errno != 0 {
-		return os.NewSyscallError("io_uring_enter submit", errno)
+		return consumed, os.NewSyscallError("io_uring_enter submit", errno)
 	}
 
-	return os.NewSyscallError("io_uring_enter submit", unix.EIO)
+	return consumed, os.NewSyscallError("io_uring_enter submit", unix.EIO)
 }
 
-func (r *ring) nextCompletion() (completionEntry, error) {
+type completionWait struct {
+	started time.Time
+	timeout time.Duration
+}
+
+func (w completionWait) remaining() time.Duration {
+	return max(w.timeout-time.Since(w.started), 0)
+}
+
+func (r *ring) nextCompletion(wait completionWait) (completionEntry, error) {
 	head := atomic.LoadUint32(r.cqHead)
 	for atomic.LoadUint32(r.cqTail) == head {
-		_, _, errno := unix.Syscall6(unix.SYS_IO_URING_ENTER, uintptr(r.fd), 0, 1, enterGetEvents, 0, 0)
+		errno := r.enterWait(wait)
 		if errno != 0 && errno != unix.EINTR {
 			return completionEntry{}, os.NewSyscallError("io_uring_enter wait", errno)
+		}
+		if !wait.started.IsZero() && wait.remaining() == 0 && atomic.LoadUint32(r.cqTail) == head {
+			return completionEntry{}, os.NewSyscallError("io_uring_enter wait", unix.ETIME)
 		}
 	}
 
@@ -181,6 +210,22 @@ func (r *ring) nextCompletion() (completionEntry, error) {
 	entry := r.cqes[head&r.cqMask]
 	atomic.StoreUint32(r.cqHead, head+1)
 	return entry, nil
+}
+
+func (r *ring) enterWait(wait completionWait) unix.Errno {
+	if wait.started.IsZero() {
+		_, _, errno := unix.Syscall6(unix.SYS_IO_URING_ENTER, uintptr(r.fd), 0, 1, enterGetEvents, 0, 0)
+		return errno
+	}
+
+	ts := timeoutTimespec(wait.remaining())
+	var pin runtime.Pinner
+	pin.Pin(&ts)
+	defer pin.Unpin()
+	arg := getEventsArg{timespec: uint64(uintptr(unsafe.Pointer(&ts)))}
+	_, _, errno := unix.Syscall6(unix.SYS_IO_URING_ENTER, uintptr(r.fd), 0, 1,
+		enterGetEvents|enterExtArg, uintptr(unsafe.Pointer(&arg)), unsafe.Sizeof(arg))
+	return errno
 }
 
 func (r *ring) close() error {

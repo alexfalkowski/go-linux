@@ -51,12 +51,13 @@ open. See [byte-range advisory locking](file.md#byte-range-advisory-locking).
 
 Keep each buffer and its backing storage valid and exclusively available to
 the request until its completion is returned or Close finishes draining.
-For memory outside the Go heap, keep its owner open too. A failed submission
-returns zero and releases any file and buffer acquired for that attempt.
+For memory outside the Go heap, keep its owner open too. A failed single-request
+submission returns zero and releases any file and buffer acquired for that attempt.
 
-I/O depth is between 1 and 32768 and includes unread I/O completions. Submit at
-capacity returns `uring.ErrQueueFull`. Wait on an empty queue returns
-`uring.ErrNoPending`. The zero value returns `os.ErrInvalid`. Operations on a
+Queue depth is between 1 and 32768 and includes unread completions for I/O,
+sync, and timeout requests. Submit at capacity returns `uring.ErrQueueFull`.
+Wait on an empty queue returns `uring.ErrNoPending`. The zero value returns
+`os.ErrInvalid`. Operations on a
 closed queue return `os.ErrClosed`.
 
 Calls from multiple goroutines serialize, with cancellation able to submit
@@ -87,6 +88,65 @@ with a zero byte count. Check its `Err` for the kernel's outcome. Sync
 operates on the whole file and leaves synchronization of its directory
 entry to the caller. Requests submitted independently can execute in
 any order. See the [journal write and sync example](../uring/example_test.go).
+
+## Linked operations
+
+A journal worker can submit a write and its dependent sync together with
+`queue.SubmitLinked(uring.WritevAt(file, record, offset), uring.Sync(file, uring.SyncData))`.
+Linux executes the soft-linked operations in order. A failed operation or
+short I/O transfer breaks the chain. It keeps its own byte count or error, and the
+remaining operations report `ECANCELED`. Earlier writes may have taken
+effect. Collect both the write and sync outcomes before reporting the
+record durable. See the [linked journal example](../uring/example_test.go).
+
+An I/O operation with a successor can request at most Linux's `MAX_RW_COUNT`
+bytes, or 2,147,479,552 bytes on a system with 4 KiB pages. Split larger
+transfers across operations. The queue rejects an oversized predecessor with
+`os.ErrInvalid` before submitting the chain. This ensures that Linux checks
+the full requested byte count when deciding whether to start the next operation.
+
+Each operation occupies an ordinary queue slot and has its own ID and
+completion. Keep its buffers and any external mapping available until its
+terminal completion is consumed. The returned IDs follow submission order.
+Read completions in kernel order and match them by ID. A link timeout has
+its own completion and can finish before its target's completion is read.
+Unrelated requests can complete between the linked operations.
+
+An argument or staging error submits nothing. If Linux accepts only a
+prefix, the call returns that prefix's IDs and a submission error. Linux can
+execute the accepted requests with the links it received. Collect their
+completions before deciding whether any remaining work can be resubmitted.
+
+## Timeouts and bounded waits
+
+Use `SubmitTimeout(delay, uring.Monotonic)` for a one-shot timeout request.
+`SubmitTimeoutAt` uses a `uring.TimeoutInstant` in a named Linux clock domain.
+Monotonic excludes suspend time. Boottime includes it. Realtime absolute
+deadlines use Unix seconds and follow wall-clock changes. In time namespaces
+with offsets, upstream Linux 7.0 interprets absolute Monotonic and Boottime
+deadlines in the initial namespace. Kernels with the time-namespace fix
+interpret them in the submitting task's namespace. Relative delays work
+under either behavior. [Linux time-namespace fix](https://github.com/torvalds/linux/commit/9cc6bac1bebf8310d2950d1411a91479e86d69a1)
+
+Expiry produces a completion with `Err` matching `ETIME`. `SubmitCancel(id)` can
+stop a pending standalone timeout.
+
+Place `uring.LinkTimeout(delay, clock)` or `uring.LinkTimeoutAt(instant)`
+immediately after the operation you want to bound in `SubmitLinked`. Linux
+arms it for that operation and reports `ECANCELED` for the timer when the
+operation finishes first. Disarming the timer after a successful operation
+allows the next link to run. If the timer expires, Linux attempts to cancel the
+target. The timer reports `ETIME` or the cancellation race's errno. Collect
+the target's result before reusing its buffer. A standalone `TimeoutAfter`
+or `TimeoutAt` in a chain reports expiry as a failure and breaks subsequent
+links.
+
+Use `queue.WaitTimeout(delay)` to limit how long a consumer waits for a
+completion after it acquires the queue's completion lock. A zero duration
+checks for an available completion. Expiry returns `ETIME` as the method
+error and leaves pending requests and their resources with the queue. A
+submitted timer's expiry appears in `Completion.Err`. Draining on Close can
+wait for pending timers, so cancel long-lived timers when finishing early.
 
 ## Fixed files and buffers
 
@@ -133,7 +193,7 @@ the isolated profile.
 
 ## Cancel a request
 
-When a worker no longer needs a submitted read or write, call
+When a worker no longer needs a submitted operation, call
 `queue.SubmitCancel(targetID)` with the nonzero ID from that queue. The
 queue probes the Linux cancellation opcode on first use. This requires
 `io_uring_register` as well as the ordinary submission syscalls.

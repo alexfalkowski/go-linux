@@ -34,6 +34,9 @@ const ErrBusy = syscall.EBUSY
 // ErrCanceled preserves Linux ECANCELED for exact error assertions.
 const ErrCanceled = syscall.ECANCELED
 
+// ErrTimerExpired is the Linux ETIME errno for expiry of a kernel timer.
+const ErrTimerExpired = syscall.ETIME
+
 // ErrAlreadyInProgress preserves Linux EALREADY for cancellation races.
 const ErrAlreadyInProgress = syscall.EALREADY
 

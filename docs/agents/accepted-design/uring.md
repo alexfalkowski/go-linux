@@ -10,14 +10,17 @@ Go and the existing x/sys syscall numbers. Its private layouts follow the
 is the implementation reference for the shared mappings. The basic queue fits
 a direct binding and needs no additional runtime or module dependency.
 
-Each submission publishes one SQE and consumes it through `io_uring_enter`.
-Single-entry submission makes ownership transfer explicit even when enter
-fails. With SQ polling disabled, userspace can withdraw an SQE whose head
-never advanced. One mutex serializes changes by Go callers, and atomic tail
-publication and head consumption order access with the kernel. Limiting
-outstanding I/O to the requested depth, including unread completions, and
-reserving one cancellation slot fits within Linux's default CQ capacity of
-twice the rounded SQ depth. Each request produces one CQE.
+Each submission publishes either one SQE or one complete soft-link chain
+before entering the kernel. Linux needs the chain in a single enter to
+apply its links. `IORING_SETUP_SUBMIT_ALL` lets Linux consume later SQEs
+after one fails preparation and report each outcome. With SQ polling
+disabled, the observed SQ head identifies the accepted prefix. Go retains
+those requests and withdraws and releases the suffix after enter returns.
+One mutex serializes changes by Go callers, and atomic tail publication and
+head consumption order access with the kernel. Limiting outstanding ordinary
+requests to the requested depth, including unread completions, and reserving
+one cancellation slot fits within Linux's default CQ capacity of twice the
+rounded SQ depth. Each request produces one CQE.
 
 Each ordinary file request duplicates the file under `RawConn.Control` and
 pins any buffers until userspace observes its terminal CQE. Kernel addresses
@@ -32,6 +35,23 @@ kernel-visible addresses stable without copying payloads or retaining
 caller-owned slice headers. Whole-file sync uses the same descriptor ownership
 and completion slots as ordinary file I/O. A caller orders standalone writes
 and sync by checking write completions before submitting sync.
+
+Typed operation values share preparation and ownership with standalone
+submissions. Staging the chain before publishing its SQEs keeps validation
+and file-acquisition errors from starting an incomplete chain. Linux
+handles dependent execution, short-I/O failure, and downstream cancellation
+while preserving each completion. A linked I/O with a successor must fit
+within Linux's page-aligned `MAX_RW_COUNT` because the kernel compares its
+result with the capped transfer length when deciding whether the chain continues.
+A partial enter can finalize and execute a prefix, so the queue reports the
+accepted IDs and leaves the retry decision to the caller.
+
+Timeout SQEs preserve the selected Linux clock and report their own terminal
+CQEs. Linux arms a link timeout alongside the immediately preceding
+operation and can race with that operation's completion. A bounded completion
+wait uses `IORING_ENTER_EXT_ARG` and tracks the remaining monotonic duration
+across interruptions. It occupies the existing completion lock while waiting
+and adds no request, leaving all buffer ownership with the queue on expiry.
 
 Close drains using the same completion path as Wait and can block
 until the files complete. Closing the ring descriptor alone does not prove

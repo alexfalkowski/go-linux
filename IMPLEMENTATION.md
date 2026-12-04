@@ -1,11 +1,11 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E29b — Add linked io_uring operations and timeouts**.
+Next: **E29c — Add io_uring readiness and eventfd integration**.
 
-Resume E29 (vectored io_uring and file sync) by verifying its final revision in
-CircleCI. Confirm native Linux 7.0 rootless and io_uring jobs on amd64 and
-arm64, the coverage merge, and `wait-all` before starting E29b. The required
-local amd64 Docker suite passed on Linux 7.3.7.
+Resume E29b (linked io_uring operations and timeouts) by verifying its final
+revision in CircleCI. Confirm native Linux 7.0 rootless and io_uring jobs on
+amd64 and arm64, the coverage merge, and `wait-all` before starting E29c.
+The required local amd64 Docker suite passed on Linux 7.3.7.
 
 ## Objective and scope
 
@@ -40,7 +40,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E29b–E29c | Extend `uring` for linked operations, timeouts, and readiness. Implement with existing bindings and liburing as reference. | Required uring/native lane exercising actual queues and GC/lifetime stress. |
+| E29c | Extend `uring` for readiness and eventfd integration. Implement with existing bindings and liburing as reference. | Required uring/native lane exercising actual queues, registration lifetimes, and GC stress. |
 | E30–E31 | Proposed `perf`: bounded workload counters/groups and sampling records. | New required perf/native lane with software events; hardware PMUs only on configured runners. |
 | E32–E33 | Proposed `bpf`: Cilium-backed cgroup network accounting and process-event tracing composed with `cgroup`, `procfs`, and `pidfd`. | New required eBPF/native lane with private networking/delegation and actual compiled program fixtures. |
 | E36–E37 | Proposed `userfaultfd`: lazy paging and selected checkpoint integration primitives. | New required fault-handling/native lane with bounded faulting children and provisioned memory-type variants. |
@@ -121,12 +121,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### Asynchronous I/O extensions
-
-#### E29b — Add linked io_uring operations and timeouts
-
-- **Implement:** Compose typed operations into kernel links and expose baseline timeout operations.
-- **Contracts:** Preserve linked failure and cancellation, timeout clock domains, and completion ordering. Avoid a generic opcode interface that makes callers manage unsafe buffers or descriptors.
-- **Evidence:** Demonstrate linked success and failure, short I/O where it breaks links, timeout and cancellation outcomes, bounded waits, and resource lifetimes in the required uring lane. Add a benchmark only for a concrete batching or overhead question.
 
 #### E29c — Add io_uring readiness and eventfd integration
 
