@@ -8,11 +8,12 @@ source "$(dirname "$0")/container.sh"
 
 rootless_suite=${3:-rootless}
 if [[ $# -lt 2 || $# -gt 3 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ||
-  ( $rootless_suite != rootless && $rootless_suite != seccomp-notify && $rootless_suite != uring && $rootless_suite != perf ) ]]; then
+  ( $rootless_suite != rootless && $rootless_suite != seccomp-notify && $rootless_suite != uring && $rootless_suite != perf && $rootless_suite != userfaultfd ) ]]; then
   printf 'usage: make verify-rootless-container image=<tag> arch=<amd64|arm64> [package=<path>]\n' >&2
   printf '       make verify-seccomp-notify-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-uring-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-perf-container image=<tag> arch=<amd64|arm64>\n' >&2
+  printf '       make verify-userfaultfd-container image=<tag> arch=<amd64|arm64>\n' >&2
   exit 2
 fi
 
@@ -34,16 +35,22 @@ curl --fail --silent --show-error --location \
   https://raw.githubusercontent.com/moby/profiles/f862455628f78f84c937e967e4a03902fb1dee11/seccomp/default.json
 printf '%s  %s\n' 3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406 "$rootless_profile" | sha256sum --check --status
 
-if [[ $rootless_suite == uring || $rootless_suite == perf ]]; then
-  if [[ $rootless_suite == uring ]]; then
-    extra_syscalls='["io_uring_setup", "io_uring_enter", "io_uring_register"]'
-  else
-    extra_syscalls='["perf_event_open"]'
-  fi
+if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == userfaultfd ]]; then
+  case "$rootless_suite" in
+    uring)
+      extra_rule='{"names": ["io_uring_setup", "io_uring_enter", "io_uring_register"], "action": "SCMP_ACT_ALLOW"}'
+      ;;
+    perf)
+      extra_rule='{"names": ["perf_event_open"], "action": "SCMP_ACT_ALLOW"}'
+      ;;
+    userfaultfd)
+      # Require UFFD_USER_MODE_ONLY in the creation flags (argument zero).
+      extra_rule='{"names": ["userfaultfd"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 1, "valueTwo": 1, "op": "SCMP_CMP_MASKED_EQ"}]}'
+      ;;
+  esac
   facility_profile=$(mktemp "${TMPDIR:-/tmp}/go-linux-${rootless_suite}-seccomp.XXXXXX")
   trap 'rm -f -- "$rootless_profile" "$facility_profile"' EXIT
-  jq --argjson names "$extra_syscalls" '.syscalls += [{names: $names, action: "SCMP_ACT_ALLOW"}]' \
-    "$rootless_profile" > "$facility_profile"
+  jq --argjson rule "$extra_rule" '.syscalls += [$rule]' "$rootless_profile" > "$facility_profile"
   printf 'executor=machine container=%s arch=%s privileged=false uid=%s seccomp=moby-f862455+%s\n' \
     "$rootless_image" "$rootless_arch" "$(id -u)" "$rootless_suite"
   run_nonroot_container "$rootless_image" "$rootless_suite" \

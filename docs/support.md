@@ -38,6 +38,7 @@ All rows assume the supported platform/toolchain and permission for the relevant
 | [rlimit](rlimit.md) | Target credentials or authority in its user namespace. Raising a hard limit requires initial-user-namespace CAP_SYS_RESOURCE. |
 | [uring](uring.md) | An enabled io_uring facility, permitted setup and enter syscalls, and files supporting the requested operations. Fixed I/O, cancellation, and eventfd notifications need the register syscall. Fixed buffers also need sufficient locked memory. |
 | [perf](perf.md) | A permitted `perf_event_open` under the runner's syscall policy and `perf_event_paranoid` setting. Hardware and raw events require a compatible PMU. |
+| [userfaultfd](userfaultfd.md) | User-mode `userfaultfd` and its ioctls permitted by kernel configuration and runner policy. Linux determines mapping eligibility and available resolution operations. |
 | [capability](capability.md) | Thread credential operations permitted; bounding-set drops require CAP_SETPCAP, and existing permitted/inheritable sets constrain transitions |
 | [seccomp](seccomp.md) | Kernel filter support and either no-new-privileges or applicable CAP_SYS_ADMIN; policies must accommodate the workload and Go runtime |
 | [landlock](landlock.md) | Landlock enabled and the ABI required by selected rights/synchronization; enforcement uses no-new-privileges or applicable authority |
@@ -74,6 +75,7 @@ The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/l
 | [rlimit](rlimit.md) | Implemented | All 16 baseline resources, exact unsigned soft and hard limits, and atomic replacement with previous limits for the current process or a numeric PID. |
 | [uring](uring.md) | Partial | Bounded owned io_uring queues with asynchronous positional and vectored I/O, whole-file sync, soft-linked operations, one-shot polls and timeouts, bounded waits, eventfd completion notifications, cancellation by request ID, close draining, and fixed file and buffer tables. |
 | [perf](perf.md) | Partial | Owned software, hardware, and raw counters, fixed event groups, task and CPU targeting, count inheritance, raw counts with IDs and timing, and bounded forward sampling streams with loss and throttle records. |
+| [userfaultfd](userfaultfd.md) | Partial | User-mode missing-page registration, fault events, copy, zero, and wake on caller-owned mappings. Write protection, minor faults, and lifecycle events are outside the current API. |
 | [capability](capability.md) | Implemented | All 41 baseline capability masks, thread sets, bounding drops, and ambient controls. Go child credentials/ambient setup complement this; securebits and file-capability policy are omitted. |
 | [seccomp](seccomp.md) | Partial | Native classic-BPF construction, ABI guards, selected actions, action discovery, thread/all-thread loading, and calling-thread notification listeners with ID validation, synthetic or continue responses, and file injection with separate or atomic replies. |
 | [landlock](landlock.md) | Implemented | Baseline ABI 8 filesystem/TCP/scoped IPC policy, logging, and kernel all-thread restriction; explicit optional newer rights. Errata discovery and newer rule interfaces are omitted. |
@@ -84,7 +86,6 @@ The expansion families below are **absent**, including their proposed package ho
 
 | Capability and proposed home | Application contract | Implementation route |
 | --- | --- | --- |
-| Fault handling: `userfaultfd` | Negotiated registration, missing/write-protect/minor fault resolution, and lifecycle events | Internal typed fault/mapping owners over Linux bindings; full checkpoint orchestration remains external. |
 | Workload credentials: `keyring` | Private rings/keys, permissions, requests, and expiry | Internal typed key-management operations; no application secret-management policy. |
 | Priority IPC: `mqueue` | POSIX queue identity, message priorities, timing, and readiness | Internal Linux queue operations; no stream abstraction that loses records/priorities. |
 | Persistent IPC: `sysvipc` | System V queues, atomic semaphore sets, and shared-memory attachments | Internal typed operations with explicit removal and mapping lifetimes. |

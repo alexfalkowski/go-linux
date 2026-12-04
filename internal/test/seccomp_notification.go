@@ -28,6 +28,53 @@ const FcntlSyscall = unix.SYS_FCNTL
 // DupSyscall is the native dup syscall number for file injection fixtures.
 const DupSyscall = unix.SYS_DUP
 
+// PauseAtIoctl runs operation on a dedicated thread in a bounded test process.
+// It returns once its ioctl is pending. Calling the returned function allows
+// the kernel to execute the ioctl and waits for the operation to finish.
+func PauseAtIoctl(t *testing.T, operation func() error) func() error {
+	t.Helper()
+	return pauseAtSyscall(t, unix.SYS_IOCTL, func() error {
+		restore := blockNotificationSignals(t)
+		defer restore()
+		return operation()
+	})
+}
+
+func pauseAtSyscall(t *testing.T, number uint32, operation func() error) func() error {
+	t.Helper()
+	filter := SeccompSyscallFilter(t, number, uint32(seccomp.Notify))
+	ready := make(chan ReadResult[*seccomp.Listener], 1)
+	result := make(chan error, 1)
+	go func() {
+		defer close(result)
+		LockThread()
+		listener, err := filter.Listen(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges})
+		if err != nil {
+			ready <- ReadResult[*seccomp.Listener]{Err: err}
+			return
+		}
+		ready <- ReadResult[*seccomp.Listener]{Value: listener}
+		result <- operation()
+	}()
+
+	owner := Receive(t, ready)
+	require.NoError(t, owner.Err)
+	listener := owner.Value
+	// Closing the listener releases the pending syscall if an assertion fails.
+	t.Cleanup(func() { _ = Receive(t, result) })
+	Cleanup(t, listener)
+	request, err := listener.Receive()
+	require.NoError(t, err)
+
+	return func() error {
+		t.Helper()
+		require.NoError(t, listener.Continue(request.ID))
+		err := Receive(t, result)
+		require.NoError(t, listener.Close())
+		return err
+	}
+}
+
 // NotificationProcess selects the seccomp notification lane and confines its
 // listener-loading thread to a bounded supervisor process.
 func NotificationProcess(t *testing.T) bool {
@@ -149,17 +196,8 @@ func RunNotificationTarget(t *testing.T) {
 	threadID := LockThread()
 	require.Equal(t, byte('!'), ChildMarker(t, os.Stdin))
 
-	// A handled signal can restart the intercepted syscall with a new ID
-	// while the supervisor is still checking the first one. Keep this
-	// fixture's single call pending. The parent can still kill the child.
-	var blocked, previous unix.Sigset_t
-	for i := range blocked.Val {
-		blocked.Val[i] = ^blocked.Val[i]
-	}
-	require.NoError(t, unix.PthreadSigmask(unix.SIG_BLOCK, &blocked, &previous))
-	defer func() {
-		require.NoError(t, unix.PthreadSigmask(unix.SIG_SETMASK, &previous, nil))
-	}()
+	restore := blockNotificationSignals(t)
+	defer restore()
 
 	result := NotificationResult{ThreadID: threadID}
 	if marker == notificationTarget {
@@ -181,6 +219,21 @@ func RunNotificationTarget(t *testing.T) {
 		require.NoError(t, unix.Close(descriptor))
 	}
 	require.NoError(t, json.NewEncoder(os.Stdout).Encode(result))
+}
+
+func blockNotificationSignals(t *testing.T) func() {
+	t.Helper()
+	// A handled signal can restart the intercepted syscall with a new ID
+	// while the supervisor is still checking the first one. Keep this
+	// fixture's single call pending. The parent can still kill the child.
+	var blocked, previous unix.Sigset_t
+	for i := range blocked.Val {
+		blocked.Val[i] = ^blocked.Val[i]
+	}
+	require.NoError(t, unix.PthreadSigmask(unix.SIG_BLOCK, &blocked, &previous))
+	return func() {
+		require.NoError(t, unix.PthreadSigmask(unix.SIG_SETMASK, &previous, nil))
+	}
 }
 
 // DupMissingDescriptor invokes dup with an invalid descriptor. A supervisor

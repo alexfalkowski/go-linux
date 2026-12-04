@@ -1,6 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E36 — Add userfaultfd registration and missing-page resolution**.
+Next: **E37 — Add userfaultfd write protection and further events**.
+
+Resume E36 verification before starting E37. Observe the required native
+Linux 7.0 jobs on amd64 and arm64 and the coverage merge for the E36
+implementation revision. Local Linux 7.3 evidence cannot close this gate.
 
 ## Objective and scope
 
@@ -33,7 +37,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E36–E37 | Proposed `userfaultfd`: lazy paging and selected checkpoint integration primitives. | New required fault-handling/native lane with bounded faulting children and provisioned memory-type variants. |
+| E37 | Extend `userfaultfd` with write protection, minor faults, and selected mapping lifecycle events. | Required userfaultfd/native lane with bounded faulting children and provisioned memory-type variants. |
 | E38–E39 | Proposed `keyring`: private worker keys, requests, expiry, and selected key controls. | New required keyring/native lane with private session rings and controlled request helpers when selected. |
 | E40–E41 | Proposed `mqueue`: cross-process priority messages, timing, and readiness. | New required IPC/native lane inside private IPC namespaces. |
 | E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
@@ -57,7 +61,7 @@ For a proposed dependency, check current maintenance/release status, license, tr
 | Packet filtering and NAT | [google/nftables](https://github.com/google/nftables) | Compose for container/service networking beyond routing. A route API does not provide NAT/firewall policy; do not claim otherwise or silently build a policy engine into `netlink/route`. |
 | io_uring | Existing `x/sys/unix` bindings where available and upstream [liburing](https://github.com/axboe/liburing) as a reference | Keep queue and ABI work internal, preserving Go buffer pinning, completion, concurrency, and close guarantees. |
 | Container lifecycle | [OCI Linux configuration](https://github.com/opencontainers/runtime-spec/blob/main/config-linux.md) and [runc](https://github.com/opencontainers/runc) | Use as contract/implementation references for isolation, resources, credentials, and root filesystems. Do not add a whole container runtime as a dependency merely to expose an individual kernel operation. |
-| Complete checkpoint/restore | [go-criu](https://github.com/checkpoint-restore/go-criu) and CRIU | Compose through the supported checkpoint interface if needed. E36–E37 own fault-handling primitives; they do not implement full process checkpoint/restore or make an external CRIU installation a default library requirement. |
+| Complete checkpoint/restore | [go-criu](https://github.com/checkpoint-restore/go-criu) and CRIU | Compose through the supported checkpoint interface if needed. The fault-handling primitives support this composition without making an external CRIU installation a library requirement. |
 
 If a candidate cannot preserve a required contract, state the concrete mismatch and implement only the missing portion using the existing architecture. Do not silently weaken ownership, namespace isolation, cancellation, or support policy in order to reuse it. Conversely, do not reject a suitable library merely because a direct implementation is possible. Reuse decisions are complete only when the selected adapter/composition is concrete and its project-owned behavior is verified.
 
@@ -98,6 +102,7 @@ make verify-seccomp-notify-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-cgroup-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-uring-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-perf-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-userfaultfd-container image=alexfalkowski/go:5.27 arch=amd64
 ```
 
 Select the matching launcher; these are alternatives for different scopes, not a checklist to run for every item. The existing fanotify and clock-change launchers remain available for changes affecting those packages. Clock changes require an explicitly disposable VM. Container launchers perform dependency setup and can write vendor/report files; use a writable disposable checkout if necessary, without changing ownership of unrelated work.
@@ -111,12 +116,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### New userspace fault handling
-
-#### E36 — Add userfaultfd registration and missing-page resolution
-
-- **Implement:** Introduce `userfaultfd` with owned creation, API/feature negotiation, registration tokens, event records, unregister, and missing-page copy/zero/wake resolution for controlled lazy paging/checkpoint integration. Start with user-mode-only faults and document any later privileged mode explicitly. Evaluate complete checkpoint/restore integration through existing CRIU interfaces separately; do not recreate that engine in this package.
-- **Contracts:** Keep registered mapping lifetimes and permitted memory regions explicit; descriptor closure alone must not release memory still accessed by faulting threads. Prevent resolver self-deadlock by separating faulted memory from event/resolution buffers. Preserve range/alignment, copy progress, and event identity.
-- **Evidence:** In bounded subprocesses, fault on test-owned mapped pages, service the actual event, and observe resumed execution and contents. Verify negotiated rejection, unregister/close behavior, target exit, and failed-resolution cleanup. Add required native verification using actual [userfaultfd operations](https://docs.kernel.org/admin-guide/mm/userfaultfd.html), without changing host sysctls.
 
 #### E37 — Add userfaultfd write protection and further events
 

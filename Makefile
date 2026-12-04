@@ -156,6 +156,16 @@ verify-perf-container: export image := $(value image)
 verify-perf-container:
 	@bash scripts/perf "$$image" "$$GO_LINUX_TEST_ARCH"
 
+# Record prerequisites and run required user-mode fault resolution tests.
+verify-userfaultfd:
+	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=userfaultfd required=true | tee test/reports/environment.json'
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/userfaultfd $(MODULE)/internal/testenv" profile=userfaultfd required=true
+
+# Run required userfaultfd verification in a nonroot Docker container (image and native arch required).
+verify-userfaultfd-container: export image := $(value image)
+verify-userfaultfd-container:
+	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" userfaultfd
+
 # Run clock-changing timerfd tests only on a disposable VM (set clock_change=true).
 verify-timerfd: export GO_LINUX_TEST_CLOCK_CHANGE := $(clock_change)
 verify-timerfd: override export GOFLAGS := $(GOFLAGS) -tags=clockchange
