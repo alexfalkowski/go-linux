@@ -18,6 +18,7 @@ import (
 	"github.com/alexfalkowski/go-linux/v2/namespace"
 	"github.com/alexfalkowski/go-linux/v2/netlink"
 	"github.com/alexfalkowski/go-linux/v2/netlink/route"
+	"github.com/alexfalkowski/go-linux/v2/perf"
 	"github.com/alexfalkowski/go-linux/v2/pidfd"
 	"github.com/alexfalkowski/go-linux/v2/socket"
 	"github.com/alexfalkowski/go-linux/v2/timerfd"
@@ -48,6 +49,8 @@ func TestResourcesKeepDescriptorAccessPrivate(t *testing.T) {
 		{name: "Landlock ruleset", owner: &landlock.Ruleset{}},
 		{name: "readiness set", owner: &epoll.Poller{}},
 		{name: "readiness registration", owner: &epoll.Registration{}},
+		{name: "performance counter", owner: &perf.Counter{}},
+		{name: "performance counter group", owner: &perf.Group{}},
 	} {
 		t.Run(resource.name, func(t *testing.T) {
 			require.NotImplements(t, (*test.DescriptorConnection)(nil), resource.owner)

@@ -17,6 +17,7 @@ readonly facilities=(
   sched
   rlimit
   uring
+  perf
   timerfd
 )
 readonly architectures=(arm64 amd64)

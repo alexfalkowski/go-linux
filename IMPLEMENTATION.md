@@ -1,12 +1,11 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E30 — Add performance counters and groups**.
+Next: **E31 — Add performance sampling and record streams**.
 
-Resume E29c (one-shot io_uring readiness and eventfd notifications) by
-verifying its final revision in CircleCI. Confirm native Linux 7.0 rootless
-and io_uring jobs on amd64 and arm64, the coverage merge, and `wait-all`
-before starting E30. The required local amd64 Docker suite passed on Linux
-7.3.7.
+Resume E30 (performance counters and groups) by verifying its final revision
+in CircleCI. Confirm native Linux 7.0 rootless and perf jobs on amd64 and arm64,
+the coverage merge, and `wait-all` before starting E31. The required local
+amd64 Docker suite passed on Linux 7.3.7.
 
 ## Objective and scope
 
@@ -41,7 +40,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E30–E31 | Proposed `perf`: bounded workload counters/groups and sampling records. | New required perf/native lane with software events; hardware PMUs only on configured runners. |
+| E31 | Extend `perf` with bounded sampling and record streams. | Required perf/native lane with software events; hardware PMUs only on configured runners. |
 | E32–E33 | Proposed `bpf`: Cilium-backed cgroup network accounting and process-event tracing composed with `cgroup`, `procfs`, and `pidfd`. | New required eBPF/native lane with private networking/delegation and actual compiled program fixtures. |
 | E36–E37 | Proposed `userfaultfd`: lazy paging and selected checkpoint integration primitives. | New required fault-handling/native lane with bounded faulting children and provisioned memory-type variants. |
 | E38–E39 | Proposed `keyring`: private worker keys, requests, expiry, and selected key controls. | New required keyring/native lane with private session rings and controlled request helpers when selected. |
@@ -108,6 +107,7 @@ make verify-namespace-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-seccomp-notify-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-cgroup-container image=alexfalkowski/go:5.27 arch=amd64
 make verify-uring-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-perf-container image=alexfalkowski/go:5.27 arch=amd64
 ```
 
 Select the matching launcher; these are alternatives for different scopes, not a checklist to run for every item. The existing fanotify and clock-change launchers remain available for changes affecting those packages. Clock changes require an explicitly disposable VM. Container launchers perform dependency setup and can write vendor/report files; use a writable disposable checkout if necessary, without changing ownership of unrelated work.
@@ -121,12 +121,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### New workload performance measurements
-
-#### E30 — Add performance counters and groups
-
-- **Implement:** Introduce the proposed `perf` package with owned [perf_event_open](https://man7.org/linux/man-pages/man2/perf_event_open.2.html) counters, typed event configuration, enable/disable/reset, IDs, groups, and read-format decoding for bounded workload measurements. Cover software events as the required portable live scenario; expose hardware/raw events explicitly. Keep symbolization, profile storage/UI, distributed profiling, and BPF program loading outside the package.
-- **Contracts:** Preserve task/CPU targeting, inheritance, enabled/running time, multiplexing, group scheduling, and kernel attribute-size negotiation. Do not silently scale counts or equate an unavailable hardware PMU with an unsupported perf facility.
-- **Evidence:** Measure a bounded test-owned workload, query/reset/group counters, and compare independently observable group/ID/lifetime behavior. Add a required native perf lane with actual operation probes; do not change host `perf_event_paranoid` or assume a VM exposes every PMU.
 
 #### E31 — Add performance sampling and record streams
 

@@ -146,6 +146,16 @@ verify-uring-container: export image := $(value image)
 verify-uring-container:
 	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" uring
 
+# Record prerequisites and run required software performance counter and group tests.
+verify-perf:
+	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=perf required=true | tee test/reports/environment.json'
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/perf $(MODULE)/internal/testenv" profile=perf required=true
+
+# Run required perf verification in Docker (image and native arch required).
+verify-perf-container: export image := $(value image)
+verify-perf-container:
+	@bash scripts/perf "$$image" "$$GO_LINUX_TEST_ARCH"
+
 # Run clock-changing timerfd tests only on a disposable VM (set clock_change=true).
 verify-timerfd: export GO_LINUX_TEST_CLOCK_CHANGE := $(clock_change)
 verify-timerfd: override export GOFLAGS := $(GOFLAGS) -tags=clockchange
@@ -167,7 +177,7 @@ vet:
 
 # Check repository-owned Bash scripts with ShellCheck.
 scripts-lint:
-	@shellcheck -x scripts/coverage scripts/coverage-workspace scripts/rootless scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/sched scripts/rlimit scripts/container.sh
+	@shellcheck -x scripts/coverage scripts/coverage-workspace scripts/rootless scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/sched scripts/rlimit scripts/perf scripts/container.sh
 
 # Validate CircleCI configuration with the official CLI (requires CircleCI API access).
 ci-validate:
