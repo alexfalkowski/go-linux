@@ -33,9 +33,9 @@ Go `Example` functions run with the standard output check. Examples with optiona
 
 Cross-package examples run with their owning packages: select `package=memfd` for a shared mmap region, `package=eventfd` for counter readiness through epoll, and `package=timerfd` for expiration readiness through epoll. The counter/timer registration suites exercise nonconsuming readiness, one-shot rearming, independent source/registration/poller lifetimes, rejected-input cleanup, and registration racing source close. Their ordinary rootless runs do not change clocks; cancellation-readiness coverage runs in the [disposable-VM clock-change lane](#clock-changing-tests).
 
-CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains the single raw profile produced by testing both packages together. `make coverage` applies `.gocov` exclusions after merging.
+CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, `perf`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains the single raw profile produced by testing both packages together. `make coverage` applies `.gocov` exclusions after merging.
 
-The coverage job retains the combined reports and uploads `final.cov` once through `make codecov-upload`. Sync and release wait for this job. The rootless, Netlink, namespace, seccomp-notify, cgroup, mount, scheduling, resource-limit, and io_uring jobs explicitly request `kernel=7.0`, so a newer host kernel fails their baseline checks. The combined report records statements exercised across the matrix. Individual job reports provide the evidence for each architecture and environment.
+The coverage job retains the combined reports and uploads `final.cov` once through `make codecov-upload`. Sync and release wait for this job. The rootless, Netlink, namespace, seccomp-notify, cgroup, mount, scheduling, resource-limit, io_uring, and perf jobs explicitly request `kernel=7.0`, so a newer host kernel fails their baseline checks. The combined report records statements exercised across the matrix. Individual job reports provide the evidence for each architecture and environment.
 
 The inotify overflow fixture fills only its own instance queue and never changes host limits. It bounds generation at `max_queued_events <= 65536`; a larger existing host limit skips the fixture in optional mode and fails with `required=true`. Decoder fixtures still cover the overflow record independently.
 
@@ -66,6 +66,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=sched` | Select live real-time CPU policies, deadline admission, and real-time block I/O priority in bounded subprocesses. Requires a disposable runner with initial-user-namespace CAP_SYS_NICE and compatible scheduler and cgroup settings. |
 | `profile=rlimit` | Select a live hard-limit raise in a bounded child. Requires a disposable runner with initial-user-namespace CAP_SYS_RESOURCE. |
 | `profile=uring` | Select live queue tests. Ordinary I/O and polling need setup and enter. Fixed I/O, cancellation, and eventfd notifications also need register. Fixed buffers need sufficient locked memory. See [io_uring verification](#io_uring-verification). |
+| `profile=perf` | Select software performance counters and fixed groups. Requires permitted userspace software events and group control. See [perf verification](#perf-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -435,6 +436,33 @@ Direct `make specs package=uring profile=uring` runs also check the selected
 architecture and kernel. CI requests exact Linux 7.0 on native amd64 and arm64
 and merges both coverage profiles.
 
+## Perf verification
+
+```sh
+make verify-perf arch=amd64
+make verify-perf-container image=alexfalkowski/go:5.27 arch=amd64
+```
+
+The container installs dependencies before running the same required profile.
+The rootful launcher uses `CAP_PERFMON` for Linux's perf permission check and
+`CAP_DAC_OVERRIDE` to write dependency and report files. With a rootless Docker
+daemon, the launcher allows `perf_event_open` in the pinned syscall profile
+for this suite and runs tests with empty capability sets. The host's existing
+`perf_event_paranoid` setting must then allow userspace task events. Neither
+launcher writes that setting. Rootless UID mappings may require a writable
+disposable source copy.
+
+The environment report records the observed policy and probes task-clock
+creation, software grouping, IDs, enable, disable, read, and reset. Required
+runs fail if the probe cannot run. Optional selected runs skip only known
+permission or syscall-availability failures when opening the task clock with
+kernel and hypervisor exclusions requested. The live tests verify task counts,
+CPU filtering, inheritance through a bounded child, whole-group reset, kernel
+IDs, and descriptor cleanup. Hardware and raw event evidence requires a
+configured PMU. CI selects `kernel=7.0` on
+native amd64 and arm64, stores the standard reports in `test/reports/`, and
+stages both perf coverage partitions.
+
 ## Sysfs verification
 
 Run `make specs package=sysfs profile=rootless required=true` through the standard race/coverage harness. Fixtures use ordinary temporary directories with class symlinks; no device nodes, host mutations, capabilities, or namespace creation are required. Coverage includes partitions, missing and malformed attributes, exact byte preservation and size limits, checked units and numeric widths, path validation, device disappearance/replacement, concurrency, and descriptor cleanup. Shared fixture helpers are in `internal/test`; assertions remain beside the public API scenarios.
@@ -554,10 +582,12 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `uring` request cancellation baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `2c9a526`. The isolated jobs exercise cancellation while Wait blocks at full I/O depth. The coverage merge and `wait-all` pass. [CircleCI workflow](https://app.circleci.com/workflow/838cb2be-b157-4f46-846d-5459b0a0bee5). |
 | `uring` vectored I/O and file sync baseline | Go 1.27.4 / Linux 7.0 / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `3c95137`, along with the coverage merge and `wait-all`. [CircleCI workflow](https://app.circleci.com/workflow/a887c335-063c-4721-b670-4bfad55c48d0). |
 | `uring` linked operations and timeouts baseline | Linux 7.0 / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `2b0bfa7`, along with the coverage merge and `wait-all`. [CircleCI workflow](https://app.circleci.com/workflow/f2f4bd04-cf61-486d-8ab7-8eda5fde4f07). |
+| `uring` readiness and completion notifications baseline | Linux 7.0 / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `85443fa`, along with the coverage merge and `wait-all`. [CircleCI workflow](https://app.circleci.com/workflow/97e810a6-e082-4df7-8e4d-11de3c31daf4). |
 | `uring` asynchronous positional I/O | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile, no capabilities, `io_uring_disabled=0` | All 15 queue cases pass with race detection, including reuse after refusal and retry after a partial unmap. The prerequisite suite verifies timeout cleanup and syscall-denial policy. Its namespace-only scheduling test is unselected. |
 | `uring` request cancellation | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile, no capabilities, `io_uring_disabled=0` | All 40 queue cases pass with race detection, including cancellation while Wait blocks at full I/O depth and retention of the target buffer and file reference until its completion is consumed. The prerequisite suite passes 37 cases and leaves one namespace-only scheduling case unselected. |
 | `uring` vectored I/O and file sync | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile from a writable disposable source copy | All 55 queue cases pass with race detection. The prerequisite suite passes 37 cases and leaves one namespace-only scheduling case unselected. Reports use the `test/reports/e29-uring-*` prefix. |
 | `uring` readiness and completion notifications | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile from a writable disposable source copy | All 100 queue cases and 37 prerequisite cases pass with race detection, including worker dispatch for a readable pipe. One namespace-only scheduling case is unselected. Reports use the `test/reports/e29c-async-poll-*` prefix. |
+| `perf` software counters and groups | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker profile with empty capability sets and `perf_event_paranoid=2` | Both runs pass all 22 perf cases and 37 prerequisite cases with race detection. The io_uring registration and namespace-only scheduling cases are unselected. The Docker reports use `test/reports/e30-perf-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

@@ -34,6 +34,8 @@ its documented contract or tradeoff.
   bounded reception, and recovery.
 - [netlink/route](accepted-design/netlink-route.md) covers routing operations,
   observations, and request application.
+- [perf](accepted-design/perf.md) covers attribute negotiation, fixed group
+  ownership, and raw counter readings.
 - [pidfd](accepted-design/pidfd.md) covers process identity, interruptible waits,
   and reaping.
 - [process](accepted-design/process.md) covers process-wide orphan adoption and

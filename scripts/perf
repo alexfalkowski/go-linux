@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Verify software performance counters on a native Linux Docker host.
+
+set -eo pipefail
+
+# shellcheck source=scripts/container.sh
+source "$(dirname "$0")/container.sh"
+
+if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ]]; then
+  printf 'usage: make verify-perf-container image=<tag> arch=<amd64|arm64>\n' >&2
+  exit 2
+fi
+
+if [[ $(docker info --format '{{json .SecurityOptions}}') == *'name=rootless'* ]]; then
+  exec bash scripts/rootless "$1" "$2" perf
+fi
+
+printf 'executor=machine container=%s arch=%s capability=PERFMON\n' "$1" "$2"
+
+# Moby's default profile permits perf_event_open with CAP_PERFMON. Rootful
+# runners can use that capability without changing perf_event_paranoid.
+run_verification_container "$1" --cap-drop ALL --cap-add PERFMON --cap-add DAC_OVERRIDE \
+  --security-opt no-new-privileges \
+  -- verify_facility perf "$2" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
