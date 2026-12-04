@@ -84,13 +84,12 @@ The expansion families below are **absent**, including their proposed package ho
 
 | Capability and proposed home | Application contract | Implementation route |
 | --- | --- | --- |
-| Workload eBPF: `bpf` | Compiled-program loading, maps, cgroup traffic accounting, tracepoints, and event readers | Cilium eBPF is the selected future internal backend; it is not yet a module dependency. |
 | Fault handling: `userfaultfd` | Negotiated registration, missing/write-protect/minor fault resolution, and lifecycle events | Internal typed fault/mapping owners over Linux bindings; full checkpoint orchestration remains external. |
 | Workload credentials: `keyring` | Private rings/keys, permissions, requests, and expiry | Internal typed key-management operations; no application secret-management policy. |
 | Priority IPC: `mqueue` | POSIX queue identity, message priorities, timing, and readiness | Internal Linux queue operations; no stream abstraction that loses records/priorities. |
 | Persistent IPC: `sysvipc` | System V queues, atomic semaphore sets, and shared-memory attachments | Internal typed operations with explicit removal and mapping lifetimes. |
 
-Existing `file`, `mmap`, `mount`, `pidfd`, `seccomp`, and the new scheduling/IPC owners should first reuse `x/sys` operations where they fit. Complex routing extensions will evaluate [vishvananda/netlink](https://github.com/vishvananda/netlink); cgroup extensions will evaluate [containerd/cgroups](https://github.com/containerd/cgroups). Those are evaluation candidates, not current dependencies or decided backend replacements. The [API conventions](agents/accepted-design/api.md) require any adapter to retain project-owned types, ownership, errors, and namespace behavior. Cilium is the selected eBPF backend because the expanded loading/relocation/BTF work is substantial; its types and descriptors must remain private when introduced.
+Existing `file`, `mmap`, `mount`, `pidfd`, `seccomp`, and the new scheduling/IPC owners should first reuse `x/sys` operations where they fit. Complex routing extensions will evaluate [vishvananda/netlink](https://github.com/vishvananda/netlink); cgroup extensions will evaluate [containerd/cgroups](https://github.com/containerd/cgroups). Those are evaluation candidates, not current dependencies or decided backend replacements. The [API conventions](agents/accepted-design/api.md) require any adapter to retain project-owned types, ownership, errors, and namespace behavior.
 
 ### Compose storage and worker lifecycles
 
@@ -109,7 +108,7 @@ Use `os/exec` to start workers, Go pipes/message sockets for coordination, and `
 | Connect networking | Standard `net` I/O, veth pairs, bridge membership, namespace moves, and typed address/route operations | IP allocation, DNS, forwarding policy, and NAT/firewalls are external. [Connect a workload to a bridge](netlink-route.md#connect-a-workload-to-a-bridge). |
 | Set credentials/restrictions and exec | Standard child credentials/ambient setup, explicit capability operations, seccomp, and Landlock | Caller chooses order, executable, allowed resources, and policy. Go offers no general pre-exec Go callback; a reexecuted setup child must apply library operations before starting the workload. |
 | Supervise and reap | `pidfd` signals and exit observation, `process` orphan adoption and wait-any reaping, standard `Cmd.Wait` and `os/signal` | The application chooses each child's reaper, handles signal forwarding, and owns restart policy. |
-| Observe and tear down | Mount discovery, procfs/sysfs snapshots, cgroup events and recursive kill, explicit handle close, unmount, and empty-group removal | Workload BPF observation is absent. The application orders workload termination and reaping, attachment release, unmount, and object removal. |
+| Observe and tear down | Mount discovery, procfs/sysfs snapshots, cgroup events and recursive kill, explicit handle close, unmount, and empty-group removal | The application orders workload termination and reaping, attachment release, unmount, and object removal. |
 
 NAT/firewall configuration should compose with [google/nftables](https://github.com/google/nftables) or the application's existing networking stack. Full checkpoint/restore should compose with CRIU and [go-criu](https://github.com/checkpoint-restore/go-criu). OCI runtime lifecycle, CNI plugins/IPAM, image distribution, cluster scheduling/reconciliation, security policy compilation, and general init policy remain **externally supplied**, without becoming dependencies of this module. Their integration needs separate actual workload evidence; a package inventory does not establish a working container runtime.
 
@@ -141,7 +140,9 @@ To migrate from v1, add the v2 module with `go get github.com/alexfalkowski/go-l
 
 ## Deliberate boundaries
 
-The absent expansion families in the coverage index are future work. Device-specific APIs, raw futex interfaces, direct signal management, a general profiler, a checkpoint engine, and a secret-management product are **excluded** from this sequence. The selected eBPF scope excludes XDP/TCX, LSM and device policy, scheduler programs, compilation tooling, and persistent pin management. It does not rebuild `os`, `net`, `time`, `sync`, or `os/exec`. Facility-specific omissions remain in their usage guides, and [verification limits](verification-limits.md) records source-reviewed paths without direct execution evidence.
+Workload eBPF support for cgroup traffic accounting and process-event tracing is deferred until Go eBPF loaders are more stable. In particular, loader file descriptors must stay private when a supervisor loads programs and starts child processes concurrently.
+
+The absent expansion families in the coverage index are future work. Device-specific APIs, raw futex interfaces, direct signal management, a general profiler, a checkpoint engine, and a secret-management product are **excluded** from this sequence. It does not rebuild `os`, `net`, `time`, `sync`, or `os/exec`. Facility-specific omissions remain in their usage guides, and [verification limits](verification-limits.md) records source-reviewed paths without direct execution evidence.
 
 Descriptors and syscall plumbing stay internal to facility owners; use concrete typed operations and standard Go resource interfaces where provided. Namespace, capability, seccomp, and Landlock mechanisms do not together imply a complete container runtime or security policy. Kernel and application guarantees must be evaluated for the actual operation and workload.
 

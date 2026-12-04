@@ -1,11 +1,6 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E32 — Add Cilium-backed loading, maps, and cgroup network accounting**.
-
-Resume E31 (performance sampling and record streams) by verifying its final
-revision in CircleCI. Confirm native Linux 7.0 rootless and perf jobs on amd64
-and arm64, the coverage merge, and `wait-all` before starting E32. The required
-local amd64 Docker suite passed on Linux 7.3.7.
+Next: **E36 — Add userfaultfd registration and missing-page resolution**.
 
 ## Objective and scope
 
@@ -14,8 +9,6 @@ Build idiomatic, detailed Linux building blocks for servers, databases, storage 
 Completeness means faithfully covering the selected application and container mechanisms. Each addition needs a concrete storage, memory, IPC, process, isolation, resource-control, or workload-observation scenario; the existence of another Linux API alone does not expand the scope. Consumer-demand evidence is not required. Extend existing facilities before adding the subsystems below, preserve current public packages, and keep technical exclusions explicit.
 
 Own the public APIs and prefer implementing the small facility operations that fit the existing code. Reuse maintained libraries when they can supply substantial behavior without compromising the public contract; this is an implementation choice, not a requirement to rebuild their internals. Keep `golang.org/x/sys/unix` as the syscall/ABI foundation and the existing Prometheus procfs dependency behind the project-owned API. A binding in `syscall` or `x/sys/unix` is welcome groundwork for an idiomatic resource API. Reuse ordinary `os`, `net`, `time`, `sync`, and `os/exec` behavior rather than adding equivalent application APIs.
-
-Include focused eBPF support for workload network accounting and process-event tracing, backed by the [Cilium eBPF library](https://github.com/cilium/ebpf) as a long-term internal dependency. Own the public loading, map, attachment, and event-reader contracts and their integration with existing facilities; reuse Cilium's loader, relocations, BTF handling, and kernel plumbing without planning a replacement implementation. Applications supply compiled BPF programs, data formats, and policy. Keep compilation tools, a general tracing product, XDP/TCX networking, LSM policy, and persistent pin management outside the initial scope. Classic BPF used by the existing seccomp facility remains separate.
 
 Low-level perf counters, userfaultfd, and keyrings below have specific workload-measurement, checkpoint/paging, and credential-isolation roles; they do not authorize building a complete profiler, checkpoint engine, or secret-management product.
 
@@ -40,14 +33,13 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E32–E33 | Proposed `bpf`: Cilium-backed cgroup network accounting and process-event tracing composed with `cgroup`, `procfs`, and `pidfd`. | New required eBPF/native lane with private networking/delegation and actual compiled program fixtures. |
 | E36–E37 | Proposed `userfaultfd`: lazy paging and selected checkpoint integration primitives. | New required fault-handling/native lane with bounded faulting children and provisioned memory-type variants. |
 | E38–E39 | Proposed `keyring`: private worker keys, requests, expiry, and selected key controls. | New required keyring/native lane with private session rings and controlled request helpers when selected. |
 | E40–E41 | Proposed `mqueue`: cross-process priority messages, timing, and readiness. | New required IPC/native lane inside private IPC namespaces. |
 | E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
 | E45 | Compose storage/worker/container lifecycles; retain standard Go startup, external NAT/firewall policy, and optional CRIU composition. | Combined explicitly isolated lifecycle scenario, then all applicable native baseline CI lanes and coverage merge. |
 
-Every new lane above requires the local/container/CI wiring and reports specified under Local verification and CI before its first item can complete. These are verification routes to implement, not commands already available. IDs E34–E35 remain unused; surviving IDs are stable.
+Every new lane above requires the local/container/CI wiring and reports specified under Local verification and CI before its first item can complete. These are verification routes to implement, not commands already available.
 
 Before implementing an item, inspect the maintained upstream APIs/source and choose one of these routes:
 
@@ -66,7 +58,6 @@ For a proposed dependency, check current maintenance/release status, license, tr
 | io_uring | Existing `x/sys/unix` bindings where available and upstream [liburing](https://github.com/axboe/liburing) as a reference | Keep queue and ABI work internal, preserving Go buffer pinning, completion, concurrency, and close guarantees. |
 | Container lifecycle | [OCI Linux configuration](https://github.com/opencontainers/runtime-spec/blob/main/config-linux.md) and [runc](https://github.com/opencontainers/runc) | Use as contract/implementation references for isolation, resources, credentials, and root filesystems. Do not add a whole container runtime as a dependency merely to expose an individual kernel operation. |
 | Complete checkpoint/restore | [go-criu](https://github.com/checkpoint-restore/go-criu) and CRIU | Compose through the supported checkpoint interface if needed. E36–E37 own fault-handling primitives; they do not implement full process checkpoint/restore or make an external CRIU installation a default library requirement. |
-| eBPF | [cilium/ebpf](https://github.com/cilium/ebpf) | Selected long-term internal backend for E32–E33. Keep dependency types and descriptors private; own resource lifetimes, cgroup integration, verifier diagnostics, and bounded event reading. Reuse upstream loading/BTF/relocation support. |
 
 If a candidate cannot preserve a required contract, state the concrete mismatch and implement only the missing portion using the existing architecture. Do not silently weaken ownership, namespace isolation, cancellation, or support policy in order to reuse it. Conversely, do not reject a suitable library merely because a direct implementation is possible. Reuse decisions are complete only when the selected adapter/composition is concrete and its project-owned behavior is verified.
 
@@ -118,20 +109,6 @@ For a new facility whose live operations do not fit the existing lanes, its firs
 New required native jobs must retain environment JSON, test events, JUnit, and raw atomic coverage, participate in coverage staging/merging, and gate the existing downstream workflow. Reports stay directly in `test/reports/`; use filename prefixes when retaining multiple local runs. Do not leave newly added jobs out of the coverage job's dependencies or merger facility list. A representative software/kernel scenario must run even where optional hardware or configuration-specific variants are unavailable. If no available runner can establish a promised core operation, keep that item pending and identify the required runner.
 
 ## Remaining work
-
-### New eBPF workload mechanisms
-
-#### E32 — Add Cilium-backed loading, maps, and cgroup network accounting
-
-- **Implement:** Introduce the proposed `bpf` package using Cilium internally. Load caller-supplied compiled ELF from `io.ReaderAt`, acquire named programs/maps, and support lookup/update/delete/iteration for the hash, array, and per-CPU variants needed by the examples. Add typed cgroup ingress/egress attachments to account for test-workload traffic through an existing `cgroup.Group`. Deliver the complete load/select/attach/read-counters/close workflow; introduce the dependency with this implementation.
-- **Contracts:** Resolve package dependency direction from that caller before exporting names. Keep Cilium types and raw descriptors private; preserve verifier diagnostics and errno. Define collection, acquired program/map, and link lifetimes, including failure cleanup, concurrent close, and detachment. Borrow the group's captured identity without reopening its pathname. Validate map layouts and per-CPU values, preserve update modes and map-type operation limits, and document iteration under concurrent mutation. Load without automatic attachment, pinning, or host-policy changes; compilation remains a build-time application concern and runtime use stays pure Go.
-- **Evidence:** Use public operations to account for actual traffic from a bounded child in a private network namespace and test-owned cgroup. Demonstrate counter changes, map mutations, independent owner lifetimes, detachment, rejected loading/attachment cleanup, and retained verifier diagnostics. Keep native observations and reproducible ELF-fixture generation in the existing test support layout. Establish the required native amd64/arm64 Linux 7.0 eBPF lane with explicit syscall, capability, cgroup, and kernel-feature probes, isolated container/local commands, CI coverage merge, and standard reports. Never change host BPF sysctls or weaken rootless policy.
-
-#### E33 — Add tracepoint attachments and bounded BPF event readers
-
-- **Implement:** Extend `bpf` with typed tracepoint attachments and ring-buffer readers for caller-supplied event records. Demonstrate exec/exit tracing for a bounded child workload alongside `procfs` inspection and `pidfd` supervision. Provide deadlines and close interruption through Cilium's reader support; applications own event decoding, filtering programs, and scheduling.
-- **Contracts:** Preserve whole records, explicit buffer ownership, and timestamp domains. Define reader/map/program/link lifetimes and concurrent close behavior. Explain filtering scope, PID reuse, observation windows, and non-atomic correlation with procfs; tracing does not provide a stable process handle. Document bounded-buffer loss and expose the example program's failed-output counter rather than implying the reader reports every lost event. Keep BPF event transport distinct from E31's perf sampling API.
-- **Evidence:** Observe the selected child's real exec/exit records and identity fields, bounded waits, deadline expiry, close waking blocked reads, and attachment cleanup. Exercise overflow accounting with a controlled producer and bounded buffer. Probe tracing/BTF prerequisites where required by the selected programs, keep attachment scope explicit, and filter test-owned workloads without changing shared tracing configuration. Extend the required eBPF lane from E32 and document both composition examples and the remaining hook/map/persistence exclusions.
 
 ### New userspace fault handling
 
@@ -197,7 +174,7 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 #### E45 — Reconcile coverage, compatibility, and verification
 
 - **Review:** Reconcile the support index and every affected usage guide against current exported operations and Linux 7.0 semantics. Account for remaining flags, ioctls, opcodes, record fields, configuration-specific variants, and genuine technical exclusions. Do not equate a package's existence with complete facility coverage or silently waive an unfinished earlier item.
-- **Integrate:** Exercise allocated/synchronized mapped database files, uring cancellation/registered-resource cleanup, bounded workload measurement, and shared-memory/IPC lifetimes. Add a container-style lifecycle using standard Go child startup and UID/GID mappings, existing namespaces/capabilities/security APIs, a private prepared/activated rootfs, atomic delegated cgroup startup from E23a, and private virtual networking, followed by PID 1/orphan reaping with `process` and cleanup. Include eBPF network counters and process-event tracing with cgroup/procfs/pidfd operations, keeping application control policy separate from observation and preserving attachment cleanup. Run any combined privileged scenario only through an explicit isolated verification route. Document externally supplied pieces such as image/rootfs contents, device policy, NAT/firewall policy, DNS/IP allocation, and optional checkpoint engines; do not imply that the example is a complete secure container runtime.
+- **Integrate:** Exercise allocated/synchronized mapped database files, uring cancellation/registered-resource cleanup, bounded workload measurement, and shared-memory/IPC lifetimes. Add a container-style lifecycle using standard Go child startup and UID/GID mappings, existing namespaces/capabilities/security APIs, a private prepared/activated rootfs, atomic delegated cgroup startup from E23a, and private virtual networking, followed by PID 1/orphan reaping with `process` and cleanup. Run any combined privileged scenario only through an explicit isolated verification route. Document externally supplied pieces such as image/rootfs contents, device policy, NAT/firewall policy, DNS/IP allocation, and optional checkpoint engines; do not imply that the example is a complete secure container runtime.
 - **Verify:** Observe all applicable required native baseline and isolated CI jobs for the actual final revision, including each new facility lane and coverage merge. Reconcile local newer-kernel evidence with exact-baseline evidence, preserve unresolved defensive/configuration limits in the existing verification-limit owner, and verify that no core scenario is covered only by a skip or parser fixture.
 - **Acceptance:** Another agent can use and verify the shipped APIs from their documentation, all agreed items have their required evidence, and remaining technical exclusions are explicit.
 
