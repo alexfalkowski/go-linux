@@ -401,6 +401,15 @@ is denied. It covers scatter/gather offsets and short counts, descriptor
 cleanup after a refused vector submission, and buffer lifetime through
 garbage collection. It exercises both file-sync modes and checks that syncing
 a path-only file reports the kernel error in its completion.
+Linked scenarios check ordered writes and sync, downstream cancellation on
+failure and short reads, ownership through completion, and cleanup when
+staging or submission fails. Timeout scenarios check relative delays and
+absolute deadlines in each clock, expiry and disarming of linked timers, explicit
+cancellation, and retention of a pending file request's buffer and descriptor
+after a wait expires. The
+Monotonic and Boottime absolute-deadline checks need a zero offset for the
+clock under test so both supported kernel interpretations agree. A nonzero
+offset fails that clock's subtest in required runs and skips it in optional runs.
 The lane also exercises cancellation at depth one with a waiter already
 blocked in the kernel. A bounded nonroot child temporarily lowers its soft
 `RLIMIT_NPROC` to delay creation of the I/O worker and restores the limit after
@@ -534,6 +543,7 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `uring` positional I/O baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless jobs and both isolated jobs pass for `edf6fa3`. The coverage merge and `wait-all` pass. [amd64 io_uring](https://circleci.com/gh/alexfalkowski/go-linux/3653), [arm64 io_uring](https://circleci.com/gh/alexfalkowski/go-linux/3655), [CircleCI workflow](https://app.circleci.com/workflow/54cd7c30-eadb-4919-80f1-dafd201e2263). |
 | `uring` fixed file and buffer registration baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `7c12845`, along with the coverage merge and `wait-all`. [CircleCI workflow](https://app.circleci.com/workflow/8f505612-b69a-44f5-81ee-9103072c4ca4). |
 | `uring` request cancellation baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `2c9a526`. The isolated jobs exercise cancellation while Wait blocks at full I/O depth. The coverage merge and `wait-all` pass. [CircleCI workflow](https://app.circleci.com/workflow/838cb2be-b157-4f46-846d-5459b0a0bee5). |
+| `uring` vectored I/O and file sync baseline | Go 1.27.4 / Linux 7.0 / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `3c95137`, along with the coverage merge and `wait-all`. [CircleCI workflow](https://app.circleci.com/workflow/a887c335-063c-4721-b670-4bfad55c48d0). |
 | `uring` asynchronous positional I/O | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile, no capabilities, `io_uring_disabled=0` | All 15 queue cases pass with race detection, including reuse after refusal and retry after a partial unmap. The prerequisite suite verifies timeout cleanup and syscall-denial policy. Its namespace-only scheduling test is unselected. |
 | `uring` request cancellation | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile, no capabilities, `io_uring_disabled=0` | All 40 queue cases pass with race detection, including cancellation while Wait blocks at full I/O depth and retention of the target buffer and file reference until its completion is consumed. The prerequisite suite passes 37 cases and leaves one namespace-only scheduling case unselected. |
 | `uring` vectored I/O and file sync | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile from a writable disposable source copy | All 55 queue cases pass with race detection. The prerequisite suite passes 37 cases and leaves one namespace-only scheduling case unselected. Reports use the `test/reports/e29-uring-*` prefix. |

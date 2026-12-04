@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
@@ -100,6 +101,58 @@ func ExampleQueue_SubmitSync() {
 func TestExampleVectoredWriteAndSync(t *testing.T) {
 	test.RequireIOUring(t, testenv.OrdinaryIO)
 	test.RequireExampleOutput(t, ExampleQueue_SubmitSync, "written=true bytes=13 synced=true")
+}
+
+// The journal record is durable after its write and linked data sync complete.
+//
+//	wrote 13 bytes and synced
+func ExampleQueue_SubmitLinked() {
+	file, err := os.CreateTemp("", "journal")
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+
+	queue, err := uring.New(2)
+	if err != nil {
+		panic(err)
+	}
+	defer queue.Close()
+
+	record := [][]byte{[]byte("header"), []byte("payload")}
+	ids, submitErr := queue.SubmitLinked(
+		uring.WritevAt(file, record, 0),
+		uring.Sync(file, uring.SyncData),
+	)
+	results := make(map[uring.RequestID]uring.Completion)
+	for range ids {
+		result, err := queue.WaitTimeout(time.Second)
+		if err != nil {
+			panic(err)
+		}
+		results[result.ID] = result
+	}
+	if submitErr != nil {
+		panic(submitErr)
+	}
+	write, flushed := results[ids[0]], results[ids[1]]
+	if write.Err != nil {
+		panic(write.Err)
+	}
+	if write.N != len(record[0])+len(record[1]) {
+		panic("short journal write")
+	}
+	if flushed.Err != nil {
+		panic(flushed.Err)
+	}
+
+	fmt.Printf("wrote %d bytes and synced\n", write.N)
+}
+
+func TestExampleLinkedWriteAndSync(t *testing.T) {
+	test.RequireIOUring(t, testenv.OrdinaryIO)
+	test.RequireExampleOutput(t, ExampleQueue_SubmitLinked, "wrote 13 bytes and synced")
 }
 
 // Both IDs receive a completion, even when the read finishes before cancellation.
