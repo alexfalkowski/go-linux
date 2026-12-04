@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/alexfalkowski/go-linux/v2/eventfd"
 	"github.com/alexfalkowski/go-linux/v2/uring"
 	"golang.org/x/sys/unix"
 )
@@ -19,7 +21,7 @@ import (
 // IOUringCoverage selects the I/O required by a verification scenario.
 type IOUringCoverage uint8
 
-// AllIO requires positional I/O, fixed I/O, and cancellation.
+// AllIO requires positional I/O, fixed I/O, cancellation, and eventfd notifications.
 const AllIO IOUringCoverage = 0
 
 // OrdinaryIO requires positional I/O using caller files and buffers.
@@ -30,6 +32,9 @@ const IncludeFixedIO IOUringCoverage = 2
 
 // CancellationIO requires positional I/O and request cancellation.
 const CancellationIO IOUringCoverage = 3
+
+// EventFDIO requires positional I/O and completion notifications through eventfd.
+const EventFDIO IOUringCoverage = 4
 
 func checkIOUring(report Report, options Options) (Report, error) {
 	disabled, err := os.ReadFile("/proc/sys/kernel/io_uring_disabled")
@@ -54,12 +59,13 @@ func checkIOUring(report Report, options Options) (Report, error) {
 	return report, nil
 }
 
-const (
-	ioUringProbeArg             = "--go-linux-io-uring-probe"
-	ioUringOrdinaryProbeArg     = "--go-linux-io-uring-ordinary-probe"
-	ioUringFixedProbeArg        = "--go-linux-io-uring-fixed-probe"
-	ioUringCancellationProbeArg = "--go-linux-io-uring-cancellation-probe"
-)
+var ioUringProbeArgs = [...]string{
+	AllIO:          "--go-linux-io-uring-probe",
+	OrdinaryIO:     "--go-linux-io-uring-ordinary-probe",
+	IncludeFixedIO: "--go-linux-io-uring-fixed-probe",
+	CancellationIO: "--go-linux-io-uring-cancellation-probe",
+	EventFDIO:      "--go-linux-io-uring-eventfd-probe",
+}
 
 // The child classifies the original error tree before crossing the process
 // boundary. The parent also checks its own file cleanup before allowing a skip.
@@ -79,6 +85,9 @@ func (f *ioUringProbeError) Unwrap() error {
 }
 
 func runIOUringProbe(coverage IOUringCoverage) (failure *ioUringProbeError, err error) {
+	if int(coverage) >= len(ioUringProbeArgs) {
+		return nil, errors.New("invalid io_uring coverage")
+	}
 	file, err := os.CreateTemp("", "go-linux-uring-*")
 	if err != nil {
 		return nil, err
@@ -89,19 +98,7 @@ func runIOUringProbe(coverage IOUringCoverage) (failure *ioUringProbeError, err 
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var command *exec.Cmd
-	switch coverage {
-	case OrdinaryIO:
-		command = exec.CommandContext(ctx, "/proc/self/exe", ioUringOrdinaryProbeArg)
-	case AllIO:
-		command = exec.CommandContext(ctx, "/proc/self/exe", ioUringProbeArg)
-	case IncludeFixedIO:
-		command = exec.CommandContext(ctx, "/proc/self/exe", ioUringFixedProbeArg)
-	case CancellationIO:
-		command = exec.CommandContext(ctx, "/proc/self/exe", ioUringCancellationProbeArg)
-	default:
-		return nil, errors.New("invalid io_uring coverage")
-	}
+	command := exec.CommandContext(ctx, "/proc/self/exe", ioUringProbeArgs[coverage])
 	command.ExtraFiles = []*os.File{file}
 	data, err := command.Output()
 	if err != nil {
@@ -122,19 +119,11 @@ func RunIOUringProbeChild() {
 	if len(os.Args) != 2 {
 		return
 	}
-	var coverage IOUringCoverage
-	switch os.Args[1] {
-	case ioUringOrdinaryProbeArg:
-		coverage = OrdinaryIO
-	case ioUringProbeArg:
-		coverage = AllIO
-	case ioUringFixedProbeArg:
-		coverage = IncludeFixedIO
-	case ioUringCancellationProbeArg:
-		coverage = CancellationIO
-	default:
+	index := slices.Index(ioUringProbeArgs[:], os.Args[1])
+	if index < 0 {
 		return
 	}
+	coverage := IOUringCoverage(index) //nolint:gosec // A valid index is a declared coverage mode.
 	file := os.NewFile(3, "io_uring probe")
 	err := errors.Join(probeIOUring(file, coverage), file.Close())
 	var failure *ioUringProbeError
@@ -177,22 +166,63 @@ func probeIOUring(file *os.File, coverage IOUringCoverage) (err error) {
 		err = errors.Join(err, queue.Close())
 	}()
 
-	id, err := queue.SubmitWriteAt(file, []byte{1}, 0)
+	id, err := probeIOUringWrite(queue, file)
 	if err != nil {
 		return err
 	}
-	if err := checkIOUringWriteCompletion(queue, id); err != nil {
-		return err
-	}
-	if coverage == AllIO || coverage == CancellationIO {
+	switch coverage {
+	case AllIO:
 		if err := probeIOUringCancel(queue, id); err != nil {
 			return err
 		}
-	}
-	if coverage == AllIO || coverage == IncludeFixedIO {
+		if err := probeIOUringEventFD(queue, file); err != nil {
+			return err
+		}
 		return probeIOUringFixedWrite(queue, file)
+	case IncludeFixedIO:
+		return probeIOUringFixedWrite(queue, file)
+	case CancellationIO:
+		return probeIOUringCancel(queue, id)
+	case EventFDIO:
+		return probeIOUringEventFD(queue, file)
+	default:
+		return nil
 	}
-	return nil
+}
+
+func probeIOUringWrite(queue *uring.Queue, file *os.File) (uring.RequestID, error) {
+	id, err := queue.SubmitWriteAt(file, []byte{1}, 0)
+	if err != nil {
+		return 0, err
+	}
+	if err := checkIOUringWriteCompletion(queue, id); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func probeIOUringEventFD(queue *uring.Queue, file *os.File) (err error) {
+	counter, err := eventfd.New(0, eventfd.Default)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, counter.Close())
+	}()
+
+	if err := queue.RegisterEventFD(counter); err != nil {
+		return err
+	}
+	if _, err := probeIOUringWrite(queue, file); err != nil {
+		return err
+	}
+	if err := counter.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		return err
+	}
+	if _, err := counter.ReadValue(); err != nil {
+		return fmt.Errorf("io_uring eventfd notification: %w", err)
+	}
+	return queue.UnregisterEventFD()
 }
 
 func probeIOUringFixedWrite(queue *uring.Queue, file *os.File) error {

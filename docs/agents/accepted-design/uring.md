@@ -82,3 +82,26 @@ changing buffer or file ownership. The completion consumer keeps the queue's
 descriptor and mappings open while it waits in the kernel. The submission lock can
 then admit a cancellation from another goroutine during Wait or Close while
 preserving the serialization of ordinary I/O and table operations.
+
+## Readiness and completion notifications
+
+A one-shot poll on a standard Go file fits the queue's one-request,
+one-terminal-completion capacity rule. It holds the same independent file
+reference as positional I/O. Linux runs the initial poll on an io-wq worker
+because a file's poll callback can sleep, for example while waiting for a
+FUSE daemon. Running that callback inline would hold the queue locks and
+delay returning the request ID. A linked timeout can bound the poll itself,
+while a completion wait timeout leaves it pending. The poll mask uses the
+existing completion result slot, preserving the shape of `Completion` for
+existing callers. Multishot polling needs a separate completion-capacity and
+resource-retirement contract.
+
+An existing event loop can reuse its eventfd counter for completion
+notifications. The queue borrows the file under Go's lifetime protection
+while Linux takes its own eventfd context reference. The eventfd package
+and queue share the internal representation, and eventfd's epoll dependency
+continues in the same direction. This avoids a public descriptor accessor,
+a temporary duplicate, and a second counter API. Notification delivery and
+completion consumption have independent state. Use the Linux registration
+that signals for all completions so the worker can also notice operations
+that complete inline. [Linux eventfd registration](https://github.com/torvalds/linux/blob/v7.0/io_uring/eventfd.c).

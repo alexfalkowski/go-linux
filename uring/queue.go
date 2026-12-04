@@ -31,7 +31,8 @@ type Completion struct {
 	Err error
 	// ID identifies the request that completed. For I/O, its buffer is available again.
 	ID RequestID
-	// N is the number of bytes transferred. Zero can indicate end of file.
+	// N is the number of bytes transferred by I/O. Zero can indicate end
+	// of file. For poll requests, N holds the event mask (see PollEvents).
 	// Sync, timeout, and cancellation completions have a zero N.
 	N int
 }
@@ -360,6 +361,23 @@ func (r *request) release() error {
 }
 
 func duplicateRegularFile(file *os.File) (int, error) {
+	fd, err := duplicateFile(file)
+	if err != nil {
+		return -1, err
+	}
+
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return -1, errors.Join(os.NewSyscallError("fstat", err), unix.Close(fd))
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFREG {
+		return -1, errors.Join(os.ErrInvalid, unix.Close(fd))
+	}
+
+	return fd, nil
+}
+
+func duplicateFile(file *os.File) (int, error) {
 	raw, err := file.SyscallConn()
 	if err != nil {
 		return -1, err
@@ -375,14 +393,6 @@ func duplicateRegularFile(file *os.File) (int, error) {
 	}
 	if duplicateErr != nil {
 		return -1, os.NewSyscallError("fcntl F_DUPFD_CLOEXEC", duplicateErr)
-	}
-
-	var stat unix.Stat_t
-	if err := unix.Fstat(fd, &stat); err != nil {
-		return -1, errors.Join(os.NewSyscallError("fstat", err), unix.Close(fd))
-	}
-	if stat.Mode&unix.S_IFMT != unix.S_IFREG {
-		return -1, errors.Join(os.ErrInvalid, unix.Close(fd))
 	}
 
 	return fd, nil

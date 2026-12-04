@@ -1,11 +1,12 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E29c — Add io_uring readiness and eventfd integration**.
+Next: **E30 — Add performance counters and groups**.
 
-Resume E29b (linked io_uring operations and timeouts) by verifying its final
-revision in CircleCI. Confirm native Linux 7.0 rootless and io_uring jobs on
-amd64 and arm64, the coverage merge, and `wait-all` before starting E29c.
-The required local amd64 Docker suite passed on Linux 7.3.7.
+Resume E29c (one-shot io_uring readiness and eventfd notifications) by
+verifying its final revision in CircleCI. Confirm native Linux 7.0 rootless
+and io_uring jobs on amd64 and arm64, the coverage merge, and `wait-all`
+before starting E30. The required local amd64 Docker suite passed on Linux
+7.3.7.
 
 ## Objective and scope
 
@@ -40,7 +41,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E29c | Extend `uring` for readiness and eventfd integration. Implement with existing bindings and liburing as reference. | Required uring/native lane exercising actual queues, registration lifetimes, and GC stress. |
 | E30–E31 | Proposed `perf`: bounded workload counters/groups and sampling records. | New required perf/native lane with software events; hardware PMUs only on configured runners. |
 | E32–E33 | Proposed `bpf`: Cilium-backed cgroup network accounting and process-event tracing composed with `cgroup`, `procfs`, and `pidfd`. | New required eBPF/native lane with private networking/delegation and actual compiled program fixtures. |
 | E36–E37 | Proposed `userfaultfd`: lazy paging and selected checkpoint integration primitives. | New required fault-handling/native lane with bounded faulting children and provisioned memory-type variants. |
@@ -65,7 +65,7 @@ For a proposed dependency, check current maintenance/release status, license, tr
 | procfs/sysfs parsing | [prometheus/procfs](https://github.com/prometheus/procfs) | Existing private dependency; retain project-owned records and the current read-only/ownership contracts. |
 | Cgroup v2 | [containerd/cgroups](https://github.com/containerd/cgroups) | Evaluate v2 controller/resource operations for E20–E23. Preserve explicit delegation and prevent implicit systemd/ancestor/host-policy changes. |
 | Packet filtering and NAT | [google/nftables](https://github.com/google/nftables) | Compose for container/service networking beyond routing. A route API does not provide NAT/firewall policy; do not claim otherwise or silently build a policy engine into `netlink/route`. |
-| io_uring | Existing `x/sys/unix` bindings where available and upstream [liburing](https://github.com/axboe/liburing) as a reference | Implement queue/ABI work internally through E29c; do not use `giouring`. Establish Go buffer pinning, completion, concurrency, and close guarantees. liburing is an implementation/reference source, not permission to introduce a C runtime dependency. |
+| io_uring | Existing `x/sys/unix` bindings where available and upstream [liburing](https://github.com/axboe/liburing) as a reference | Keep queue and ABI work internal, preserving Go buffer pinning, completion, concurrency, and close guarantees. |
 | Container lifecycle | [OCI Linux configuration](https://github.com/opencontainers/runtime-spec/blob/main/config-linux.md) and [runc](https://github.com/opencontainers/runc) | Use as contract/implementation references for isolation, resources, credentials, and root filesystems. Do not add a whole container runtime as a dependency merely to expose an individual kernel operation. |
 | Complete checkpoint/restore | [go-criu](https://github.com/checkpoint-restore/go-criu) and CRIU | Compose through the supported checkpoint interface if needed. E36–E37 own fault-handling primitives; they do not implement full process checkpoint/restore or make an external CRIU installation a default library requirement. |
 | eBPF | [cilium/ebpf](https://github.com/cilium/ebpf) | Selected long-term internal backend for E32–E33. Keep dependency types and descriptors private; own resource lifetimes, cgroup integration, verifier diagnostics, and bounded event reading. Reuse upstream loading/BTF/relocation support. |
@@ -119,14 +119,6 @@ For a new facility whose live operations do not fit the existing lanes, its firs
 New required native jobs must retain environment JSON, test events, JUnit, and raw atomic coverage, participate in coverage staging/merging, and gate the existing downstream workflow. Reports stay directly in `test/reports/`; use filename prefixes when retaining multiple local runs. Do not leave newly added jobs out of the coverage job's dependencies or merger facility list. A representative software/kernel scenario must run even where optional hardware or configuration-specific variants are unavailable. If no available runner can establish a promised core operation, keep that item pending and identify the required runner.
 
 ## Remaining work
-
-### Asynchronous I/O extensions
-
-#### E29c — Add io_uring readiness and eventfd integration
-
-- **Implement:** Add baseline readiness and eventfd integration. Extend network or multishot operations only through concrete typed owners and operation-specific lifetime contracts. Inventory remaining opcodes explicitly in the usage guide.
-- **Contracts:** Preserve multishot terminal markers when exposed, independent registration lifetimes, and completion ordering without inventing ordering across unrelated requests. Keep descriptor plumbing internal.
-- **Evidence:** Demonstrate nonconsuming readiness, bounded waits, and independent registration lifetimes in the required uring lane.
 
 ### New workload performance measurements
 
