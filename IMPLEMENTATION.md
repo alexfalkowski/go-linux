@@ -1,11 +1,11 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E31 — Add performance sampling and record streams**.
+Next: **E32 — Add Cilium-backed loading, maps, and cgroup network accounting**.
 
-Resume E30 (performance counters and groups) by verifying its final revision
-in CircleCI. Confirm native Linux 7.0 rootless and perf jobs on amd64 and arm64,
-the coverage merge, and `wait-all` before starting E31. The required local
-amd64 Docker suite passed on Linux 7.3.7.
+Resume E31 (performance sampling and record streams) by verifying its final
+revision in CircleCI. Confirm native Linux 7.0 rootless and perf jobs on amd64
+and arm64, the coverage merge, and `wait-all` before starting E32. The required
+local amd64 Docker suite passed on Linux 7.3.7.
 
 ## Objective and scope
 
@@ -40,7 +40,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E31 | Extend `perf` with bounded sampling and record streams. | Required perf/native lane with software events; hardware PMUs only on configured runners. |
 | E32–E33 | Proposed `bpf`: Cilium-backed cgroup network accounting and process-event tracing composed with `cgroup`, `procfs`, and `pidfd`. | New required eBPF/native lane with private networking/delegation and actual compiled program fixtures. |
 | E36–E37 | Proposed `userfaultfd`: lazy paging and selected checkpoint integration primitives. | New required fault-handling/native lane with bounded faulting children and provisioned memory-type variants. |
 | E38–E39 | Proposed `keyring`: private worker keys, requests, expiry, and selected key controls. | New required keyring/native lane with private session rings and controlled request helpers when selected. |
@@ -119,14 +118,6 @@ For a new facility whose live operations do not fit the existing lanes, its firs
 New required native jobs must retain environment JSON, test events, JUnit, and raw atomic coverage, participate in coverage staging/merging, and gate the existing downstream workflow. Reports stay directly in `test/reports/`; use filename prefixes when retaining multiple local runs. Do not leave newly added jobs out of the coverage job's dependencies or merger facility list. A representative software/kernel scenario must run even where optional hardware or configuration-specific variants are unavailable. If no available runner can establish a promised core operation, keep that item pending and identify the required runner.
 
 ## Remaining work
-
-### New workload performance measurements
-
-#### E31 — Add performance sampling and record streams
-
-- **Implement:** Add owned perf ring mappings, sample selection, ordered record decoding, loss/throttle records, and bounded read/wait behavior. Preserve record headers and unknown output where safe; keep sample layouts tied to the configuration that produced them.
-- **Contracts:** Define producer/consumer memory barriers, wraparound, overrun, variable sample fields, timestamp domains, borrowed versus copied records, and close interruption. AUX/hardware tracing needs a separate represented contract if included; otherwise record the omission explicitly.
-- **Evidence:** Produce actual software-event samples, verify record/loss handling where reproducible, and fuzz public decoders with independent native fixtures. Bound sampling rates and buffers. Retain source-reviewed limits for kernel records a safe fixture cannot produce and use the required perf lane.
 
 ### New eBPF workload mechanisms
 

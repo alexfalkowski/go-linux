@@ -146,7 +146,7 @@ verify-uring-container: export image := $(value image)
 verify-uring-container:
 	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" uring
 
-# Record prerequisites and run required software performance counter and group tests.
+# Record prerequisites and run required software counter, group, and sampling tests.
 verify-perf:
 	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=perf required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package= PACKAGES="$(MODULE)/perf $(MODULE)/internal/testenv" profile=perf required=true

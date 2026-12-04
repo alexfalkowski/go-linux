@@ -66,7 +66,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=sched` | Select live real-time CPU policies, deadline admission, and real-time block I/O priority in bounded subprocesses. Requires a disposable runner with initial-user-namespace CAP_SYS_NICE and compatible scheduler and cgroup settings. |
 | `profile=rlimit` | Select a live hard-limit raise in a bounded child. Requires a disposable runner with initial-user-namespace CAP_SYS_RESOURCE. |
 | `profile=uring` | Select live queue tests. Ordinary I/O and polling need setup and enter. Fixed I/O, cancellation, and eventfd notifications also need register. Fixed buffers need sufficient locked memory. See [io_uring verification](#io_uring-verification). |
-| `profile=perf` | Select software performance counters and fixed groups. Requires permitted userspace software events and group control. See [perf verification](#perf-verification). |
+| `profile=perf` | Select software counters, fixed groups, and sampling. Requires permitted userspace software events, group control, and a mappable sample ring. See [perf verification](#perf-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -453,15 +453,20 @@ launcher writes that setting. Rootless UID mappings may require a writable
 disposable source copy.
 
 The environment report records the observed policy and probes task-clock
-creation, software grouping, IDs, enable, disable, read, and reset. Required
-runs fail if the probe cannot run. Optional selected runs skip only known
-permission or syscall-availability failures when opening the task clock with
-kernel and hypervisor exclusions requested. The live tests verify task counts,
-CPU filtering, inheritance through a bounded child, whole-group reset, kernel
-IDs, and descriptor cleanup. Hardware and raw event evidence requires a
-configured PMU. CI selects `kernel=7.0` on
-native amd64 and arm64, stores the standard reports in `test/reports/`, and
-stages both perf coverage partitions.
+creation, software grouping, IDs, enable, disable, read, reset, and sample ring
+mapping with runtime polling. Required runs fail if the probe cannot run.
+Optional selected runs skip only known permission or syscall-availability
+failures when opening the task clock with kernel and hypervisor exclusions.
+
+The live tests verify task counts, CPU filtering, inheritance through a
+bounded child, whole-group reset, kernel IDs, and descriptor cleanup. The
+sampling tests produce faults on private anonymous pages and verify sample
+identity, timestamps, ordered wraparound, reported ring loss, interruption,
+cleanup after mapping or poll-registration refusal, and shutdown of an enabled
+event when unmapping fails. The retry test checks descriptor reuse. Hardware
+and raw event evidence requires
+a configured PMU. CI selects `kernel=7.0` on native amd64 and arm64, stores the
+standard reports in `test/reports/`, and stages both perf coverage partitions.
 
 ## Sysfs verification
 
@@ -588,6 +593,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `uring` vectored I/O and file sync | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile from a writable disposable source copy | All 55 queue cases pass with race detection. The prerequisite suite passes 37 cases and leaves one namespace-only scheduling case unselected. Reports use the `test/reports/e29-uring-*` prefix. |
 | `uring` readiness and completion notifications | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile from a writable disposable source copy | All 100 queue cases and 37 prerequisite cases pass with race detection, including worker dispatch for a readable pipe. One namespace-only scheduling case is unselected. Reports use the `test/reports/e29c-async-poll-*` prefix. |
 | `perf` software counters and groups | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker profile with empty capability sets and `perf_event_paranoid=2` | Both runs pass all 22 perf cases and 37 prerequisite cases with race detection. The io_uring registration and namespace-only scheduling cases are unselected. The Docker reports use `test/reports/e30-perf-*`. |
+| `perf` software counters and groups baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required Docker perf profile with `CAP_PERFMON` and `perf_event_paranoid=4` | The merge revision `59bb4e1` passed both perf and rootless jobs, coverage merge, and `wait-all`. [amd64 perf](https://circleci.com/gh/alexfalkowski/go-linux/4132), [arm64 perf](https://circleci.com/gh/alexfalkowski/go-linux/4134), [workflow](https://app.circleci.com/workflow/3fc11d27-8633-47a3-b0b9-58ceceeb85ae). |
+| `perf` software sampling | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot Docker perf profile with empty capability sets and `perf_event_paranoid=2` | All 71 perf cases and 37 prerequisite cases passed with race detection, including event shutdown and retry after a failed unmap. Two unrelated profile cases were unselected. Reports use `test/reports/e31-perf-followup-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

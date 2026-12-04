@@ -56,7 +56,7 @@ func Open(target Target, config Config) (*Counter, error) {
 		return nil, os.NewSyscallError("perf_event_open", err)
 	}
 	attr.Bits |= unix.PerfBitDisabled
-	fd, err := openEvent(attr, pid, cpu, -1)
+	fd, err := openEvent(attr, pid, cpu, -1, unix.PERF_ATTR_SIZE_VER0)
 	if err != nil {
 		return nil, err
 	}
@@ -126,14 +126,14 @@ type counterSet struct {
 	closed      bool
 }
 
-func openEvent(attr unix.PerfEventAttr, pid, cpu, leader int) (int, error) {
+func openEvent(attr unix.PerfEventAttr, pid, cpu, leader int, minimumSize uint32) (int, error) {
 	size := uint32(unsafe.Sizeof(attr))
 	attr.Size = size
 	fd, err := unix.PerfEventOpen(&attr, pid, cpu, leader, unix.PERF_FLAG_FD_CLOEXEC)
 	if err != nil {
-		// Linux writes the supported size on E2BIG. All counting fields used
-		// here fit VER0, so a shorter valid size preserves the entire request.
-		validSize := attr.Size >= unix.PERF_ATTR_SIZE_VER0 && attr.Size < size && attr.Size%wordSize == 0
+		// Linux writes the supported size on E2BIG. Retry only if the size
+		// preserves all attributes requested by the caller.
+		validSize := attr.Size >= minimumSize && attr.Size < size && attr.Size%wordSize == 0
 		if !errors.Is(err, unix.E2BIG) || !validSize {
 			return -1, os.NewSyscallError("perf_event_open", err)
 		}

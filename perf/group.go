@@ -59,14 +59,14 @@ func OpenGroup(target Target, leader Config, members ...Config) (*Group, error) 
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 	}
-	fd, err := openEvent(attrs[0], pid, cpu, -1)
+	fd, err := openEvent(attrs[0], pid, cpu, -1, unix.PERF_ATTR_SIZE_VER0)
 	if err != nil {
 		return nil, err
 	}
 	descriptors := make([]int, 1, len(attrs))
 	descriptors[0] = fd
 	for _, attr := range attrs[1:] {
-		member, err := openEvent(attr, pid, cpu, fd)
+		member, err := openEvent(attr, pid, cpu, fd, unix.PERF_ATTR_SIZE_VER0)
 		if err != nil {
 			return nil, errors.Join(err, closeEvents(descriptors))
 		}

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/perf"
 	"golang.org/x/sys/unix"
@@ -44,8 +45,26 @@ func checkPerf(report Report, options Options) (Report, error) {
 		report.PerfProbe = err.Error()
 		return report, fmt.Errorf("profile=perf prerequisite: %w", err)
 	}
+	if err := probePerfSampler(clock); err != nil {
+		report.PerfProbe = err.Error()
+		return report, fmt.Errorf("profile=perf prerequisite: %w", err)
+	}
 	report.PerfProbe = "available"
 	return report, nil
+}
+
+func probePerfSampler(clock perf.Config) (err error) {
+	sampler, err := perf.OpenSampler(perf.CurrentThread(), perf.SamplingConfig{
+		Event: clock, Period: uint64(time.Millisecond), Fields: perf.SampleTime, RingPages: 1,
+	})
+	if err != nil {
+		return fmt.Errorf("open and map a sample ring for a task clock: %w", err)
+	}
+	defer func() { err = errors.Join(err, sampler.Close()) }()
+	if err := sampler.Enable(); err != nil {
+		return err
+	}
+	return sampler.Disable()
 }
 
 func probePerfGroup(clock perf.Config) (err error) {

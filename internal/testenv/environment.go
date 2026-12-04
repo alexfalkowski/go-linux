@@ -157,7 +157,7 @@ type Report struct {
 	// IOUringDisabled records the observed kernel.io_uring_disabled value, when readable.
 	IOUringDisabled string `json:"io_uring_disabled,omitempty"`
 
-	// PerfProbe records the result of software counter and group operations.
+	// PerfProbe records the result of software counter, group, and sampler operations.
 	PerfProbe string `json:"perf_probe,omitempty"`
 
 	// PerfEventParanoid records the observed kernel.perf_event_paranoid value, when readable.
