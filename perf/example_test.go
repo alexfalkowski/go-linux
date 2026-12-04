@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/mmap"
@@ -54,4 +55,55 @@ func ExampleOpenGroup() {
 func TestExampleOpenGroup(t *testing.T) {
 	test.RequirePerf(t)
 	test.RequireExampleOutput(t, ExampleOpenGroup, "both events recorded work = true")
+}
+
+// Sample the first writes to a worker's anonymous pages. The returned sample
+// identifies the worker and gives a Linux monotonic timestamp.
+//
+//	got a fault sample = true
+func ExampleOpenSampler() {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	memory, err := mmap.Anonymous(os.Getpagesize(), mmap.Options{Protection: mmap.Write})
+	if err != nil {
+		panic(err)
+	}
+	defer memory.Close()
+
+	sampler, err := perf.OpenSampler(perf.CurrentThread(), perf.SamplingConfig{
+		Event: perf.Config{
+			Event: perf.Software(perf.MinorPageFaults),
+			Flags: perf.ExcludeKernel | perf.ExcludeHypervisor,
+		},
+		Period:    1,
+		Fields:    perf.SampleTID | perf.SampleTime,
+		RingPages: 1,
+	})
+	if err != nil {
+		panic(err)
+	}
+	defer sampler.Close()
+
+	if err := sampler.Enable(); err != nil {
+		panic(err)
+	}
+	memory.Bytes()[0] = 1
+	if err := sampler.Disable(); err != nil {
+		panic(err)
+	}
+
+	if err := sampler.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		panic(err)
+	}
+	record, err := sampler.ReadRecord()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("got a fault sample =", record.Header.Type == perf.RecordSample && record.Sample.TID > 0 && record.Sample.Time > 0)
+}
+
+func TestExampleOpenSampler(t *testing.T) {
+	test.RequirePerf(t)
+	test.RequireExampleOutput(t, ExampleOpenSampler, "got a fault sample = true")
 }

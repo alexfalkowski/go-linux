@@ -25,7 +25,7 @@ const (
 	targetCPU
 )
 
-// CurrentThread selects the OS thread that opens the counter or group. A Go
+// CurrentThread selects the OS thread that opens the performance event. A Go
 // goroutine measuring its own work should lock to that thread before opening
 // the resource and stay locked until the measurement finishes.
 func CurrentThread() Target {

@@ -92,7 +92,7 @@ func RequireUnshiftedClock(t *testing.T, clock int32) {
 		if seconds != 0 || nanoseconds != 0 {
 			options, err := testenv.FromEnvironment()
 			require.NoError(t, err)
-			reason := fmt.Sprintf("absolute io_uring deadline test requires a zero %s namespace offset, got %d s, %d ns", name, seconds, nanoseconds)
+			reason := fmt.Sprintf("kernel clock comparison requires a zero %s namespace offset, got %d s, %d ns", name, seconds, nanoseconds)
 			require.False(t, options.Required(), reason)
 			t.Skip(reason)
 		}
