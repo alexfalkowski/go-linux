@@ -4,10 +4,12 @@ package uring_test
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/alexfalkowski/go-linux/v2/eventfd"
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
 	"github.com/alexfalkowski/go-linux/v2/uring"
@@ -245,4 +247,99 @@ func ExampleQueue_SubmitWriteFixedAt() {
 func TestExampleFixedWrite(t *testing.T) {
 	test.RequireIOUring(t, testenv.IncludeFixedIO)
 	test.RequireExampleOutput(t, ExampleQueue_SubmitWriteFixedAt, "true 4")
+}
+
+// The worker waits for pipe readiness, then reads the message itself.
+//
+//	matched=true readable=true message=ready
+func ExampleQueue_SubmitPoll() {
+	queue, err := uring.New(1)
+	if err != nil {
+		panic(err)
+	}
+	defer queue.Close()
+
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		panic(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+
+	id, err := queue.SubmitPoll(reader, uring.Readable)
+	if err != nil {
+		panic(err)
+	}
+	if _, err := writer.WriteString("ready"); err != nil {
+		panic(err)
+	}
+	result, err := queue.WaitTimeout(time.Second)
+	if err != nil {
+		panic(err)
+	}
+	if result.Err != nil {
+		panic(result.Err)
+	}
+	if err := reader.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		panic(err)
+	}
+	var message [5]byte
+	if _, err := io.ReadFull(reader, message[:]); err != nil {
+		panic(err)
+	}
+	fmt.Printf("matched=%t readable=%t message=%s\n", result.ID == id, result.PollEvents()&uring.Readable != 0, message[:])
+}
+
+func TestExamplePoll(t *testing.T) {
+	test.RequireIOUring(t, testenv.OrdinaryIO)
+	test.RequireExampleOutput(t, ExampleQueue_SubmitPoll, "matched=true readable=true message=ready")
+}
+
+// An eventfd signal prompts the worker to collect a write completion.
+//
+//	matched=true wrote 4 bytes
+func ExampleQueue_RegisterEventFD() {
+	file, err := os.CreateTemp("", "pages")
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	queue, err := uring.New(1)
+	if err != nil {
+		panic(err)
+	}
+	defer queue.Close()
+	counter, err := eventfd.New(0, eventfd.Default)
+	if err != nil {
+		panic(err)
+	}
+	defer counter.Close()
+
+	if err := queue.RegisterEventFD(counter); err != nil {
+		panic(err)
+	}
+	id, err := queue.SubmitWriteAt(file, []byte("page"), 0)
+	if err != nil {
+		panic(err)
+	}
+	if err := counter.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		panic(err)
+	}
+	if _, err := counter.ReadValue(); err != nil {
+		panic(err)
+	}
+	result, err := queue.WaitTimeout(0)
+	if err != nil {
+		panic(err)
+	}
+	if result.Err != nil {
+		panic(result.Err)
+	}
+	fmt.Printf("matched=%t wrote %d bytes\n", result.ID == id, result.N)
+}
+
+func TestExampleRegisterEventFD(t *testing.T) {
+	test.RequireIOUring(t, testenv.EventFDIO)
+	test.RequireExampleOutput(t, ExampleQueue_RegisterEventFD, "matched=true wrote 4 bytes")
 }

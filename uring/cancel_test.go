@@ -161,7 +161,7 @@ func TestCancelRetainsResourcesUntilTargetCompletion(t *testing.T) {
 }
 
 func TestCancelWakesBlockedWaitAtFullIODepth(t *testing.T) {
-	if !test.IOUringWorkerLimitProcess(t) {
+	if !test.IOUringWorkerLimitProcess(t, testenv.CancellationIO) {
 		return
 	}
 	file := test.TempFile(t, 1)

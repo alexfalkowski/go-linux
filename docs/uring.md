@@ -55,7 +55,7 @@ For memory outside the Go heap, keep its owner open too. A failed single-request
 submission returns zero and releases any file and buffer acquired for that attempt.
 
 Queue depth is between 1 and 32768 and includes unread completions for I/O,
-sync, and timeout requests. Submit at capacity returns `uring.ErrQueueFull`.
+sync, timeout, and poll requests. Submit at capacity returns `uring.ErrQueueFull`.
 Wait on an empty queue returns `uring.ErrNoPending`. The zero value returns
 `os.ErrInvalid`. Operations on a
 closed queue return `os.ErrClosed`.
@@ -208,3 +208,68 @@ target has completed or is unknown, or `EALREADY` when the operation is
 already running. Keep the target's resources available until its own
 completion is consumed or Close finishes draining. A canceled target can
 report `ECANCELED` in its completion. See the [cancellation example](../uring/example_test.go).
+
+## Poll a file for readiness
+
+Use `queue.SubmitPoll(reader, uring.Readable)` to wait for a file such as
+a pipe to become readable while handling the result through the completion
+queue. Linux runs the initial readiness check on a worker, so a slow file
+poll callback can proceed independently of submission. Match the result by ID
+and check `Completion.Err`, then call
+`Completion.PollEvents()` to get the Linux event mask. `Completion.N` holds
+that mask for poll requests. Linux also reports error and hangup conditions
+regardless of the interest mask. A successful readiness result leaves the
+source's data available for ordinary I/O. Its readiness may change before
+that I/O starts. [Executable poll example](../uring/example_test.go).
+
+Each poll is one-shot and occupies one ordinary slot until consumed. It
+retains an independent file reference through completion, with the same
+POSIX record-lock effect as file I/O. Resubmit to wait for another readiness
+result. `WaitTimeout` bounds the consumer wait and leaves the request
+pending on expiry. Use `SubmitCancel` before draining a pending poll for
+shutdown, or submit `uring.Poll(reader, uring.Readable)` followed by
+`uring.LinkTimeout(delay, uring.Monotonic)` to bound the request itself.
+Closing the original file leaves the request active.
+
+## Wake an event loop for completions
+
+Create an [eventfd counter](eventfd.md) with `eventfd.New(0, eventfd.Default)`
+and pass it to `queue.RegisterEventFD(counter)` before submitting work. The
+counter can wake a goroutine through `ReadValue` or join an existing epoll
+loop through `counter.Register(poller, epoll.Readable)`. Bound counter I/O
+with its own deadline. [Executable notification example](../uring/example_test.go).
+
+Read the counter before draining ready completions with `WaitTimeout(0)`.
+Handle each result by request ID and stop draining on `ETIME` or
+`uring.ErrNoPending`. A notification is a hint to check the completion queue.
+Linux can coalesce notifications and the count can differ from the number of
+completions. Reading the counter leaves completions queued, and collecting a
+completion leaves the count available until read.
+
+`RegisterEventFD` and `UnregisterEventFD` require `io_uring_register`. One
+counter can be registered per queue. Linux returns `EBUSY` for a second
+registration and `ENXIO` when asked to remove an absent registration.
+Unregistering or closing the queue releases its kernel reference and leaves
+the counter handle and its epoll registrations under their respective owners.
+Closing the counter handle leaves the queue registration installed. Signals
+already posted or in flight can still be observed after unregistering.
+
+## Remaining Linux 7.0 submission opcodes
+
+The queue supports `READ`, `WRITE`, `READV`, `WRITEV`, `FSYNC`, `READ_FIXED`,
+`WRITE_FIXED`, `POLL_ADD`, `TIMEOUT`, `LINK_TIMEOUT`, and `ASYNC_CANCEL` from
+the `IORING_OP_*` enumeration. Polls and timers produce one terminal
+completion each. The remaining opcodes are outside the current queue API.
+[Linux 7.0 opcode enumeration](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/io_uring.h).
+
+| Area | Remaining opcodes without the `IORING_OP_` prefix |
+| --- | --- |
+| Poll, timeout, and epoll | `POLL_REMOVE`, `TIMEOUT_REMOVE`, `EPOLL_CTL`, `EPOLL_WAIT` |
+| File and directory operations | `SYNC_FILE_RANGE`, `FALLOCATE`, `OPENAT`, `OPENAT2`, `CLOSE`, `STATX`, `FADVISE`, `MADVISE`, `SPLICE`, `TEE`, `RENAMEAT`, `UNLINKAT`, `MKDIRAT`, `SYMLINKAT`, `LINKAT`, `FSETXATTR`, `SETXATTR`, `FGETXATTR`, `GETXATTR`, `FTRUNCATE`, `PIPE` |
+| Fixed, selected, and multishot buffers | `FILES_UPDATE`, `PROVIDE_BUFFERS`, `REMOVE_BUFFERS`, `READ_MULTISHOT`, `FIXED_FD_INSTALL`, `READV_FIXED`, `WRITEV_FIXED` |
+| Socket operations | `SENDMSG`, `RECVMSG`, `ACCEPT`, `CONNECT`, `SEND`, `RECV`, `SHUTDOWN`, `SOCKET`, `SEND_ZC`, `SENDMSG_ZC`, `BIND`, `LISTEN`, `RECV_ZC` |
+| Ring communication, device commands, and waits | `NOP`, `NOP128`, `MSG_RING`, `URING_CMD`, `URING_CMD128`, `WAITID`, `FUTEX_WAIT`, `FUTEX_WAKE`, `FUTEX_WAITV` |
+
+`SubmitCancel` handles cancellation by request ID. Fixed file updates use
+the registration syscall. Poll updates, multishot requests, and async-only
+eventfd notifications remain outside the current API.

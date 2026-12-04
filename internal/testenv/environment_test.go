@@ -84,6 +84,10 @@ func TestIOUringRegistrationDenialLeavesOrdinaryCoverageAvailable(t *testing.T) 
 	require.NoError(t, err)
 	require.Contains(t, optional.Skip, "io_uring_register")
 
+	optional, err = testenv.Check(testenv.Options{Profile: "uring", IOUringCoverage: testenv.EventFDIO})
+	require.NoError(t, err)
+	require.Contains(t, optional.Skip, "io_uring_register")
+
 	required, err := testenv.Check(testenv.Options{Profile: "uring", Prerequisites: testenv.FailUnavailable})
 	require.ErrorIs(t, err, test.ErrPermissionDenied)
 	require.Empty(t, required.Skip)

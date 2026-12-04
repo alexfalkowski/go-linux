@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/epoll"
+	"github.com/alexfalkowski/go-linux/v2/internal/eventcounter"
 	"golang.org/x/sys/unix"
 )
 
@@ -56,7 +57,7 @@ func New(initial uint32, mode Mode) (*Counter, error) {
 		return nil, err
 	}
 
-	return &Counter{file: file}, nil
+	return (*Counter)(eventcounter.New(file)), nil
 }
 
 // Counter owns an eventfd. Its methods are safe for concurrent use. Multiple
@@ -67,9 +68,7 @@ func New(initial uint32, mode Mode) (*Counter, error) {
 // Valid I/O and deadline operations after Close match os.ErrClosed. Invalid
 // buffer sizes take precedence over closed-state errors. Kernel failures are
 // wrapped in os.PathError without losing errno identity.
-type Counter struct {
-	file *os.File
-}
+type Counter eventcounter.Counter
 
 // Read consumes one [eventfd(2)] record into p. It requires at least eight
 // bytes, returns exactly eight on success in native byte order, and leaves any
@@ -79,14 +78,15 @@ type Counter struct {
 //
 // [eventfd(2)]: https://man7.org/linux/man-pages/man2/eventfd.2.html
 func (c *Counter) Read(p []byte) (int, error) {
-	if c.file == nil {
+	file := c.file()
+	if file == nil {
 		return 0, os.ErrInvalid
 	}
 	if len(p) < 8 {
 		return 0, &os.PathError{Op: "read", Path: "eventfd", Err: unix.EINVAL}
 	}
 
-	return c.file.Read(p[:8])
+	return file.Read(p[:8])
 }
 
 // Write adds one native-endian value using [eventfd(2)]. It requires exactly
@@ -98,14 +98,15 @@ func (c *Counter) Read(p []byte) (int, error) {
 //
 // [eventfd(2)]: https://man7.org/linux/man-pages/man2/eventfd.2.html
 func (c *Counter) Write(p []byte) (int, error) {
-	if c.file == nil {
+	file := c.file()
+	if file == nil {
 		return 0, os.ErrInvalid
 	}
 	if len(p) != 8 {
 		return 0, &os.PathError{Op: "write", Path: "eventfd", Err: unix.EINVAL}
 	}
 
-	return c.file.Write(p)
+	return file.Write(p)
 }
 
 // ReadValue decodes one destructive Read. It drains the accumulated count in
@@ -145,36 +146,40 @@ func (c *Counter) Register(poller *epoll.Poller, interests epoll.Events) (*epoll
 	if poller == nil {
 		return nil, os.ErrInvalid
 	}
-	return poller.Add(c.file, interests)
+	return poller.Add(c.file(), interests)
 }
 
 // Close releases the owned descriptor and interrupts poll-blocked I/O with an
 // error matching os.ErrClosed. Repeated Close also matches os.ErrClosed.
 func (c *Counter) Close() error {
-	return c.file.Close()
+	return c.file().Close()
 }
 
 // SetDeadline wraps [os.File.SetDeadline] for both reads and writes. It affects
 // pending and future I/O; zero clears both deadlines. Expired I/O matches
 // os.ErrDeadlineExceeded.
 func (c *Counter) SetDeadline(deadline time.Time) error {
-	return c.deadlineError(c.file.SetDeadline(deadline))
+	return c.deadlineError(c.file().SetDeadline(deadline))
 }
 
 // SetReadDeadline wraps [os.File.SetReadDeadline], affecting pending and future
 // reads. Zero clears the read deadline without changing the write deadline.
 func (c *Counter) SetReadDeadline(deadline time.Time) error {
-	return c.deadlineError(c.file.SetReadDeadline(deadline))
+	return c.deadlineError(c.file().SetReadDeadline(deadline))
 }
 
 // SetWriteDeadline wraps [os.File.SetWriteDeadline], affecting pending and future
 // writes. Zero clears the write deadline without changing the read deadline.
 func (c *Counter) SetWriteDeadline(deadline time.Time) error {
-	return c.deadlineError(c.file.SetWriteDeadline(deadline))
+	return c.deadlineError(c.file().SetWriteDeadline(deadline))
+}
+
+func (c *Counter) file() *os.File {
+	return (*eventcounter.Counter)(c).File()
 }
 
 func (c *Counter) deadlineError(err error) error {
-	if err == nil || c.file == nil {
+	if err == nil || c.file() == nil {
 		return err
 	}
 

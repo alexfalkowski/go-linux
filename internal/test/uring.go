@@ -95,6 +95,15 @@ func IOUringMappingCount(t *testing.T) int {
 	return strings.Count(string(data), "[io_uring]")
 }
 
+// WaitForIOUringPoll waits for the ring's sole poll request to appear in the
+// kernel's list of armed requests, where it can be canceled by ID.
+func WaitForIOUringPoll(t *testing.T, ring int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		return strings.Contains(FDInfo(t, ring), "PollList:\n  op=")
+	}, 5*time.Second, time.Millisecond, "poll request must be armed")
+}
+
 // RequireIOUring checks the selected profile, runner, and I/O prerequisites.
 func RequireIOUring(t *testing.T, coverage testenv.IOUringCoverage) {
 	t.Helper()
@@ -131,12 +140,12 @@ func IOUringProcess(t *testing.T, coverage testenv.IOUringCoverage) bool {
 	return ioUringProcess(t, coverage, 1)
 }
 
-// IOUringWorkerLimitProcess runs the blocked-Wait scenario in a fresh child
-// if its process limit prevents the Go runtime from creating an OS thread.
-func IOUringWorkerLimitProcess(t *testing.T) bool {
+// IOUringWorkerLimitProcess retries in a fresh child if the worker limit
+// prevents the Go runtime from creating an OS thread.
+func IOUringWorkerLimitProcess(t *testing.T, coverage testenv.IOUringCoverage) bool {
 	t.Helper()
 	const maxAttempts = 3
-	return ioUringProcess(t, testenv.CancellationIO, maxAttempts)
+	return ioUringProcess(t, coverage, maxAttempts)
 }
 
 func ioUringProcess(t *testing.T, coverage testenv.IOUringCoverage, maxAttempts int) bool {

@@ -29,6 +29,7 @@ const (
 	opFsync        = 3
 	opReadFixed    = 4
 	opWriteFixed   = 5
+	opPollAdd      = 6
 	opTimeout      = 11
 	opAsyncCancel  = 14
 	opLinkTimeout  = 15

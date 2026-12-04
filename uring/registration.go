@@ -18,6 +18,8 @@ const (
 	unregisterBuffers = 1
 	registerFiles     = 2
 	unregisterFiles   = 3
+	registerEventFD   = 4
+	unregisterEventFD = 5
 	updateFiles       = 6
 	registerProbe     = 8
 	updateBuffers     = 16

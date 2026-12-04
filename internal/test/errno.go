@@ -76,6 +76,9 @@ const ErrNoData = syscall.ENODATA
 // ErrNoDevice preserves Linux ENODEV for exact error assertions.
 const ErrNoDevice = syscall.ENODEV
 
+// ErrNoDeviceOrAddress preserves Linux ENXIO for an absent registration.
+const ErrNoDeviceOrAddress = syscall.ENXIO
+
 // ErrNetworkUnreachable preserves Linux ENETUNREACH for exact error assertions.
 const ErrNetworkUnreachable = syscall.ENETUNREACH
 

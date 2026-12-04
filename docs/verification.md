@@ -65,7 +65,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=seccomp-notify` | Select live syscall notification exchange in bounded supervisor and target processes. Needs the Notify action, listener creation, notification ioctls, and readable procfs thread syscall information. |
 | `profile=sched` | Select live real-time CPU policies, deadline admission, and real-time block I/O priority in bounded subprocesses. Requires a disposable runner with initial-user-namespace CAP_SYS_NICE and compatible scheduler and cgroup settings. |
 | `profile=rlimit` | Select a live hard-limit raise in a bounded child. Requires a disposable runner with initial-user-namespace CAP_SYS_RESOURCE. |
-| `profile=uring` | Select live queue tests. Ordinary I/O needs setup and enter. Fixed I/O also needs register and sufficient locked memory. See [io_uring verification](#io_uring-verification). |
+| `profile=uring` | Select live queue tests. Ordinary I/O and polling need setup and enter. Fixed I/O, cancellation, and eventfd notifications also need register. Fixed buffers need sufficient locked memory. See [io_uring verification](#io_uring-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -391,8 +391,9 @@ capabilities as a nonroot user. The kernel's existing io_uring policy also
 applies. On an ordinary-user runner that permits the same syscalls, run
 `make verify-uring arch=amd64` directly.
 The environment report includes the observed `io_uring_disabled` setting and
-the outcome of ordinary and fixed writes to a temporary file and a
-cancellation issued after the target completes.
+the outcome of ordinary and fixed writes to a temporary file, a
+cancellation issued after the target completes, and an eventfd notification
+for a completed write.
 The probe runs in a child with a five-second deadline. The parent reaps it and
 removes the temporary file even after a timeout. A timeout fails verification.
 The required lane tests partial buffer updates with a read-only replacement,
@@ -417,10 +418,18 @@ submitting cancellation. If Go reports that the limit prevented OS thread
 creation, the parent can start up to two fresh children. One child must
 observe the blocked wait, collect both terminal completions, and verify
 descriptor cleanup after garbage collection.
+The poll scenarios use test-owned pipes to verify readiness without consuming
+data, hangup, linked cancellation, and descriptor lifetime through completion.
+A bounded child polls a readable pipe while worker creation is denied. It must
+receive a request ID and a cancellation completion when Linux exhausts its
+worker retries. An inline poll would report readiness immediately.
+The eventfd scenarios wake an epoll registration from a poll completion,
+consume the counter and completion separately, and check lifetime after
+closing either owner or unregistering the counter.
 In optional package runs, ordinary scenarios probe only a positional write.
-Fixed and cancellation scenarios probe their respective additional operations.
+Fixed, cancellation, and eventfd scenarios probe their additional operations.
 If the runner denies registration, those scenarios skip. The full environment
-check requires all three operations to pass. File I/O, memory limit, timeout,
+check requires all prerequisites to pass. File I/O, memory limit, timeout,
 and cleanup errors fail the selected probe.
 Direct `make specs package=uring profile=uring` runs also check the selected
 architecture and kernel. CI requests exact Linux 7.0 on native amd64 and arm64
@@ -544,9 +553,11 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `uring` fixed file and buffer registration baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `7c12845`, along with the coverage merge and `wait-all`. [CircleCI workflow](https://app.circleci.com/workflow/8f505612-b69a-44f5-81ee-9103072c4ca4). |
 | `uring` request cancellation baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `2c9a526`. The isolated jobs exercise cancellation while Wait blocks at full I/O depth. The coverage merge and `wait-all` pass. [CircleCI workflow](https://app.circleci.com/workflow/838cb2be-b157-4f46-846d-5459b0a0bee5). |
 | `uring` vectored I/O and file sync baseline | Go 1.27.4 / Linux 7.0 / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `3c95137`, along with the coverage merge and `wait-all`. [CircleCI workflow](https://app.circleci.com/workflow/a887c335-063c-4721-b670-4bfad55c48d0). |
+| `uring` linked operations and timeouts baseline | Linux 7.0 / native amd64 and arm64 | Required rootless and isolated io_uring profiles | Both rootless and both isolated jobs pass for `2b0bfa7`, along with the coverage merge and `wait-all`. [CircleCI workflow](https://app.circleci.com/workflow/f2f4bd04-cf61-486d-8ab7-8eda5fde4f07). |
 | `uring` asynchronous positional I/O | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile, no capabilities, `io_uring_disabled=0` | All 15 queue cases pass with race detection, including reuse after refusal and retry after a partial unmap. The prerequisite suite verifies timeout cleanup and syscall-denial policy. Its namespace-only scheduling test is unselected. |
 | `uring` request cancellation | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile, no capabilities, `io_uring_disabled=0` | All 40 queue cases pass with race detection, including cancellation while Wait blocks at full I/O depth and retention of the target buffer and file reference until its completion is consumed. The prerequisite suite passes 37 cases and leaves one namespace-only scheduling case unselected. |
 | `uring` vectored I/O and file sync | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile from a writable disposable source copy | All 55 queue cases pass with race detection. The prerequisite suite passes 37 cases and leaves one namespace-only scheduling case unselected. Reports use the `test/reports/e29-uring-*` prefix. |
+| `uring` readiness and completion notifications | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot io_uring container profile from a writable disposable source copy | All 100 queue cases and 37 prerequisite cases pass with race detection, including worker dispatch for a readable pipe. One namespace-only scheduling case is unselected. Reports use the `test/reports/e29c-async-poll-*` prefix. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |
