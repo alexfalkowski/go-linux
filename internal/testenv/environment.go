@@ -65,7 +65,8 @@ type Options struct {
 	// test. A nil mask or a required run probes the full suite.
 	UserfaultFDFeatures *userfaultfd.Features
 
-	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify, sched, rlimit, uring, perf, or userfaultfd coverage.
+	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify,
+	// sched, rlimit, uring, perf, userfaultfd, or userfaultfd-fork coverage.
 	Profile string
 
 	// Delegation is an explicitly supplied cgroup v2 subtree for live tests.
@@ -168,7 +169,7 @@ type Report struct {
 	// PerfEventParanoid records the observed kernel.perf_event_paranoid value, when readable.
 	PerfEventParanoid string `json:"perf_event_paranoid,omitempty"`
 
-	// UserfaultFDProbe records user-mode creation, negotiation, and private and shared registration.
+	// UserfaultFDProbe records user-mode registration or authorization to enable fork events.
 	UserfaultFDProbe string `json:"userfaultfd_probe,omitempty"`
 
 	// Skip explains an unavailable optional selected profile; otherwise it is empty.
@@ -279,6 +280,8 @@ func checkProfile(report Report, options Options) (Report, error) {
 		return checkPerf(report, options)
 	case "userfaultfd":
 		return checkUserfaultFD(report, options)
+	case "userfaultfd-fork":
+		return checkUserfaultFDFork(report, options)
 	default:
 		return checkNamespaces(report, options)
 	}
@@ -319,9 +322,9 @@ func normalize(options Options) (Options, error) {
 		options.Kernel = "supported"
 	}
 	switch options.Profile {
-	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring", "perf", "userfaultfd":
+	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring", "perf", "userfaultfd", "userfaultfd-fork":
 	default:
-		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, rlimit, uring, perf, or userfaultfd")
+		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, rlimit, uring, perf, userfaultfd, or userfaultfd-fork")
 	}
 	switch options.Architecture {
 	case "", "amd64", "arm64":

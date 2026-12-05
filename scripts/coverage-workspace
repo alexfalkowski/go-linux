@@ -19,6 +19,7 @@ readonly facilities=(
   uring
   perf
   userfaultfd
+  userfaultfd-fork
   timerfd
 )
 readonly architectures=(arm64 amd64)

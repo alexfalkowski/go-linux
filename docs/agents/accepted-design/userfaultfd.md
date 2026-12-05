@@ -91,3 +91,21 @@ uncertain bounds. Closing a handler can release a worker waiting for an unread
 event. The same mapping owner and `x/sys` bindings cover both
 cooperative paging and layout changes. No checkpoint-engine dependency is
 needed to report and coordinate these kernel operations.
+
+## Own the child address space separately
+
+Linux creates a new context for each inherited userfaultfd registration
+group. Reading the fork record installs its descriptor with the creation
+flags inherited from the original context. Adopt it immediately through
+the same poll registration path as a new handler. Closing it on poll setup
+failure releases a child that could otherwise wait indefinitely. Negotiate
+the fork feature through `UFFDIO_API` so Linux retains its
+`CAP_SYS_PTRACE` authorization check.
+[Linux 7.0 fork delivery](https://github.com/torvalds/linux/blob/v7.0/fs/userfaultfd.c).
+
+Use a child owner with address-based resolution because parent
+`Registration` tokens borrow local `mmap.Region` views and follow local
+layout changes. The child can change layout independently, including
+between fork completion and event handling. Reuse resolution ioctls on the
+new descriptor and let the kernel validate inherited ranges. Descendant
+forks transfer separate owners through the same record protocol.

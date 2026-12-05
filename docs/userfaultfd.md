@@ -83,10 +83,10 @@ access, and clear write protection before Go writes. [Linux userfaultfd guide](h
 
 Request `RemapEvents`, `RemoveEvents`, or `UnmapEvents` at `New`. Combine
 the bits for the events your resolver handles. Use `ReadNotification` to
-receive a single stream of mapping changes and page faults, and use one
-reader when processing order matters. `Kind` selects `Fault` or `Mapping`.
+receive a single stream of page faults and lifecycle events, and use one
+reader when processing order matters. `Kind` selects the record payload.
 `ReadEvent` remains the fault-only form and returns `EOPNOTSUPP` when you
-enable any mapping events. [Executable notification example](../userfaultfd/example_test.go).
+enable fork or mapping events. [Executable notification example](../userfaultfd/example_test.go).
 
 - `Remap` reports the source and destination virtual addresses and the source
   length. With `RemapEvents`, `mmap.Region.Resize` preserves the registration
@@ -122,6 +122,43 @@ A notification can cover multiple registrations. Wait for the worker's
 result before using the affected memory and reacquire `Bytes` after resize.
 Use backing huge-page multiples when resizing a registered hugetlb mapping.
 
+## Serve faults in a forked process
+
+Request `ForkEvents` when a checkpoint pager needs to handle faults after
+a worker forks into a separate address space. Linux requires
+`CAP_SYS_PTRACE` in the initial user namespace
+to negotiate this feature. A caller without it receives `EPERM` from
+`UFFDIO_API`, even with user-mode-only creation. Capability discovery can
+report support before Linux checks the caller's authorization.
+[Linux 7.0 negotiation](https://github.com/torvalds/linux/blob/v7.0/fs/userfaultfd.c).
+
+Keep the parent reader running while the worker forks. A `Fork` notification
+transfers ownership of its `Child` handler to the reader. Linux delivers one
+child handler per inherited userfaultfd context. The child inherits that
+context's registered VMAs and enabled features. The child and parent
+have separate registrations, and their handles can be closed independently.
+Private and shared mappings retain their usual Linux fork semantics. The
+forked process may also hold an inherited copy of the original parent
+descriptor, with the teardown implications described below.
+
+Read the child's stream with `child.ReadNotification()`. Resolve a
+`PageFault` through that child using `event.Fault.PageAddress` for base pages.
+The event addresses belong to the child, so treat them as numbers for the
+child's ioctls. Select the resolution using the fault flags and the backing
+and modes used to register the inherited mapping. For `Copy`, supply bytes
+from independent memory in the resolver process. Track any child remap,
+discard, and unmap records in the child's stream, and close each owned
+descendant delivered by a subsequent fork.
+[Executable child copy example](../userfaultfd/fork_test.go).
+
+Successful receipt means Linux has released the event on the fork path. The
+record carries no process ID. Use the process's own synchronization to
+identify it and learn when it has started or exited.
+If descriptor adoption fails after a read, the library closes the delivered
+descriptor and returns the error. A kernel read failure such as `EMFILE`
+can leave the fork event queued. Correct the descriptor limit or usage before
+reading again.
+
 ## Stop workers and release resources
 
 `Unregister` removes one registration and lets its faulting threads retry
@@ -143,15 +180,18 @@ and re-register.
 
 `SetReadDeadline` bounds event reads, and handler close interrupts them.
 Mapping changes and page-resolution ioctls can outlast the read deadline.
+Closing a child handler can wait for in-flight resolution ioctls.
 Concurrent readers compete for records. Reading an event neither reserves
 a page nor proves a waiter still exists. Decide how to stop or release
 workers when a resolver fails, then join them before releasing their mapping.
 
 The package uses `UFFD_USER_MODE_ONLY`. The runner must permit that creation
-syscall and the relevant ioctls. Kernel-mode fault capture, descriptor transfer,
-asynchronous write protection, and fork events are outside
-this API. Complete process checkpoint and restore can be composed with an
-external engine.
+syscall and the relevant ioctls. The original handler registers mappings
+owned by the Go caller. Child handlers resolve faults on inherited
+registrations. Kernel-mode fault capture, general descriptor transfer,
+remote registration management, and asynchronous write protection are
+outside this API. Complete process checkpoint and restore can be composed
+with an external engine.
 
 See the [required verification profile](verification.md#userfaultfd-verification)
 for runner setup.

@@ -19,3 +19,13 @@ func TestNativeFaultWorkerRequiresCgo(t *testing.T) {
 	require.False(t, options.Required(), reason)
 	t.Skip(reason)
 }
+
+func TestNativeForkWorkerRequiresCgo(t *testing.T) {
+	test.RequireUserfaultFDFork(t)
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+
+	const reason = "native userfaultfd fork workers require cgo"
+	require.False(t, options.Required(), reason)
+	t.Skip(reason)
+}

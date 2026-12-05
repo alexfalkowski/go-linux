@@ -284,6 +284,25 @@ jobs:
           root: /tmp/go-linux-reports
           paths:
             - userfaultfd-<< parameters.arch >>
+  build-userfaultfd-fork:
+    parameters:
+      arch:
+        type: enum
+        enum: [arm64, amd64]
+    executor: go-<< parameters.arch >>
+    working_directory: ~/go-linux
+    steps:
+      - checkout-submodules
+      - run: make verify-userfaultfd-fork-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - store_test_results:
+          path: test/reports
+      - store_artifacts:
+          path: test/reports
+      - run: make coverage-workspace-stage partition=userfaultfd-fork-<< parameters.arch >>
+      - persist_to_workspace:
+          root: /tmp/go-linux-reports
+          paths:
+            - userfaultfd-fork-<< parameters.arch >>
   build-timerfd:
     parameters:
       arch:
@@ -402,6 +421,11 @@ workflows:
           matrix:
             parameters:
               arch: [arm64, amd64]
+      - build-userfaultfd-fork:
+          name: build-userfaultfd-fork-<< matrix.arch >>
+          matrix:
+            parameters:
+              arch: [arm64, amd64]
       - build-timerfd:
           name: build-timerfd-<< matrix.arch >>
           matrix:
@@ -421,6 +445,7 @@ workflows:
             - build-uring
             - build-perf
             - build-userfaultfd
+            - build-userfaultfd-fork
             - build-timerfd
       - sync:
           requires:

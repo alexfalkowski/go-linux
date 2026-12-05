@@ -14,6 +14,9 @@ type NotificationKind uint8
 // PageFault identifies a fault requiring page resolution.
 const PageFault NotificationKind = pageFaultEvent
 
+// Fork identifies an owned handler for a newly forked address space.
+const Fork NotificationKind = forkEvent
+
 // Remap identifies a move from Mapping.Start to Mapping.Destination.
 const Remap NotificationKind = remapEvent
 
@@ -24,8 +27,10 @@ const Remove NotificationKind = removeEvent
 // Unmap identifies the removal of a virtual address range.
 const Unmap NotificationKind = unmapEvent
 
-// Notification carries one fault or mapping event from the kernel.
+// Notification carries one fault, fork, or mapping event from the kernel.
 type Notification struct {
+	// Child is populated for Fork. The reader owns it and must close it.
+	Child *ChildHandler
 	// Fault is populated for PageFault.
 	Fault Event
 	// Mapping is populated for Remap, Remove, or Unmap.
@@ -48,19 +53,19 @@ type MappingEvent struct {
 	Destination uint64
 }
 
-func decodeMappingEvent(kind NotificationKind, record *[eventSize]byte) (Notification, error) {
+func decodeMappingEvent(kind NotificationKind, record *[eventSize]byte) (MappingEvent, error) {
 	start := binary.NativeEndian.Uint64(record[8:16])
 	second := binary.NativeEndian.Uint64(record[16:24])
 	switch kind {
 	case Remap:
 		length := binary.NativeEndian.Uint64(record[24:32])
-		return Notification{Kind: kind, Mapping: MappingEvent{Start: start, Length: length, Destination: second}}, nil
+		return MappingEvent{Start: start, Length: length, Destination: second}, nil
 	case Remove, Unmap:
 		if second <= start {
-			return Notification{}, unix.EPROTO
+			return MappingEvent{}, unix.EPROTO
 		}
-		return Notification{Kind: kind, Mapping: MappingEvent{Start: start, Length: second - start}}, nil
+		return MappingEvent{Start: start, Length: second - start}, nil
 	default:
-		return Notification{}, unix.EPROTO
+		return MappingEvent{}, unix.EPROTO
 	}
 }

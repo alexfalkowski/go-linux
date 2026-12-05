@@ -84,6 +84,11 @@ func Descriptors(t *testing.T) map[int]string {
 	require.NoError(t, reader.Close())
 	require.NoError(t, writer.Close())
 
+	return readDescriptors(t)
+}
+
+func readDescriptors(t *testing.T) map[int]string {
+	t.Helper()
 	directory, err := os.Open("/proc/self/fd")
 	require.NoError(t, err)
 	defer func() {

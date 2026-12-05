@@ -15,6 +15,7 @@ const (
 	apiVersion     = 0xaa
 	userModeOnly   = 1
 	pageFaultEvent = 0x12
+	forkEvent      = 0x13
 	remapEvent     = 0x14
 	removeEvent    = 0x15
 	unmapEvent     = 0x16
@@ -91,6 +92,33 @@ func ioctl(fd, request uintptr, data unsafe.Pointer) error {
 		return errno
 	}
 	return nil
+}
+
+func copyPages(file *os.File, span addressRange, source uint64, flags ResolutionFlags) (int, error) {
+	request := copyRequest{destination: span.start, source: source, length: span.length, mode: flags}
+	err := faultFileIoctl(file, ioctlCopy, unsafe.Pointer(&request))
+	return resolutionResult("UFFDIO_COPY", request.copied, err)
+}
+
+func zeroPages(file *os.File, span addressRange, flags ResolutionFlags) (int, error) {
+	request := zeroRequest{span: span, mode: flags}
+	err := faultFileIoctl(file, ioctlZero, unsafe.Pointer(&request))
+	return resolutionResult("UFFDIO_ZEROPAGE", request.zeroed, err)
+}
+
+func continuePages(file *os.File, span addressRange, flags ResolutionFlags) (int, error) {
+	request := continueRequest{span: span, mode: flags}
+	err := faultFileIoctl(file, ioctlContinue, unsafe.Pointer(&request))
+	return resolutionResult("UFFDIO_CONTINUE", request.mapped, err)
+}
+
+func protectPages(file *os.File, span addressRange, mode uint64) error {
+	request := writeProtectRequest{span: span, mode: mode}
+	return os.NewSyscallError("UFFDIO_WRITEPROTECT", faultFileIoctl(file, ioctlWriteProtect, unsafe.Pointer(&request)))
+}
+
+func wakePages(file *os.File, span addressRange) error {
+	return os.NewSyscallError("UFFDIO_WAKE", faultFileIoctl(file, ioctlWake, unsafe.Pointer(&span)))
 }
 
 // resolutionResult retains byte progress even when the ioctl returns EAGAIN.

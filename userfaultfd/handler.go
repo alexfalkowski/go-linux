@@ -21,6 +21,11 @@ type Features uint64
 // WriteProtectFaults requires kernel support for synchronous write-protect faults.
 const WriteProtectFaults Features = 1 << 0
 
+// ForkEvents reports independently owned child handlers when a process forks
+// with registered mappings. Linux requires CAP_SYS_PTRACE in the initial user
+// namespace to enable this feature, even for user-mode-only faults.
+const ForkEvents Features = 1 << 1
+
 // RemapEvents reports relocated registrations and preserves them across moves.
 const RemapEvents Features = 1 << 2
 
@@ -55,7 +60,7 @@ const WriteProtectShmemHugetlb Features = 1 << 12
 // pages. Shmem and hugetlb already protect unpopulated pages by default.
 const WriteProtectUnpopulated Features = 1 << 13
 
-const mappingEvents = RemapEvents | RemoveEvents | UnmapEvents
+const lifecycleEvents = ForkEvents | RemapEvents | RemoveEvents | UnmapEvents
 
 // Operations is a Linux ioctl availability mask. Unnamed kernel bits are preserved.
 type Operations uint64
@@ -103,11 +108,11 @@ type Handler struct {
 // Unknown or unimplemented input bits match os.ErrInvalid. If any requested
 // feature is unavailable, New fails. Kernel errors retain errno identity.
 // The caller must close the handler on success. Creation sets close-on-exec
-// and requires Go poll support. To enable mapping events, request RemapEvents,
-// RemoveEvents, or UnmapEvents and consume them with ReadNotification.
+// and requires Go poll support. Consume ForkEvents, RemapEvents, RemoveEvents,
+// and UnmapEvents with [Handler.ReadNotification].
 func New(features Features) (*Handler, error) {
 	const supported = ThreadID | ExactAddress | MissingHugetlb | MissingShmem |
-		WriteProtectFaults | WriteProtectShmemHugetlb | WriteProtectUnpopulated | MinorHugetlb | MinorShmem | mappingEvents
+		WriteProtectFaults | WriteProtectShmemHugetlb | WriteProtectUnpopulated | MinorHugetlb | MinorShmem | lifecycleEvents
 	if features & ^supported != 0 {
 		return nil, os.ErrInvalid
 	}
@@ -127,9 +132,8 @@ func New(features Features) (*Handler, error) {
 		return nil, os.NewSyscallError("UFFDIO_API", unix.EPROTO)
 	}
 
-	file := os.NewFile(fd, "userfaultfd")
-	if err := file.SetReadDeadline(time.Time{}); err != nil {
-		_ = file.Close()
+	file, err := adoptFaultFile(fd)
+	if err != nil {
 		return nil, err
 	}
 	return &Handler{
@@ -178,10 +182,10 @@ type Event struct {
 // ReadEvent consumes one fault record. It waits for a fault, a read deadline,
 // or Close. It does not reserve the page. Another reader can resolve it, and
 // an event's registration can be unregistered before resolution.
-// If mapping events are enabled, ReadEvent returns EOPNOTSUPP without consuming
-// a record. Use ReadNotification for those handlers.
+// If fork or mapping events are enabled, ReadEvent returns EOPNOTSUPP without
+// consuming a record. Use ReadNotification for those handlers.
 func (h *Handler) ReadEvent() (Event, error) {
-	if h.features&mappingEvents != 0 {
+	if h.features&lifecycleEvents != 0 {
 		h.eventMu.Lock()
 		defer h.eventMu.Unlock()
 		if h.registrations == nil {
@@ -194,9 +198,11 @@ func (h *Handler) ReadEvent() (Event, error) {
 }
 
 // ReadNotification consumes one record in Linux delivery order. It waits for a
-// fault or mapping event, a read deadline, or Close. Reading a mapping event
-// lets its originating syscall proceed. Wait for that syscall to return before
-// using the resulting mapping. Use one reader when processing order matters.
+// fault, fork or mapping event, a read deadline, or Close. Reading a fork or
+// mapping event lets its originating syscall proceed. Wait for that syscall to
+// return before using the resulting local mapping. The caller owns each Child
+// returned by a Fork event and must close it. Use one reader when processing
+// order matters.
 func (h *Handler) ReadNotification() (Notification, error) {
 	if h.file == nil {
 		return Notification{}, os.ErrInvalid
@@ -228,29 +234,48 @@ func (h *Handler) readNotification(fd int) (Notification, error) {
 		return Notification{}, os.ErrClosed
 	}
 	var record [eventSize]byte
-	n, err := unix.Read(fd, record[:])
-	for err == unix.EINTR {
-		n, err = unix.Read(fd, record[:])
-	}
-	if err != nil {
+	if err := readFaultRecord(fd, &record); err != nil {
 		return Notification{}, err
-	}
-	if n == 0 {
-		return Notification{}, io.EOF
-	}
-	if n != len(record) {
-		return Notification{}, unix.EPROTO
 	}
 
 	kind := NotificationKind(record[0])
-	if kind == PageFault {
+	switch kind {
+	case PageFault:
 		fault, err := h.pageFault(&record)
 		if err != nil {
 			return Notification{}, err
 		}
 		return Notification{Kind: kind, Fault: fault}, nil
+	case Fork:
+		child, err := adoptChildHandler(&record)
+		if err != nil {
+			return Notification{}, err
+		}
+		return Notification{Kind: kind, Child: child}, nil
+	default:
+		mapping, err := decodeMappingEvent(kind, &record)
+		if err != nil {
+			return Notification{}, err
+		}
+		return Notification{Kind: kind, Mapping: mapping}, nil
 	}
-	return decodeMappingEvent(kind, &record)
+}
+
+func readFaultRecord(fd int, record *[eventSize]byte) error {
+	n, err := unix.Read(fd, record[:])
+	for err == unix.EINTR {
+		n, err = unix.Read(fd, record[:])
+	}
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return io.EOF
+	}
+	if n != len(record) {
+		return unix.EPROTO
+	}
+	return nil
 }
 
 func (h *Handler) pageFault(record *[eventSize]byte) (Event, error) {
@@ -275,10 +300,14 @@ func (h *Handler) pageFault(record *[eventSize]byte) (Event, error) {
 // Zero clears the deadline. Expiry matches os.ErrDeadlineExceeded. It does not
 // bound ioctls or mapping changes.
 func (h *Handler) SetReadDeadline(deadline time.Time) error {
-	if h.file == nil {
+	return setFaultReadDeadline(h.file, deadline)
+}
+
+func setFaultReadDeadline(file *os.File, deadline time.Time) error {
+	if file == nil {
 		return os.ErrInvalid
 	}
-	if err := h.file.SetReadDeadline(deadline); err != nil {
+	if err := file.SetReadDeadline(deadline); err != nil {
 		return &os.PathError{Op: "deadline", Path: "userfaultfd", Err: pollError(err)}
 	}
 	return nil
@@ -330,7 +359,20 @@ func (h *Handler) stateError() error {
 // Caller holds controlMu. Close cannot race a control operation, and the callback
 // keeps the descriptor private and live for the duration of the ioctl.
 func (h *Handler) ioctl(request uintptr, data unsafe.Pointer) error {
-	conn, err := h.file.SyscallConn()
+	return faultFileIoctl(h.file, request, data)
+}
+
+func adoptFaultFile(fd uintptr) (*os.File, error) {
+	file := os.NewFile(fd, "userfaultfd")
+	if err := file.SetReadDeadline(time.Time{}); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func faultFileIoctl(file *os.File, request uintptr, data unsafe.Pointer) error {
+	conn, err := file.SyscallConn()
 	if err != nil {
 		return err
 	}
@@ -338,7 +380,7 @@ func (h *Handler) ioctl(request uintptr, data unsafe.Pointer) error {
 	if err := conn.Control(func(fd uintptr) {
 		callErr = ioctl(fd, request, data)
 	}); err != nil {
-		return err
+		return os.ErrClosed
 	}
 	return callErr
 }

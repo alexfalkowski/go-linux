@@ -23,10 +23,21 @@ const UserfaultFDSyscall = unix.SYS_USERFAULTFD
 // RequireUserfaultFD selects and probes the live userfaultfd profile.
 func RequireUserfaultFD(t *testing.T, features userfaultfd.Features) {
 	t.Helper()
+	requireUserfaultFDProfile(t, "userfaultfd", features)
+}
+
+// RequireUserfaultFDFork selects and probes the authorized fork profile.
+func RequireUserfaultFDFork(t *testing.T) {
+	t.Helper()
+	requireUserfaultFDProfile(t, "userfaultfd-fork", userfaultfd.ForkEvents)
+}
+
+func requireUserfaultFDProfile(t *testing.T, profile string, features userfaultfd.Features) {
+	t.Helper()
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
-	if options.Profile != "userfaultfd" {
-		t.Skip("live fault scenarios require profile=userfaultfd")
+	if options.Profile != profile {
+		t.Skip("live fault scenarios require profile=" + profile)
 	}
 	options.UserfaultFDFeatures = &features
 	report, err := testenv.Check(options)
@@ -40,12 +51,23 @@ func RequireUserfaultFD(t *testing.T, features userfaultfd.Features) {
 // stranded fault only affects the child. The child owns its mappings.
 func UserfaultFDProcess(t *testing.T, features userfaultfd.Features) bool {
 	t.Helper()
+	return faultProcess(t, "userfaultfd", features)
+}
+
+// UserfaultFDForkProcess runs an isolated, time-bounded fork scenario.
+func UserfaultFDForkProcess(t *testing.T) bool {
+	t.Helper()
+	return faultProcess(t, "userfaultfd-fork", userfaultfd.ForkEvents)
+}
+
+func faultProcess(t *testing.T, profile string, features userfaultfd.Features) bool {
+	t.Helper()
 	const marker = "userfaultfd-child"
 	if os.Args[len(os.Args)-1] == marker {
 		RecordChildCoverage(t)
 		return true
 	}
-	RequireUserfaultFD(t, features)
+	requireUserfaultFDProfile(t, profile, features)
 	ctx, command := Command(t, t.Name(), "-test.v", "--", marker)
 	output, err := command.CombinedOutput()
 	require.NoError(t, ctx.Err(), "%s", output)
@@ -95,7 +117,7 @@ func StartFault[T any](t *testing.T, handler *userfaultfd.Handler, access func()
 // FaultDescriptors independently observes this process's userfaultfd descriptors.
 func FaultDescriptors(t *testing.T) map[int]string {
 	t.Helper()
-	descriptors := Descriptors(t)
+	descriptors := readDescriptors(t)
 	for fd, target := range descriptors {
 		if !strings.HasSuffix(target, ":[userfaultfd]") {
 			delete(descriptors, fd)
@@ -127,6 +149,14 @@ func RequireFaultNotificationReady(t *testing.T) {
 func RefuseFaultNegotiation(t *testing.T) {
 	t.Helper()
 	filter := SeccompErrnoFilter(t, unix.SYS_IOCTL, ErrPermissionDenied)
+	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
+}
+
+// RefuseFaultPoll denies poller registration on a locked test thread after the
+// parent handler was created. Invoke only inside the bounded fork process.
+func RefuseFaultPoll(t *testing.T) {
+	t.Helper()
+	filter := SeccompErrnoFilter(t, unix.SYS_EPOLL_CTL, ErrPermissionDenied)
 	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
 }
 
