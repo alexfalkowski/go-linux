@@ -221,6 +221,21 @@ func MappingAddress(view []byte) uintptr {
 	return reflect.ValueOf(view).Pointer()
 }
 
+// MapVacatedPage maps an independent writable page at the former address of
+// a test-owned page. The caller must observe the unmap before calling it.
+func MapVacatedPage(t *testing.T, former *byte) []byte {
+	t.Helper()
+
+	size := os.Getpagesize()
+	length := uintptr(size)
+	flags := unix.MAP_PRIVATE | unix.MAP_ANONYMOUS | unix.MAP_FIXED_NOREPLACE
+	page, err := unix.MmapPtr(-1, 0, unsafe.Pointer(former), length, unix.PROT_READ|unix.PROT_WRITE, flags)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, unix.MunmapPtr(page, length)) })
+	require.Equal(t, unsafe.Pointer(former), page)
+	return unsafe.Slice((*byte)(page), size)
+}
+
 // BlockMappingGrowth keeps the next virtual page occupied without replacing
 // an existing mapping. View must begin at a page boundary and fill one page.
 func BlockMappingGrowth(t *testing.T, view []byte) uintptr {

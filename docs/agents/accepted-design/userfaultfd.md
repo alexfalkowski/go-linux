@@ -8,10 +8,11 @@ See the [usage guide](../../userfaultfd.md) for paging, concurrency, and teardow
 
 A fault waiter still needs its mapping after unregister or handler close
 allows it to retry. A handler borrows a range of an existing `mmap.Region`.
-The caller keeps the address and protection stable and joins mapping users
-before unmapping. Combining descriptor close and unmap would permit a waiter
-released by close to access an unmapped address. `userfaultfd` depends on
-`mmap` for the existing mapping owner. `mmap` keeps no fault-handler state.
+The caller keeps each view stable until its users stop and joins them before
+changing the layout. Combining descriptor close and unmap would permit a
+waiter released by close to access an unmapped address. `userfaultfd` depends
+on `mmap` for the existing mapping owner. The shared layout state tracks
+address ranges independently of any handler or fault mode.
 
 Each successful registration produces a distinct token. Control operations
 serialize registration, resolution, and retirement so an in-flight copy finishes
@@ -61,3 +62,32 @@ Installing a page with write protection in the same ioctl prevents another
 worker from writing between population and protection. Use the kernel's
 atomic flag on copy and continue. Treat asynchronous dirty tracking as a
 separate mechanism because it clears protection without delivering a fault.
+
+## Keep notification reads independent of mapping operations
+
+`ReadNotification` exposes the Linux stream in delivery order, including
+mapping records that cover multiple registrations. A separate entry point
+preserves the fault-only record and read contract. Linux releases a mapping
+syscall as its record is consumed and can emit several records during one
+syscall. A read can therefore report a move before the mapping owner can
+publish its new view. [Linux 7.0 event completion](https://github.com/torvalds/linux/blob/v7.0/mm/mremap.c#L1609-L1625).
+
+The mapping owner publishes registration bounds after a successful layout
+change. An internal per-mapping lock serializes the change with range ioctls
+so unregister can never submit the old address after a move. Registration
+reads the current view under this lock alone. Discard advice holds the region
+mutex while it waits for its notifications to be read. Resize and close take
+the region mutex first, leaving the layout lock available to a reader that
+changes registrations between discard records.
+
+Before resizing or unmapping, the owner marks each range as changing under
+its handler's read lock. This lets a reader finish identifying a consumed
+fault even if another resolver has already released its worker. The owner
+releases the read lock before the syscall so readers can consume the mapping
+events it generates.
+The previous address can already belong to another allocation while the
+syscall waits. Copy reports a retryable error for a source overlapping those
+uncertain bounds. Closing a handler can release a worker waiting for an unread
+event. The same mapping owner and `x/sys` bindings cover both
+cooperative paging and layout changes. No checkpoint-engine dependency is
+needed to report and coordinate these kernel operations.

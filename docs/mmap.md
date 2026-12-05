@@ -47,6 +47,8 @@ Shared anonymous mappings can shrink and regrow within their original page-round
 
 Resize leaves the backing file's length unchanged. Grow the file far enough to cover the mapping offset and new length before accessing the added range. When reducing both sizes, end access and shrink the mapping before truncating the file. Coordinate that sequence with other users of the file.
 
+A `userfaultfd` registration can make `Resize`, `Close`, or discard advice wait for a notification reader. Run the mapping operation on a separate worker and wait for its result before borrowing a new view. See [mapping change notifications](userfaultfd.md#track-mapping-changes).
+
 ## Synchronize a region
 
 After updating a shared file mapping, use `region.Sync(mmap.SyncOptions{})` to wait for the filesystem to synchronize the mapped data. Sync covers every page intersecting the region, including the entire last page of a partial-page view. Linux uses the mapping's backing reference, so Sync works after the original file handle closes. Close unmaps the region independently of writeback. See the [executable Sync example](../mmap/example_test.go).

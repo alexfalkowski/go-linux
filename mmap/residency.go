@@ -49,13 +49,14 @@ func (r *Region) Lock(mode LockMode) error {
 		return &os.PathError{Op: "mlock", Path: "mmap", Err: err}
 	}
 
+	data := r.view()
 	switch mode {
 	case LockImmediate:
-		if err := unix.Mlock(r.data); err != nil {
+		if err := unix.Mlock(data); err != nil {
 			return &os.PathError{Op: "mlock", Path: "mmap", Err: err}
 		}
 	case LockOnFault:
-		_, _, errno := unix.Syscall(unix.SYS_MLOCK2, uintptr(unsafe.Pointer(&r.data[0])), uintptr(len(r.data)), unix.MLOCK_ONFAULT)
+		_, _, errno := unix.Syscall(unix.SYS_MLOCK2, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), unix.MLOCK_ONFAULT)
 		if errno != 0 {
 			return &os.PathError{Op: "mlock2", Path: "mmap", Err: errno}
 		}
@@ -76,7 +77,7 @@ func (r *Region) Unlock() error {
 	if err := r.stateError(); err != nil {
 		return &os.PathError{Op: "munlock", Path: "mmap", Err: err}
 	}
-	if err := unix.Munlock(r.data); err != nil {
+	if err := unix.Munlock(r.view()); err != nil {
 		return &os.PathError{Op: "munlock", Path: "mmap", Err: err}
 	}
 
@@ -100,9 +101,10 @@ func (r *Region) Residency() (Residency, error) {
 	}
 
 	pageSize := os.Getpagesize()
-	pageCount := 1 + (len(r.data)-1)/pageSize
+	data := r.view()
+	pageCount := 1 + (len(data)-1)/pageSize
 	status := make([]byte, pageCount)
-	_, _, errno := unix.Syscall(unix.SYS_MINCORE, uintptr(unsafe.Pointer(&r.data[0])), uintptr(len(r.data)), uintptr(unsafe.Pointer(&status[0])))
+	_, _, errno := unix.Syscall(unix.SYS_MINCORE, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), uintptr(unsafe.Pointer(&status[0])))
 	if errno != 0 {
 		return Residency{}, &os.PathError{Op: "mincore", Path: "mmap", Err: errno}
 	}

@@ -1,11 +1,11 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E37a — Add userfaultfd remap, remove, and unmap events**.
+Next: **E37b — Add userfaultfd fork events and child ownership**.
 
-Resume E37 verification before starting E37a. Observe both required native
-Linux 7.0 userfaultfd jobs and the coverage merge for the write-protection
-and minor-fault revision. The [verification limits](docs/verification-limits.md)
-record the remaining hugetlb fixture requirement.
+Resume E37a verification before starting E37b. Observe both required native
+Linux 7.0 userfaultfd jobs and the coverage merge for the remap, remove, and
+unmap revision. The [verification limits](docs/verification-limits.md) record
+the hugetlb fixture requirement.
 
 ## Objective and scope
 
@@ -117,12 +117,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### New userspace fault handling
-
-#### E37a — Add userfaultfd remap, remove, and unmap events
-
-- **Implement:** Negotiate and report remap, remove, and unmap events available for the selected memory types on the baseline.
-- **Contracts:** Preserve event ordering, per-memory-type support, and registration identity and validity through concurrent unregister and remap. Preserve kernel distinctions between removing page contents, moving a range, and unmapping it. Fail negotiation for unavailable requested features.
-- **Evidence:** Trigger each event on isolated mappings with bounded workers and verify how it changes subsequent fault resolution. Use explicitly provisioned shmem or hugetlb variants where relevant and record missing execution evidence in the verification limits.
 
 #### E37b — Add userfaultfd fork events and child ownership
 

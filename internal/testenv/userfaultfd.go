@@ -50,7 +50,8 @@ func probeUserfaultFD(options Options) (userfaultfd.Features, error) {
 func probeUserfaultFDRanges() (err error) {
 	const features = userfaultfd.ThreadID | userfaultfd.ExactAddress | userfaultfd.WriteProtectFaults |
 		userfaultfd.WriteProtectUnpopulated | userfaultfd.WriteProtectShmemHugetlb |
-		userfaultfd.MissingShmem | userfaultfd.MinorShmem
+		userfaultfd.MissingShmem | userfaultfd.MinorShmem |
+		userfaultfd.RemapEvents | userfaultfd.RemoveEvents | userfaultfd.UnmapEvents
 	handler, err := userfaultfd.New(features)
 	if err != nil {
 		return err

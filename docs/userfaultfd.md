@@ -35,12 +35,11 @@ happen even with a spare scheduler P or a resolver locked to an OS thread.
    A signal can cause a waiter to retry before `Wake`. Waking an unresolved
    access can cause a new fault.
 
-The mapping must stay at the same address throughout registration. Coordinate
-`Resize`, `Close`, protection changes, and advice that changes registered
-pages. Keep the resolver, its stack, and its source data outside unresolved
-mappings. A source slice must stay readable and unchanged throughout `Copy`.
-Linux determines backing eligibility and reports allowed resolution operations
-through `Registration.Operations`.
+Coordinate `Resize`, `Close`, protection changes, and advice with all users
+of the affected views. Keep the resolver, its stack, and its source data
+outside unresolved mappings. A source slice must stay readable and unchanged
+throughout `Copy`. Linux determines backing eligibility and reports allowed
+resolution operations through `Registration.Operations`.
 
 ## Track writes and map cached pages
 
@@ -80,6 +79,49 @@ perform faulting accesses in a native worker. For private anonymous pages
 registered in missing mode, populate them with `Copy` or `Zero` before Go
 access, and clear write protection before Go writes. [Linux userfaultfd guide](https://docs.kernel.org/admin-guide/mm/userfaultfd.html)
 
+## Track mapping changes
+
+Request `RemapEvents`, `RemoveEvents`, or `UnmapEvents` at `New`. Combine
+the bits for the events your resolver handles. Use `ReadNotification` to
+receive a single stream of mapping changes and page faults, and use one
+reader when processing order matters. `Kind` selects `Fault` or `Mapping`.
+`ReadEvent` remains the fault-only form and returns `EOPNOTSUPP` when you
+enable any mapping events. [Executable notification example](../userfaultfd/example_test.go).
+
+- `Remap` reports the source and destination virtual addresses and the source
+  length. With `RemapEvents`, `mmap.Region.Resize` preserves the registration
+  and its relative offsets across relocation. When growth extends a registered
+  VMA, the registration reaching its old end covers the added pages. A move
+  without `RemapEvents` retires the old registration.
+- `Remove` reports a discard in progress, such as private anonymous `mmap.DontNeed`
+  or hole punching with `mmap.Remove` on shared writable shmem. Check the
+  operation's result before discarding saved contents. The registration
+  stays active and later accesses can fault again. Use the backing and fault
+  mode to decide how to resolve the next access.
+- `Unmap` reports a removed virtual address interval. A shrink clips
+  surviving registrations to the remaining pages. A fully unmapped
+  registration matches `os.ErrClosed` on further control operations. A
+  relocation can deliver both `Remap` and `Unmap` for its old address.
+
+Run `Resize`, discard advice, or `Close` on a worker while a separate reader
+drains notifications. One operation can wait for several records to be read.
+During discard, the reader can register or unregister ranges between records.
+Keep calls such as `Unregister` and `Copy` off the reader while their region
+is resizing or closing. They wait for the layout change and target the
+registration's surviving range. Creating, resizing, or closing other regions
+in the same process can also block on the shared `x/sys/unix` mapping lock.
+
+Linux can return `EAGAIN` from a resolution ioctl while a mapping change is
+pending, even for another region on the same handler. Retain the fault and
+drain the mapping notifications. Once the change finishes, retry the
+unapplied bytes of `Copy`, `Zero`, or `Continue` on the surviving range.
+Advance the offset and any copy source by the returned byte count.
+[Linux 7.0 userfaultfd implementation](https://github.com/torvalds/linux/blob/v7.0/fs/userfaultfd.c).
+
+A notification can cover multiple registrations. Wait for the worker's
+result before using the affected memory and reacquire `Bytes` after resize.
+Use backing huge-page multiples when resizing a registered hugetlb mapping.
+
 ## Stop workers and release resources
 
 `Unregister` removes one registration and lets its faulting threads retry
@@ -100,14 +142,14 @@ or resizing it. Retained events refer to their original token after unregister
 and re-register.
 
 `SetReadDeadline` bounds event reads, and handler close interrupts them.
-The deadline does not interrupt page-resolution ioctls. Concurrent readers
-compete for records. Reading an event neither reserves a page nor proves a
-waiter still exists. Decide how to stop or release workers when a resolver
-fails, then join them before releasing their mapping.
+Mapping changes and page-resolution ioctls can outlast the read deadline.
+Concurrent readers compete for records. Reading an event neither reserves
+a page nor proves a waiter still exists. Decide how to stop or release
+workers when a resolver fails, then join them before releasing their mapping.
 
 The package uses `UFFD_USER_MODE_ONLY`. The runner must permit that creation
 syscall and the relevant ioctls. Kernel-mode fault capture, descriptor transfer,
-asynchronous write protection, and fork/remap/remove/unmap events are outside
+asynchronous write protection, and fork events are outside
 this API. Complete process checkpoint and restore can be composed with an
 external engine.
 

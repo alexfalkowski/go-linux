@@ -104,6 +104,24 @@ func FaultDescriptors(t *testing.T) map[int]string {
 	return descriptors
 }
 
+// RequireFaultNotificationReady observes the sole test handler's readiness
+// without consuming its pending notification.
+func RequireFaultNotificationReady(t *testing.T) {
+	t.Helper()
+	descriptors := FaultDescriptors(t)
+	require.Len(t, descriptors, 1)
+	for fd := range descriptors {
+		poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}} //nolint:gosec // Linux file descriptors are C ints.
+		ready, err := unix.Poll(poll, 5000)
+		for err == unix.EINTR {
+			ready, err = unix.Poll(poll, 5000)
+		}
+		require.NoError(t, err)
+		require.Equal(t, 1, ready, "the kernel queued a notification")
+		require.NotZero(t, poll[0].Revents&unix.POLLIN)
+	}
+}
+
 // RefuseFaultNegotiation denies ioctls on the calling test thread. Invoke only
 // in the bounded subprocess after locking its OS thread.
 func RefuseFaultNegotiation(t *testing.T) {

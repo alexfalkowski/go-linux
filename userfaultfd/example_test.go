@@ -3,6 +3,7 @@
 package userfaultfd_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -95,4 +96,52 @@ func ExampleRegistration_Continue() {
 func TestExampleContinue(t *testing.T) {
 	test.RequireUserfaultFD(t, userfaultfd.MinorShmem)
 	test.RequireExampleOutput(t, ExampleRegistration_Continue, "checkpoint page")
+}
+
+// Receive a discard notification while a worker drops a restored page.
+//
+//	checkpoint page discarded
+func ExampleHandler_ReadNotification() {
+	page := os.Getpagesize()
+	region, err := mmap.Anonymous(page, mmap.Options{Protection: mmap.Read | mmap.Write})
+	if err != nil {
+		panic(err)
+	}
+	defer region.Close()
+	copy(region.Bytes(), "checkpoint page")
+
+	handler, err := userfaultfd.New(userfaultfd.RemoveEvents)
+	if err != nil {
+		panic(err)
+	}
+	defer handler.Close()
+	if _, err := handler.Register(region, 0, page); err != nil {
+		panic(err)
+	}
+
+	discarded := make(chan error, 1)
+	go func() {
+		err := region.Advise(mmap.DontNeed)
+		if err != nil {
+			_ = handler.Close() // Wake the reader if the discard failed before queuing a record.
+		}
+		discarded <- err
+	}()
+
+	event, err := handler.ReadNotification()
+	if err != nil {
+		_ = handler.Close() // Release a worker still waiting for the record to be read.
+		panic(errors.Join(<-discarded, err))
+	}
+	if err := <-discarded; err != nil {
+		panic(err)
+	}
+	if event.Kind == userfaultfd.Remove {
+		fmt.Println("checkpoint page discarded")
+	}
+}
+
+func TestExampleReadNotification(t *testing.T) {
+	test.RequireUserfaultFD(t, userfaultfd.RemoveEvents)
+	test.RequireExampleOutput(t, ExampleHandler_ReadNotification, "checkpoint page discarded")
 }
