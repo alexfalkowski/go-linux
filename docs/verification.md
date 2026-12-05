@@ -67,7 +67,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=rlimit` | Select a live hard-limit raise in a bounded child. Requires a disposable runner with initial-user-namespace CAP_SYS_RESOURCE. |
 | `profile=uring` | Select live queue tests. Ordinary I/O and polling need setup and enter. Fixed I/O, cancellation, and eventfd notifications also need register. Fixed buffers need sufficient locked memory. See [io_uring verification](#io_uring-verification). |
 | `profile=perf` | Select software counters, fixed groups, and sampling. Requires permitted userspace software events, group control, and a mappable sample ring. See [perf verification](#perf-verification). |
-| `profile=userfaultfd` | Select live user-mode missing, write-protect, and minor faults on private anonymous or shmem mappings. See [userfaultfd verification](#userfaultfd-verification). |
+| `profile=userfaultfd` | Select live user-mode missing, write-protect, and minor faults and mapping notifications on private anonymous or shmem mappings. See [userfaultfd verification](#userfaultfd-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -473,7 +473,7 @@ standard reports in `test/reports/`, and stages both perf coverage partitions.
 
 ```sh
 make verify-userfaultfd arch=amd64
-make verify-userfaultfd-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-userfaultfd-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 Use the native architecture of the Linux host. The container runs as a nonroot
@@ -491,10 +491,18 @@ and verifies fault identity, copy, zero, continue, synchronous write
 protection, unpopulated-page behavior, deferred wake, partial progress,
 unregister, close, and process exit. Two concurrency tests use thread-local
 seccomp notifications to hold a copy ioctl pending while a read deadline
-expires or a registration is being retired. The ordinary rootless profile runs
-argument and runner-denial coverage and leaves live faults unselected. Reports
-are written directly to `test/reports/`. CI requires Linux 7.0 on native amd64
-and arm64 and merges both `userfaultfd-<arch>` coverage partitions.
+expires or a registration is being retired. Mapping tests force relocation,
+shrink and unmap test ranges, discard anonymous or shmem pages, and verify
+unregister and handler close while a mapping change is pending. The test for
+relocation without remap events writes to its source page before registration
+so Linux keeps the source and destination distinct for the source-unmap record.
+A discard test changes registrations between two remove records while a close
+waits for the discard. The ordinary rootless profile runs argument and
+runner-denial coverage and leaves live faults unselected. Reports are written
+directly to `test/reports/`. CI requires
+Linux 7.0 on native amd64 and arm64 and merges both `userfaultfd-<arch>`
+coverage partitions, including the shared mapping code exercised by the live
+userfaultfd tests.
 See the [verification limits](verification-limits.md) for hugetlb fixtures.
 
 ## Sysfs verification
@@ -627,6 +635,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `userfaultfd` missing-page resolution | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell with `GOMAXPROCS=1` and required nonroot Docker profile with empty capability sets | All 18 userfaultfd cases passed with race detection in both environments, including garbage collection with a pending fault and deadline expiry during a pending copy. Two unrelated prerequisite tests were unselected. Docker reports use `test/reports/e36-review-userfaultfd-*`. |
 | `userfaultfd` missing-page resolution baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required nonroot Docker userfaultfd profile | Each job reports all 18 userfaultfd cases passing for `cfcc379`. Both coverage partitions merged successfully. [amd64 userfaultfd](https://circleci.com/gh/alexfalkowski/go-linux/4476), [arm64 userfaultfd](https://circleci.com/gh/alexfalkowski/go-linux/4458), [coverage](https://app.circleci.com/workflow/38eb12f4-065f-4ddf-9a81-636464faf4a7/job/2aa3d77b-a9ab-4209-b559-b4243774d324). |
 | `userfaultfd` write protection and minor faults | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required nonroot Docker userfaultfd profile with empty capability sets, run from a writable disposable source copy | All 35 userfaultfd cases and 40 prerequisite cases pass with race detection. They cover protected copy, unpopulated private and shmem pages, memfd-backed continuation, deferred wakeup, partial progress, and handler closure when the unregister wake is denied. The two successful-unregister regressions also passed before the explicit wake on this kernel. Two unrelated profile cases were unselected. Reports use `test/reports/e37-revision-userfaultfd-*`. |
+| `userfaultfd` write protection and minor faults baseline | Linux 7.0 / native amd64 and arm64 | Required nonroot Docker userfaultfd profile | Both architecture jobs and coverage passed for `a6240a6`. [amd64](https://app.circleci.com/workflow/8f7478c2-bfd7-4110-817b-5802bf89ab95/job/796451a5-6469-4da1-989c-64ad31eac1b8), [arm64](https://app.circleci.com/workflow/8f7478c2-bfd7-4110-817b-5802bf89ab95/job/9e0d6383-72af-4822-8cf7-adb74521730c), [coverage](https://app.circleci.com/workflow/8f7478c2-bfd7-4110-817b-5802bf89ab95/job/52703376-6c3e-4e05-a54e-79efa4bfd3b9). |
+| `userfaultfd` mapping notifications | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker userfaultfd profile with empty capability sets | Both runs passed all 47 userfaultfd cases and 40 prerequisite cases with race detection. Coverage includes remap and source-unmap ordering, fault identity during close, and retrying a copy from a reused address after unmap. Two unrelated prerequisite cases were unselected. Docker reports use `test/reports/e37a-review-userfaultfd-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

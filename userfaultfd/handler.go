@@ -21,11 +21,20 @@ type Features uint64
 // WriteProtectFaults requires kernel support for synchronous write-protect faults.
 const WriteProtectFaults Features = 1 << 0
 
+// RemapEvents reports relocated registrations and preserves them across moves.
+const RemapEvents Features = 1 << 2
+
+// RemoveEvents reports page discard operations on registered mappings.
+const RemoveEvents Features = 1 << 3
+
 // MissingHugetlb requires support for missing faults on hugetlb mappings.
 const MissingHugetlb Features = 1 << 4
 
 // MissingShmem requires support for missing faults on shared-memory mappings.
 const MissingShmem Features = 1 << 5
+
+// UnmapEvents reports address ranges unmapped from registered mappings.
+const UnmapEvents Features = 1 << 6
 
 // ThreadID includes the faulting Linux thread ID in page-fault events.
 const ThreadID Features = 1 << 8
@@ -45,6 +54,8 @@ const WriteProtectShmemHugetlb Features = 1 << 12
 // WriteProtectUnpopulated extends write protection to unpopulated anonymous
 // pages. Shmem and hugetlb already protect unpopulated pages by default.
 const WriteProtectUnpopulated Features = 1 << 13
+
+const mappingEvents = RemapEvents | RemoveEvents | UnmapEvents
 
 // Operations is a Linux ioctl availability mask. Unnamed kernel bits are preserved.
 type Operations uint64
@@ -79,6 +90,7 @@ type Handler struct {
 	file          *os.File
 	registrations map[*Registration]struct{}
 	capabilities  Capabilities
+	features      Features
 	// controlMu serializes ioctls with registration changes and close.
 	controlMu sync.Mutex
 	// eventMu keeps each nonblocking read and lookup atomic with map updates.
@@ -91,10 +103,11 @@ type Handler struct {
 // Unknown or unimplemented input bits match os.ErrInvalid. If any requested
 // feature is unavailable, New fails. Kernel errors retain errno identity.
 // The caller must close the handler on success. Creation sets close-on-exec
-// and requires Go poll support.
+// and requires Go poll support. To enable mapping events, request RemapEvents,
+// RemoveEvents, or UnmapEvents and consume them with ReadNotification.
 func New(features Features) (*Handler, error) {
 	const supported = ThreadID | ExactAddress | MissingHugetlb | MissingShmem |
-		WriteProtectFaults | WriteProtectShmemHugetlb | WriteProtectUnpopulated | MinorHugetlb | MinorShmem
+		WriteProtectFaults | WriteProtectShmemHugetlb | WriteProtectUnpopulated | MinorHugetlb | MinorShmem | mappingEvents
 	if features & ^supported != 0 {
 		return nil, os.ErrInvalid
 	}
@@ -122,6 +135,7 @@ func New(features Features) (*Handler, error) {
 	return &Handler{
 		file: file, registrations: make(map[*Registration]struct{}),
 		capabilities: Capabilities{Features: api.features, Operations: api.operations},
+		features:     features,
 	}, nil
 }
 
@@ -164,35 +178,54 @@ type Event struct {
 // ReadEvent consumes one fault record. It waits for a fault, a read deadline,
 // or Close. It does not reserve the page. Another reader can resolve it, and
 // an event's registration can be unregistered before resolution.
+// If mapping events are enabled, ReadEvent returns EOPNOTSUPP without consuming
+// a record. Use ReadNotification for those handlers.
 func (h *Handler) ReadEvent() (Event, error) {
+	if h.features&mappingEvents != 0 {
+		h.eventMu.Lock()
+		defer h.eventMu.Unlock()
+		if h.registrations == nil {
+			return Event{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: os.ErrClosed}
+		}
+		return Event{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: unix.EOPNOTSUPP}
+	}
+	notification, err := h.ReadNotification()
+	return notification.Fault, err
+}
+
+// ReadNotification consumes one record in Linux delivery order. It waits for a
+// fault or mapping event, a read deadline, or Close. Reading a mapping event
+// lets its originating syscall proceed. Wait for that syscall to return before
+// using the resulting mapping. Use one reader when processing order matters.
+func (h *Handler) ReadNotification() (Notification, error) {
 	if h.file == nil {
-		return Event{}, os.ErrInvalid
+		return Notification{}, os.ErrInvalid
 	}
 	conn, err := h.file.SyscallConn()
 	if err != nil {
-		return Event{}, err
+		return Notification{}, err
 	}
 
-	var event Event
+	var notification Notification
 	var readErr error
 	err = conn.Read(func(fd uintptr) bool {
 		h.eventMu.Lock()
 		defer h.eventMu.Unlock()
-		event, readErr = h.readEvent(int(fd))
+		notification, readErr = h.readNotification(int(fd))
 		return !errors.Is(readErr, unix.EAGAIN)
 	})
 	if err != nil {
-		return Event{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: pollError(err)}
+		return Notification{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: pollError(err)}
 	}
 	if readErr != nil {
-		return Event{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: readErr}
+		return Notification{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: readErr}
 	}
-	return event, nil
+	return notification, nil
 }
 
-func (h *Handler) readEvent(fd int) (Event, error) {
+func (h *Handler) readNotification(fd int) (Notification, error) {
 	if h.registrations == nil {
-		return Event{}, os.ErrClosed
+		return Notification{}, os.ErrClosed
 	}
 	var record [eventSize]byte
 	n, err := unix.Read(fd, record[:])
@@ -200,19 +233,32 @@ func (h *Handler) readEvent(fd int) (Event, error) {
 		n, err = unix.Read(fd, record[:])
 	}
 	if err != nil {
-		return Event{}, err
+		return Notification{}, err
 	}
 	if n == 0 {
-		return Event{}, io.EOF
+		return Notification{}, io.EOF
 	}
-	if n != len(record) || record[0] != pageFaultEvent {
-		return Event{}, unix.EPROTO
+	if n != len(record) {
+		return Notification{}, unix.EPROTO
 	}
 
+	kind := NotificationKind(record[0])
+	if kind == PageFault {
+		fault, err := h.pageFault(&record)
+		if err != nil {
+			return Notification{}, err
+		}
+		return Notification{Kind: kind, Fault: fault}, nil
+	}
+	return decodeMappingEvent(kind, &record)
+}
+
+func (h *Handler) pageFault(record *[eventSize]byte) (Event, error) {
 	address := binary.NativeEndian.Uint64(record[16:24])
 	for registration := range h.registrations {
-		if address >= registration.span.start && address-registration.span.start < registration.span.length {
-			offset := int(address - registration.span.start) //nolint:gosec // The offset fits the registered Go slice.
+		start, length, stable := registration.tracked.Bounds()
+		if stable && address >= start && address-start < length {
+			offset := int(address - start) //nolint:gosec // The offset fits the registered range.
 			return Event{
 				Registration: registration,
 				Flags:        FaultFlags(binary.NativeEndian.Uint64(record[8:16])),
@@ -225,8 +271,9 @@ func (h *Handler) readEvent(fd int) (Event, error) {
 	return Event{}, unix.EPROTO
 }
 
-// SetReadDeadline affects pending and future ReadEvent calls. Zero clears the
-// deadline. Expiry matches os.ErrDeadlineExceeded. It does not bound ioctls.
+// SetReadDeadline affects pending and future ReadEvent and ReadNotification calls.
+// Zero clears the deadline. Expiry matches os.ErrDeadlineExceeded. It does not
+// bound ioctls or mapping changes.
 func (h *Handler) SetReadDeadline(deadline time.Time) error {
 	if h.file == nil {
 		return os.ErrInvalid
@@ -260,8 +307,14 @@ func (h *Handler) Close() error {
 // handler closed to both readers and control operations.
 func (h *Handler) retireRegistrations() {
 	h.eventMu.Lock()
+	registrations := h.registrations
 	h.registrations = nil
 	h.eventMu.Unlock()
+
+	// BeginChange takes the handler's event lock while visiting its ranges.
+	for registration := range registrations {
+		registration.layout.Forget(registration.tracked)
+	}
 }
 
 func (h *Handler) stateError() error {

@@ -29,6 +29,47 @@ func TestZeroOwners(t *testing.T) {
 	require.ErrorIs(t, registration.Unregister(), os.ErrInvalid)
 }
 
+func TestFaultOnlyReadLeavesMappingNotificationQueued(t *testing.T) {
+	const features = userfaultfd.UnmapEvents
+	if !test.UserfaultFDProcess(t, features) {
+		return
+	}
+	page := os.Getpagesize()
+	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
+	handler := test.FaultHandler(t, features)
+	_, err := handler.Register(region, 0, page)
+	require.NoError(t, err)
+
+	closing := test.Start(t, region.Close)
+	_, err = handler.ReadEvent()
+	require.ErrorIs(t, err, test.ErrNotSupported)
+
+	event, err := handler.ReadNotification()
+	require.NoError(t, err)
+	require.Equal(t, userfaultfd.Unmap, event.Kind)
+	require.NoError(t, test.Receive(t, closing))
+}
+
+func TestHandlerCloseReleasesPendingUnmapAndUnregister(t *testing.T) {
+	const features = userfaultfd.UnmapEvents
+	if !test.UserfaultFDProcess(t, features) {
+		return
+	}
+	page := os.Getpagesize()
+	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
+	handler := test.FaultHandler(t, features)
+	registration, err := handler.Register(region, 0, page)
+	require.NoError(t, err)
+
+	closing := test.Start(t, region.Close)
+	test.RequireFaultNotificationReady(t)
+	unregister := test.Start(t, registration.Unregister)
+
+	require.NoError(t, handler.Close())
+	require.NoError(t, test.Receive(t, closing))
+	require.ErrorIs(t, test.Receive(t, unregister), os.ErrClosed)
+}
+
 func TestNegotiationFailureClosesDescriptor(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return

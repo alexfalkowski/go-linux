@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/alexfalkowski/go-linux/v2/internal/mapping"
 	"golang.org/x/sys/unix"
 )
 
@@ -122,7 +123,7 @@ func Map(file *os.File, offset int64, length int, options Options) (*Region, err
 		return nil, &os.PathError{Op: "mmap", Path: file.Name(), Err: err}
 	}
 
-	return &Region{data: data}, nil
+	return &Region{regionLayout: mapping.NewOwner(data)}, nil
 }
 
 // Anonymous creates a zero-initialized region using [mmap(2)] with
@@ -142,12 +143,14 @@ func Anonymous(length int, options Options) (*Region, error) {
 		return nil, &os.PathError{Op: "mmap", Path: "anonymous", Err: err}
 	}
 
-	region := &Region{data: data}
+	region := &Region{regionLayout: mapping.NewOwner(data)}
 	if options.Mode == Shared {
 		region.sharedAnonymousPages = 1 + (length-1)/os.Getpagesize()
 	}
 	return region, nil
 }
+
+type regionLayout = mapping.Owner
 
 // Region owns one complete mapping. Do not copy a Region after first use.
 // Nil receivers are unsupported. The zero value owns nothing: Bytes returns
@@ -160,7 +163,7 @@ func Anonymous(length int, options Options) (*Region, error) {
 // control which changes are included. A concurrent Bytes call does not keep
 // its result mapped. There is no finalizer: unmapping is explicit.
 type Region struct {
-	data                 []byte
+	regionLayout
 	sharedAnonymousPages int // Original backing size in pages, zero for other mappings.
 	mu                   sync.Mutex
 	closed               bool
@@ -177,8 +180,11 @@ func (r *Region) Bytes() []byte {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return r.data
+	return r.view()
 }
+
+// view returns the current mapping while the caller holds the region mutex.
+func (r *Region) view() []byte { return mapping.Of(r).Bytes() }
 
 // Resize sets the region's byte length through [mremap(2)]. Linux may
 // relocate the mapping. The retained prefix keeps its contents and protection.
@@ -212,12 +218,19 @@ func (r *Region) Resize(length int) error {
 	if r.sharedAnonymousPages > 0 && requestedPages > r.sharedAnonymousPages {
 		return &os.PathError{Op: "mremap", Path: "mmap", Err: os.ErrInvalid}
 	}
-	data, err := unix.Mremap(r.data, length, unix.MREMAP_MAYMOVE)
+	layout := mapping.Of(r)
+	layout.Lock()
+	defer layout.Unlock()
+	previous := layout.Bytes()
+	layout.BeginChange()
+
+	data, err := unix.Mremap(previous, length, unix.MREMAP_MAYMOVE)
 	if err != nil {
+		layout.EndChange(previous)
 		return &os.PathError{Op: "mremap", Path: "mmap", Err: err}
 	}
 
-	r.data = data
+	layout.EndChange(data)
 	return nil
 }
 
@@ -239,7 +252,7 @@ func (r *Region) Protect(protection Protection) error {
 	if protection & ^(Read|Write) != 0 {
 		return &os.PathError{Op: "mprotect", Path: "mmap", Err: os.ErrInvalid}
 	}
-	if err := unix.Mprotect(r.data, int(protection)); err != nil {
+	if err := unix.Mprotect(r.view(), int(protection)); err != nil {
 		return &os.PathError{Op: "mprotect", Path: "mmap", Err: err}
 	}
 
@@ -279,7 +292,7 @@ func (r *Region) Sync(options SyncOptions) error {
 	if options.Flags & ^SyncInvalidate != 0 {
 		return &os.PathError{Op: "msync", Path: "mmap", Err: os.ErrInvalid}
 	}
-	if err := unix.Msync(r.data, flags|int(options.Flags)); err != nil {
+	if err := unix.Msync(r.view(), flags|int(options.Flags)); err != nil {
 		return &os.PathError{Op: "msync", Path: "mmap", Err: err}
 	}
 
@@ -300,11 +313,18 @@ func (r *Region) Close() error {
 	if err := r.stateError(); err != nil {
 		return &os.PathError{Op: "munmap", Path: "mmap", Err: err}
 	}
-	if err := unix.Munmap(r.data); err != nil {
+	layout := mapping.Of(r)
+	layout.Lock()
+	defer layout.Unlock()
+	previous := layout.Bytes()
+	layout.BeginChange()
+
+	if err := unix.Munmap(previous); err != nil {
+		layout.EndChange(previous)
 		return &os.PathError{Op: "munmap", Path: "mmap", Err: err}
 	}
 
-	r.data = nil
+	layout.EndChange(nil)
 	r.closed = true
 	return nil
 }
@@ -315,7 +335,7 @@ func (r *Region) stateError() error {
 	if r.closed {
 		return os.ErrClosed
 	}
-	if r.data == nil {
+	if r.view() == nil {
 		return os.ErrInvalid
 	}
 

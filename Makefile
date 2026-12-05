@@ -156,10 +156,11 @@ verify-perf-container: export image := $(value image)
 verify-perf-container:
 	@bash scripts/perf "$$image" "$$GO_LINUX_TEST_ARCH"
 
-# Record prerequisites and run required user-mode fault resolution tests.
+# Record prerequisites and run required user-mode fault resolution and mapping event tests.
 verify-userfaultfd:
 	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=userfaultfd required=true | tee test/reports/environment.json'
-	@$(MAKE) specs package= PACKAGES="$(MODULE)/userfaultfd $(MODULE)/internal/testenv" profile=userfaultfd required=true
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/userfaultfd $(MODULE)/internal/testenv" \
+		COVER_PACKAGES="$(MODULE)/userfaultfd,$(MODULE)/internal/testenv,$(MODULE)/mmap,$(MODULE)/internal/mapping" profile=userfaultfd required=true
 
 # Run required userfaultfd verification in a nonroot Docker container (image and native arch required).
 verify-userfaultfd-container: export image := $(value image)

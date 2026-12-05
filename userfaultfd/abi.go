@@ -15,6 +15,9 @@ const (
 	apiVersion     = 0xaa
 	userModeOnly   = 1
 	pageFaultEvent = 0x12
+	remapEvent     = 0x14
+	removeEvent    = 0x15
+	unmapEvent     = 0x16
 	eventSize      = 32
 
 	ioctlRead  = 2 << 30

@@ -138,7 +138,7 @@ func (r *Region) Advise(advice Advice) error {
 	default:
 		return &os.PathError{Op: "madvise", Path: "mmap", Err: os.ErrInvalid}
 	}
-	if err := unix.Madvise(r.data, int(advice)); err != nil {
+	if err := unix.Madvise(r.view(), int(advice)); err != nil {
 		return &os.PathError{Op: "madvise", Path: "mmap", Err: err}
 	}
 
