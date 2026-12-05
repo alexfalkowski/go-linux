@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexfalkowski/go-linux/v2/capability"
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/mmap"
 	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
@@ -21,12 +22,32 @@ func TestNewRejectsUnknownFeature(t *testing.T) {
 
 func TestZeroOwners(t *testing.T) {
 	var handler userfaultfd.Handler
+	var child userfaultfd.ChildHandler
 	var registration userfaultfd.Registration
 
 	_, err := handler.ReadEvent()
 	require.ErrorIs(t, err, os.ErrInvalid)
 	require.ErrorIs(t, handler.Close(), os.ErrInvalid)
 	require.ErrorIs(t, registration.Unregister(), os.ErrInvalid)
+
+	_, err = child.ReadNotification()
+	require.ErrorIs(t, err, os.ErrInvalid)
+	require.ErrorIs(t, child.Close(), os.ErrInvalid)
+}
+
+func TestForkNegotiationRefusedWithoutPtraceCapability(t *testing.T) {
+	if !test.UserfaultFDProcess(t, 0) {
+		return
+	}
+	test.LockThread()
+	require.NoError(t, capability.SetCurrent(capability.Sets{}))
+	before := test.FaultDescriptors(t)
+
+	handler, err := userfaultfd.New(userfaultfd.ForkEvents)
+	require.ErrorIs(t, err, test.ErrOperationNotPermitted)
+	require.ErrorContains(t, err, "UFFDIO_API")
+	require.Nil(t, handler)
+	require.Equal(t, before, test.FaultDescriptors(t))
 }
 
 func TestFaultOnlyReadLeavesMappingNotificationQueued(t *testing.T) {

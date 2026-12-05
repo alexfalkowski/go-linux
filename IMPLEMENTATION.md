@@ -1,11 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E37b — Add userfaultfd fork events and child ownership**.
+Next: **E38 — Add kernel keys and keyring lifecycle**.
 
-Resume E37a verification before starting E37b. Observe both required native
-Linux 7.0 userfaultfd jobs and the coverage merge for the remap, remove, and
-unmap revision. The [verification limits](docs/verification-limits.md) record
-the hugetlb fixture requirement.
+Resume E37b verification before starting E38. Observe both native Linux 7.0
+architectures for each required userfaultfd profile and the coverage merge on
+the fork-event revision.
 
 ## Objective and scope
 
@@ -38,7 +37,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E37a–E37b | Extend `userfaultfd` with mapping lifecycle events and owned fork event descriptors. | Required userfaultfd/native verification with bounded children and an isolated fork fixture. |
 | E38–E39 | Proposed `keyring`: private worker keys, requests, expiry, and selected key controls. | New required keyring/native lane with private session rings and controlled request helpers when selected. |
 | E40–E41 | Proposed `mqueue`: cross-process priority messages, timing, and readiness. | New required IPC/native lane inside private IPC namespaces. |
 | E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
@@ -115,14 +113,6 @@ For a new facility whose live operations do not fit the existing lanes, its firs
 New required native jobs must retain environment JSON, test events, JUnit, and raw atomic coverage, participate in coverage staging/merging, and gate the existing downstream workflow. Reports stay directly in `test/reports/`; use filename prefixes when retaining multiple local runs. Do not leave newly added jobs out of the coverage job's dependencies or merger facility list. A representative software/kernel scenario must run even where optional hardware or configuration-specific variants are unavailable. If no available runner can establish a promised core operation, keep that item pending and identify the required runner.
 
 ## Remaining work
-
-### New userspace fault handling
-
-#### E37b — Add userfaultfd fork events and child ownership
-
-- **Implement:** Negotiate and report fork events. Adopt each kernel-delivered child descriptor through a typed owner with failure cleanup.
-- **Contracts:** Preserve event ordering and the independence of parent and child address spaces, registrations, and descriptors. Keep descriptor access internal and preserve Linux's fork feature authorization and negotiation errors.
-- **Evidence:** Use a bounded fork fixture on an isolated native runner with the capability Linux requires to negotiate fork events. Prove child fault resolution, independent close, and descriptor cleanup alongside negotiation refusal under the ordinary nonroot profile.
 
 ### New key management and IPC facilities
 

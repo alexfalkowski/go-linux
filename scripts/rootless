@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run rootless verification with a pinned Moby syscall profile on a native Linux Docker host.
+# Run verification with a pinned Moby syscall profile on a native Linux Docker host.
 
 set -eo pipefail
 
@@ -8,16 +8,23 @@ source "$(dirname "$0")/container.sh"
 
 rootless_suite=${3:-rootless}
 if [[ $# -lt 2 || $# -gt 3 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ||
-  ( $rootless_suite != rootless && $rootless_suite != seccomp-notify && $rootless_suite != uring && $rootless_suite != perf && $rootless_suite != userfaultfd ) ]]; then
+  ( $rootless_suite != rootless && $rootless_suite != seccomp-notify && $rootless_suite != uring && $rootless_suite != perf &&
+    $rootless_suite != userfaultfd && $rootless_suite != userfaultfd-fork ) ]]; then
   printf 'usage: make verify-rootless-container image=<tag> arch=<amd64|arm64> [package=<path>]\n' >&2
   printf '       make verify-seccomp-notify-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-uring-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-perf-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-userfaultfd-container image=<tag> arch=<amd64|arm64>\n' >&2
+  printf '       make verify-userfaultfd-fork-container image=<tag> arch=<amd64|arm64>\n' >&2
   exit 2
 fi
 
-if [[ $(id -u) == 0 ]]; then
+if [[ $rootless_suite == userfaultfd-fork ]]; then
+  if [[ $(docker info --format '{{json .SecurityOptions}}') == *'name=rootless'* ]]; then
+    printf 'fork event verification requires a rootful Docker daemon with initial-user-namespace CAP_SYS_PTRACE\n' >&2
+    exit 2
+  fi
+elif [[ $(id -u) == 0 ]]; then
   printf 'rootless verification requires a nonroot invoking user\n' >&2
   exit 2
 fi
@@ -35,7 +42,7 @@ curl --fail --silent --show-error --location \
   https://raw.githubusercontent.com/moby/profiles/f862455628f78f84c937e967e4a03902fb1dee11/seccomp/default.json
 printf '%s  %s\n' 3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406 "$rootless_profile" | sha256sum --check --status
 
-if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == userfaultfd ]]; then
+if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == userfaultfd || $rootless_suite == userfaultfd-fork ]]; then
   case "$rootless_suite" in
     uring)
       extra_rule='{"names": ["io_uring_setup", "io_uring_enter", "io_uring_register"], "action": "SCMP_ACT_ALLOW"}'
@@ -43,7 +50,7 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
     perf)
       extra_rule='{"names": ["perf_event_open"], "action": "SCMP_ACT_ALLOW"}'
       ;;
-    userfaultfd)
+    userfaultfd|userfaultfd-fork)
       # Require UFFD_USER_MODE_ONLY in the creation flags (argument zero).
       extra_rule='{"names": ["userfaultfd"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 1, "valueTwo": 1, "op": "SCMP_CMP_MASKED_EQ"}]}'
       ;;
@@ -51,6 +58,15 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
   facility_profile=$(mktemp "${TMPDIR:-/tmp}/go-linux-${rootless_suite}-seccomp.XXXXXX")
   trap 'rm -f -- "$rootless_profile" "$facility_profile"' EXIT
   jq --argjson rule "$extra_rule" '.syscalls += [$rule]' "$rootless_profile" > "$facility_profile"
+  if [[ $rootless_suite == userfaultfd-fork ]]; then
+    printf 'executor=machine container=%s arch=%s capability=SYS_PTRACE seccomp=moby-f862455+userfaultfd\n' \
+      "$rootless_image" "$rootless_arch"
+    # DAC_OVERRIDE lets dependency setup and reports write to the checkout.
+    run_verification_container "$rootless_image" --cap-drop ALL --cap-add SYS_PTRACE --cap-add DAC_OVERRIDE \
+      --security-opt no-new-privileges --security-opt "seccomp=$facility_profile" \
+      -- verify_facility "$rootless_suite" "$rootless_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
+    exit
+  fi
   printf 'executor=machine container=%s arch=%s privileged=false uid=%s seccomp=moby-f862455+%s\n' \
     "$rootless_image" "$rootless_arch" "$(id -u)" "$rootless_suite"
   run_nonroot_container "$rootless_image" "$rootless_suite" \

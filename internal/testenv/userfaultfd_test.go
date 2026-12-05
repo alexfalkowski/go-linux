@@ -21,13 +21,15 @@ func TestUserfaultFDOpenDenialSkipsOnlyOptionalVerification(t *testing.T) {
 	filter := test.SeccompErrnoFilter(t, test.UserfaultFDSyscall, test.ErrPermissionDenied)
 	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
 
-	optional, err := testenv.Check(testenv.Options{Profile: "userfaultfd"})
-	require.NoError(t, err)
-	require.Contains(t, optional.Skip, "userfaultfd: permission denied")
+	for _, profile := range []string{"userfaultfd", "userfaultfd-fork"} {
+		optional, err := testenv.Check(testenv.Options{Profile: profile})
+		require.NoError(t, err, profile)
+		require.Contains(t, optional.Skip, "userfaultfd: permission denied", profile)
 
-	required, err := testenv.Check(testenv.Options{Profile: "userfaultfd", Prerequisites: testenv.FailUnavailable})
-	require.ErrorIs(t, err, test.ErrPermissionDenied)
-	require.Empty(t, required.Skip)
+		required, err := testenv.Check(testenv.Options{Profile: profile, Prerequisites: testenv.FailUnavailable})
+		require.ErrorIs(t, err, test.ErrPermissionDenied, profile)
+		require.Empty(t, required.Skip, profile)
+	}
 }
 
 func TestOptionalMissingPageProbeWorksWithoutWriteProtectionWake(t *testing.T) {

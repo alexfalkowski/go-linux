@@ -16,9 +16,7 @@ func checkUserfaultFD(report Report, options Options) (Report, error) {
 	missing, err := probeUserfaultFD(options)
 	if err != nil {
 		report.UserfaultFDProbe = err.Error()
-		var call *os.SyscallError
-		creationDenied := errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) || errors.Is(err, unix.ENOSYS)
-		if creationDenied && errors.As(err, &call) && call.Syscall == "userfaultfd" && !options.Required() {
+		if !options.Required() && userfaultFDOpenUnavailable(err) {
 			report.Skip = "profile=userfaultfd prerequisite unavailable: " + err.Error()
 			return report, nil
 		}
@@ -31,6 +29,34 @@ func checkUserfaultFD(report Report, options Options) (Report, error) {
 	}
 	report.UserfaultFDProbe = "available"
 	return report, nil
+}
+
+func checkUserfaultFDFork(report Report, options Options) (Report, error) {
+	handler, err := userfaultfd.New(userfaultfd.ForkEvents)
+	if err != nil {
+		report.UserfaultFDProbe = err.Error()
+		reason := "profile=userfaultfd-fork requires user-mode userfaultfd and CAP_SYS_PTRACE in the initial user namespace"
+		var call *os.SyscallError
+		forkDenied := errors.As(err, &call) && call.Syscall == "UFFDIO_API" && errors.Is(call.Err, unix.EPERM)
+		if !options.Required() && (userfaultFDOpenUnavailable(err) || forkDenied) {
+			report.Skip = reason + ": " + err.Error()
+			return report, nil
+		}
+		return report, fmt.Errorf("%s: %w", reason, err)
+	}
+	if err := handler.Close(); err != nil {
+		return report, err
+	}
+	report.UserfaultFDProbe = "fork events available"
+	return report, nil
+}
+
+func userfaultFDOpenUnavailable(err error) bool {
+	var call *os.SyscallError
+	if !errors.As(err, &call) || call.Syscall != "userfaultfd" {
+		return false
+	}
+	return errors.Is(call.Err, unix.EPERM) || errors.Is(call.Err, unix.EACCES) || errors.Is(call.Err, unix.ENOSYS)
 }
 
 func probeUserfaultFD(options Options) (userfaultfd.Features, error) {

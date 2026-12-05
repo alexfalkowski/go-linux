@@ -251,9 +251,7 @@ func (r *Registration) Copy(offset int, src []byte, flags ResolutionFlags) (int,
 	if err := h.checkCopySource(source); err != nil {
 		return 0, err
 	}
-	request := copyRequest{destination: span.start, source: source.start, length: span.length, mode: flags}
-	err = h.ioctl(ioctlCopy, unsafe.Pointer(&request))
-	return resolutionResult("UFFDIO_COPY", request.copied, err)
+	return copyPages(h.file, span, source.start, flags)
 }
 
 // Caller holds controlMu. A changing mapping's previous address can overlap a
@@ -285,9 +283,7 @@ func (r *Registration) Zero(offset, length int, flags ResolutionFlags) (int, err
 	if err != nil {
 		return 0, err
 	}
-	request := zeroRequest{span: span, mode: flags}
-	err = r.handler.ioctl(ioctlZero, unsafe.Pointer(&request))
-	return resolutionResult("UFFDIO_ZEROPAGE", request.zeroed, err)
+	return zeroPages(r.handler.file, span, flags)
 }
 
 // Continue maps existing backing pages in a minor-fault registration. The
@@ -305,9 +301,7 @@ func (r *Registration) Continue(offset, length int, flags ResolutionFlags) (int,
 	if err != nil {
 		return 0, err
 	}
-	request := continueRequest{span: span, mode: flags}
-	err = r.handler.ioctl(ioctlContinue, unsafe.Pointer(&request))
-	return resolutionResult("UFFDIO_CONTINUE", request.mapped, err)
+	return continuePages(r.handler.file, span, flags)
 }
 
 // WriteProtect makes writes to the page-aligned range fault. Protection of
@@ -341,8 +335,7 @@ func (r *Registration) writeProtect(offset, length int, mode uint64, invalidFlag
 	if err != nil {
 		return err
 	}
-	request := writeProtectRequest{span: span, mode: mode}
-	return os.NewSyscallError("UFFDIO_WRITEPROTECT", r.handler.ioctl(ioctlWriteProtect, unsafe.Pointer(&request)))
+	return protectPages(r.handler.file, span, mode)
 }
 
 // Wake resumes fault waiters in the page-aligned range after a resolution
@@ -359,7 +352,7 @@ func (r *Registration) Wake(offset, length int) error {
 	if err != nil {
 		return err
 	}
-	return os.NewSyscallError("UFFDIO_WAKE", r.handler.ioctl(ioctlWake, unsafe.Pointer(&span)))
+	return wakePages(r.handler.file, span)
 }
 
 // Both population ioctls use the same mode bits and require the registered

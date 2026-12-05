@@ -167,6 +167,16 @@ verify-userfaultfd-container: export image := $(value image)
 verify-userfaultfd-container:
 	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" userfaultfd
 
+# Record prerequisites and run required userfaultfd fork event tests.
+verify-userfaultfd-fork:
+	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=userfaultfd-fork required=true | tee test/reports/environment.json'
+	@$(MAKE) specs package=userfaultfd profile=userfaultfd-fork required=true
+
+# Verify fork events in rootful Docker with CAP_SYS_PTRACE (image and native arch required).
+verify-userfaultfd-fork-container: export image := $(value image)
+verify-userfaultfd-fork-container:
+	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" userfaultfd-fork
+
 # Run clock-changing timerfd tests only on a disposable VM (set clock_change=true).
 verify-timerfd: export GO_LINUX_TEST_CLOCK_CHANGE := $(clock_change)
 verify-timerfd: override export GOFLAGS := $(GOFLAGS) -tags=clockchange
