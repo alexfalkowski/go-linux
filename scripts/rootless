@@ -9,13 +9,14 @@ source "$(dirname "$0")/container.sh"
 rootless_suite=${3:-rootless}
 if [[ $# -lt 2 || $# -gt 3 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ||
   ( $rootless_suite != rootless && $rootless_suite != seccomp-notify && $rootless_suite != uring && $rootless_suite != perf &&
-    $rootless_suite != userfaultfd && $rootless_suite != userfaultfd-fork ) ]]; then
+    $rootless_suite != userfaultfd && $rootless_suite != userfaultfd-fork && $rootless_suite != keyring ) ]]; then
   printf 'usage: make verify-rootless-container image=<tag> arch=<amd64|arm64> [package=<path>]\n' >&2
   printf '       make verify-seccomp-notify-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-uring-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-perf-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-userfaultfd-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-userfaultfd-fork-container image=<tag> arch=<amd64|arm64>\n' >&2
+  printf '       make verify-keyring-container image=<tag> arch=<amd64|arm64> [disposable-vm=true]\n' >&2
   exit 2
 fi
 
@@ -31,6 +32,14 @@ fi
 
 rootless_image=$1
 rootless_arch=$2
+if [[ $rootless_suite == keyring && ${GO_LINUX_TEST_DISPOSABLE_VM:-} != true ]]; then
+  # In either mode Docker maps the nonroot test UID into a subordinate host range.
+  docker_security=$(docker info --format '{{json .SecurityOptions}}')
+  if ! jq -e 'any(.[]; . == "name=rootless" or . == "name=userns")' <<< "$docker_security" >/dev/null; then
+    printf 'keyring verification requires rootless Docker or userns-remap; on a disposable VM set disposable-vm=true\n' >&2
+    exit 2
+  fi
+fi
 rootless_profile=$(mktemp "${TMPDIR:-/tmp}/go-linux-seccomp.XXXXXX")
 trap 'rm -f -- "$rootless_profile"' EXIT
 
@@ -42,7 +51,8 @@ curl --fail --silent --show-error --location \
   https://raw.githubusercontent.com/moby/profiles/f862455628f78f84c937e967e4a03902fb1dee11/seccomp/default.json
 printf '%s  %s\n' 3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406 "$rootless_profile" | sha256sum --check --status
 
-if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == userfaultfd || $rootless_suite == userfaultfd-fork ]]; then
+if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == userfaultfd ||
+  $rootless_suite == userfaultfd-fork || $rootless_suite == keyring ]]; then
   case "$rootless_suite" in
     uring)
       extra_rule='{"names": ["io_uring_setup", "io_uring_enter", "io_uring_register"], "action": "SCMP_ACT_ALLOW"}'
@@ -57,7 +67,18 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
   esac
   facility_profile=$(mktemp "${TMPDIR:-/tmp}/go-linux-${rootless_suite}-seccomp.XXXXXX")
   trap 'rm -f -- "$rootless_profile" "$facility_profile"' EXIT
-  jq --argjson rule "$extra_rule" '.syscalls += [$rule]' "$rootless_profile" > "$facility_profile"
+  if [[ $rootless_suite == keyring ]]; then
+    # Allow the lifecycle commands from linux/keyctl.h. Limit session joins
+    # to a null name so no named session ring can be joined by the suite.
+    jq '
+      def equal($index; $value): {index: $index, value: $value, op: "SCMP_CMP_EQ"};
+      def allow($name; $args): {names: [$name], action: "SCMP_ACT_ALLOW", args: $args};
+      .syscalls += [allow("add_key"; []), allow("keyctl"; [equal(0; 1), equal(1; 0)])]
+      | .syscalls += ([0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 21] | map(allow("keyctl"; [equal(0; .)])))
+    ' "$rootless_profile" > "$facility_profile"
+  else
+    jq --argjson rule "$extra_rule" '.syscalls += [$rule]' "$rootless_profile" > "$facility_profile"
+  fi
   if [[ $rootless_suite == userfaultfd-fork ]]; then
     printf 'executor=machine container=%s arch=%s capability=SYS_PTRACE seccomp=moby-f862455+userfaultfd\n' \
       "$rootless_image" "$rootless_arch"
@@ -70,7 +91,7 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
   printf 'executor=machine container=%s arch=%s privileged=false uid=%s seccomp=moby-f862455+%s\n' \
     "$rootless_image" "$rootless_arch" "$(id -u)" "$rootless_suite"
   run_nonroot_container "$rootless_image" "$rootless_suite" \
-    --security-opt "seccomp=$facility_profile" \
+    --security-opt "seccomp=$facility_profile" --env "GO_LINUX_TEST_DISPOSABLE_VM=${GO_LINUX_TEST_DISPOSABLE_VM:-}" \
     -- bash -eo pipefail -c 'make dep; make "$@"' verification "verify-$rootless_suite" \
     "arch=$rootless_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
   exit

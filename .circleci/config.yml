@@ -110,19 +110,11 @@ jobs:
       - checkout-submodules
       - run:
           name: Install build tools and headers for the device-memory provider
-          command: |
-            sudo apt-get -qq update
-            sudo apt-get -qq install -y --no-install-recommends build-essential "linux-headers-$(uname -r)"
+          command: bash scripts/ci/install-dmem-deps
       - run: make verify-cgroup-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0 io-storage=true rdma-rxe=true dmem-fixture=true
       - run:
           name: Require configured device-memory enforcement
-          command: |
-            for test in TestDmemConfiguredLimitRoundTrips TestDmemConfiguredProtectionSettingsAreIndependent TestDmemAncestorLimitRefusesAndAccountsForCharges; do
-              jq -es --arg test "$test" 'any(.[]; .Test == $test and .Action == "pass")' test/reports/specs.json || {
-                echo "Missing passing test: $test" >&2
-                exit 1
-              }
-            done
+          command: bash scripts/ci/check-dmem-results
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -303,6 +295,26 @@ jobs:
           root: /tmp/go-linux-reports
           paths:
             - userfaultfd-fork-<< parameters.arch >>
+  build-keyring:
+    parameters:
+      arch:
+        type: enum
+        enum: [arm64, amd64]
+    executor: go-<< parameters.arch >>
+    working_directory: ~/go-linux
+    steps:
+      - checkout-submodules
+      - run: make verify-keyring-isolation image="$GO_LINUX_CI_IMAGE"
+      - run: make verify-keyring-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0 disposable-vm=true
+      - store_test_results:
+          path: test/reports
+      - store_artifacts:
+          path: test/reports
+      - run: make coverage-workspace-stage partition=keyring-<< parameters.arch >>
+      - persist_to_workspace:
+          root: /tmp/go-linux-reports
+          paths:
+            - keyring-<< parameters.arch >>
   build-timerfd:
     parameters:
       arch:
@@ -314,7 +326,7 @@ jobs:
       - checkout-submodules
       - run:
           name: Disable clock synchronization in this disposable VM
-          command: sudo timedatectl set-ntp false
+          command: bash scripts/ci/disable-ntp
       - run: make verify-timerfd-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> clock_change=true
       - store_test_results:
           path: test/reports
@@ -426,6 +438,11 @@ workflows:
           matrix:
             parameters:
               arch: [arm64, amd64]
+      - build-keyring:
+          name: build-keyring-<< matrix.arch >>
+          matrix:
+            parameters:
+              arch: [arm64, amd64]
       - build-timerfd:
           name: build-timerfd-<< matrix.arch >>
           matrix:
@@ -446,6 +463,7 @@ workflows:
             - build-perf
             - build-userfaultfd
             - build-userfaultfd-fork
+            - build-keyring
             - build-timerfd
       - sync:
           requires:

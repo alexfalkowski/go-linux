@@ -19,6 +19,8 @@ accepted-design workflow is in [bin/AGENTS.md](../../bin/AGENTS.md#downstream-re
   operation fidelity, and metadata validity.
 - [inotify](accepted-design/inotify.md) covers watch identity, queue records,
   and polling.
+- [keyring](accepted-design/keyring.md) covers credential scope, typed key
+  identities, link lifetime, and payload reads.
 - [landlock](accepted-design/landlock.md) covers policy validation, ruleset
   lifetime, and thread scope.
 - [memfd](accepted-design/memfd.md) covers the file wrapper and sealing defaults.

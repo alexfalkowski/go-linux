@@ -1,10 +1,9 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E38 — Add kernel keys and keyring lifecycle**.
+Next: **E39 — Add key requests, expiry, and remaining key controls**.
 
-Resume E37b verification before starting E38. Observe both native Linux 7.0
-architectures for each required userfaultfd profile and the coverage merge on
-the fork-event revision.
+Resume E38 verification before starting E39. Observe both required native
+Linux 7.0 keyring jobs and the coverage merge on the keyring lifecycle revision.
 
 ## Objective and scope
 
@@ -37,7 +36,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E38–E39 | Proposed `keyring`: private worker keys, requests, expiry, and selected key controls. | New required keyring/native lane with private session rings and controlled request helpers when selected. |
+| E39 | Extend `keyring` for requests, expiry, and selected key controls. | Existing required keyring/native lane with private session rings and controlled request helpers when selected. |
 | E40–E41 | Proposed `mqueue`: cross-process priority messages, timing, and readiness. | New required IPC/native lane inside private IPC namespaces. |
 | E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
 | E45 | Compose storage/worker/container lifecycles; retain standard Go startup, external NAT/firewall policy, and optional CRIU composition. | Combined explicitly isolated lifecycle scenario, then all applicable native baseline CI lanes and coverage merge. |
@@ -90,18 +89,19 @@ Use the actual native architecture. Inspect target scope: `package` scopes the s
 
 Local development may have more useful privileges through Docker than through the agent shell. A shell namespace denial is not proof that local isolated verification is unavailable. Check daemon access and use the existing facility launchers before leaving a local privilege blocker. Do not assume that a rootless Docker daemon grants initial-user-namespace capabilities; prove the selected operation inside the actual container. Keep host resources unchanged: use private namespaces, test-owned files/devices/IPC objects, bounded children, and explicitly disposable cgroup delegations.
 
-Use the Go image from [CircleCI](.circleci/config.yml), currently `alexfalkowski/go:5.27`. These commands already exist:
+Use the Go image from [CircleCI](.circleci/config.yml), currently `alexfalkowski/go:5.28`. These commands already exist:
 
 ```sh
-make verify-rootless-container image=alexfalkowski/go:5.27 arch=amd64 package=file
-make verify-mount-container image=alexfalkowski/go:5.27 arch=amd64
-make verify-netlink-container image=alexfalkowski/go:5.27 arch=amd64
-make verify-namespace-container image=alexfalkowski/go:5.27 arch=amd64
-make verify-seccomp-notify-container image=alexfalkowski/go:5.27 arch=amd64
-make verify-cgroup-container image=alexfalkowski/go:5.27 arch=amd64
-make verify-uring-container image=alexfalkowski/go:5.27 arch=amd64
-make verify-perf-container image=alexfalkowski/go:5.27 arch=amd64
-make verify-userfaultfd-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-rootless-container image=alexfalkowski/go:5.28 arch=amd64 package=file
+make verify-mount-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-netlink-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-namespace-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-seccomp-notify-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-cgroup-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-uring-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-perf-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-userfaultfd-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-keyring-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 Select the matching launcher; these are alternatives for different scopes, not a checklist to run for every item. The existing fanotify and clock-change launchers remain available for changes affecting those packages. Clock changes require an explicitly disposable VM. Container launchers perform dependency setup and can write vendor/report files; use a writable disposable checkout if necessary, without changing ownership of unrelated work.
@@ -115,12 +115,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### New key management and IPC facilities
-
-#### E38 — Add kernel keys and keyring lifecycle
-
-- **Implement:** Introduce the proposed `keyring` package with typed key/ring IDs, creation, description, payload read/update, search, link/unlink, permissions, ownership, revoke, and invalidate operations for private workload keyrings and explicit kernel credential storage. Preserve a mechanism-level API; do not implement a general secret manager.
-- **Contracts:** Linux key IDs are kernel identities rather than closable descriptors; do not invent `Close` semantics that revoke shared keys. Preserve possession/search permissions, thread/process/session keyring scope, expiration/revocation errors, and opaque payloads. Never log real key payloads.
-- **Evidence:** Use synthetic data in a private session keyring inside a bounded child to verify search, permissions, linkage, updates, revocation, and cleanup. Avoid mutating the invoking user's session/user keyrings. Establish a required native path with actual [key-management operations](https://man7.org/linux/man-pages/man7/keyrings.7.html).
 
 #### E39 — Add key requests, expiry, and remaining key controls
 

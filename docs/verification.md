@@ -33,9 +33,9 @@ Go `Example` functions run with the standard output check. Examples with optiona
 
 Cross-package examples run with their owning packages: select `package=memfd` for a shared mmap region, `package=eventfd` for counter readiness through epoll, and `package=timerfd` for expiration readiness through epoll. The counter/timer registration suites exercise nonconsuming readiness, one-shot rearming, independent source/registration/poller lifetimes, rejected-input cleanup, and registration racing source close. Their ordinary rootless runs do not change clocks; cancellation-readiness coverage runs in the [disposable-VM clock-change lane](#clock-changing-tests).
 
-CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, `perf`, `userfaultfd`, `userfaultfd-fork`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains the single raw profile produced by testing both packages together. `make coverage` applies `.gocov` exclusions after merging.
+CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, `perf`, `userfaultfd`, `userfaultfd-fork`, `keyring`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains the single raw profile produced by testing both packages together. `make coverage` applies `.gocov` exclusions after merging.
 
-The coverage job retains the combined reports and uploads `final.cov` once through `make codecov-upload`. Sync and release wait for this job. The rootless, Netlink, namespace, seccomp-notify, cgroup, mount, scheduling, resource-limit, io_uring, perf, and userfaultfd jobs explicitly request `kernel=7.0`, so a newer host kernel fails their baseline checks. The combined report records statements exercised across the matrix. Individual job reports provide the evidence for each architecture and environment.
+The coverage job retains the combined reports and uploads `final.cov` once through `make codecov-upload`. Sync and release wait for this job. The rootless, Netlink, namespace, seccomp-notify, cgroup, mount, scheduling, resource-limit, io_uring, perf, userfaultfd, and keyring jobs explicitly request `kernel=7.0`, so a newer host kernel fails their baseline checks. The combined report records statements exercised across the matrix. Individual job reports provide the evidence for each architecture and environment.
 
 The inotify overflow fixture fills only its own instance queue and never changes host limits. It bounds generation at `max_queued_events <= 65536`; a larger existing host limit skips the fixture in optional mode and fails with `required=true`. Decoder fixtures still cover the overflow record independently.
 
@@ -69,6 +69,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=perf` | Select software counters, fixed groups, and sampling. Requires permitted userspace software events, group control, and a mappable sample ring. See [perf verification](#perf-verification). |
 | `profile=userfaultfd` | Select live user-mode missing, write-protect, and minor faults and mapping notifications on private anonymous or shmem mappings. See [userfaultfd verification](#userfaultfd-verification). |
 | `profile=userfaultfd-fork` | Select child handler tests with initial-user-namespace `CAP_SYS_PTRACE` and cgo. See [userfaultfd verification](#userfaultfd-verification). |
+| `profile=keyring` | Select live key operations in private sessions. Requires `CONFIG_KEYS`, permitted `add_key` and selected `keyctl` commands, and available key quota. See [keyring verification](#keyring-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -523,6 +524,40 @@ cleanup when poll registration fails, and independent closure. CI runs both
 profiles on native Linux 7.0 amd64 and arm64 and merges all four coverage
 partitions.
 
+## Keyring verification
+
+```sh
+make verify-keyring arch=amd64
+make verify-keyring-container image=alexfalkowski/go:5.28 arch=amd64
+```
+
+Choose the actual native architecture. Use rootless Docker or a daemon with
+`userns-remap` so the nonroot test UID maps to a subordinate host UID. For
+unremapped Docker, pass `disposable-vm=true` only on a disposable VM, as the
+CircleCI machine jobs do. On that VM the container can access keyrings owned
+by the invoking user. Without the override, the launched container checks its
+own UID map before account setup, dependency setup, or tests. This keeps the
+UID check valid across Docker context changes. The suite runs with empty
+capability sets.
+The CI jobs first run `make verify-keyring-isolation image=<tag>` on rootful
+Docker to verify that an unremapped launch stops before setup.
+Its dedicated seccomp profile allows
+`add_key` and the lifecycle `keyctl` commands, with session joins limited to
+anonymous rings. The environment probe creates a private session on a locked
+thread and exercises add, search, and unlink before retiring that thread.
+Bounded test children create their own sessions and use synthetic payloads.
+The profile also runs the prerequisite tests. In optional runs, a policy
+denial during session creation, key addition, or search produces a skip, as
+does exhausted quota during the probe or a later fixture allocation. A skip
+in a fixture child is reported on the parent test. Required runs report these
+errors as failures. Cleanup errors fail either run.
+The ordinary rootless profile runs argument validation and leaves these live
+scenarios unselected.
+
+The required CI jobs select Linux 7.0 on native amd64 and arm64. They retain
+environment JSON, test events, JUnit, and raw atomic coverage in
+`test/reports/`. Coverage merges both `keyring-<arch>` partitions.
+
 ## Sysfs verification
 
 Run `make specs package=sysfs profile=rootless required=true` through the standard race/coverage harness. Fixtures use ordinary temporary directories with class symlinks; no device nodes, host mutations, capabilities, or namespace creation are required. Coverage includes partitions, missing and malformed attributes, exact byte preservation and size limits, checked units and numeric widths, path validation, device disappearance/replacement, concurrency, and descriptor cleanup. Shared fixture helpers are in `internal/test`; assertions remain beside the public API scenarios.
@@ -657,6 +692,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `userfaultfd` mapping notifications | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker userfaultfd profile with empty capability sets | Both runs passed all 47 userfaultfd cases and 40 prerequisite cases with race detection. Coverage includes remap and source-unmap ordering, fault identity during close, and retrying a copy from a reused address after unmap. Two unrelated prerequisite cases were unselected. Docker reports use `test/reports/e37a-review-userfaultfd-*`. |
 | `userfaultfd` mapping notifications baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required nonroot Docker userfaultfd profile | Both jobs and the coverage merge passed for `5c6ea37`. [amd64](https://app.circleci.com/workflow/9bc93bae-52b7-41f0-9f44-44e0b256d077/job/db7570b9-a424-488f-84dc-ac46fde84675), [arm64](https://app.circleci.com/workflow/9bc93bae-52b7-41f0-9f44-44e0b256d077/job/5928a80f-0878-484e-b278-e28407eadea8), [coverage](https://app.circleci.com/workflow/9bc93bae-52b7-41f0-9f44-44e0b256d077/job/4df99be9-ab98-4861-9854-706df3dea2a0). |
 | `userfaultfd` fork events | Go 1.27.4 / Linux 7.0.0-1016-aws / emulated amd64 and Linux 7.3.7-1-t2-resolute / native amd64 | Disposable guest with initial-user-namespace `CAP_SYS_PTRACE` and nonroot Docker with empty capability sets | All five fork scenarios passed with race detection in the guest, including child copy and zero, independent closure, deadline errors after close, and cleanup after failed adoption. The nonroot run verified `EPERM` at negotiation and descriptor cleanup. Reports use `test/reports/e37b-review-fork-guest-*` and `test/reports/e37b-review-userfaultfd-container-*`. |
+| `userfaultfd` fork events baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required nonroot and authorized fork Docker profiles | The standard profile passed 45 cases and the fork profile passed nine on each architecture for `8e0e21f`. Coverage merged all four partitions. [amd64 standard](https://circleci.com/gh/alexfalkowski/go-linux/4797), [arm64 standard](https://circleci.com/gh/alexfalkowski/go-linux/4803), [amd64 fork](https://circleci.com/gh/alexfalkowski/go-linux/4790), [arm64 fork](https://circleci.com/gh/alexfalkowski/go-linux/4813), [coverage](https://circleci.com/gh/alexfalkowski/go-linux/4815). |
+| `keyring` private worker credentials | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker profile with empty capability sets | Both runs passed all 10 cases with race detection. Coverage includes session inheritance, permission and ownership checks, concurrent payload updates and reads, link cleanup, revocation, and invalidation. Reports use `test/reports/e38-direct-*` and `test/reports/e38-container-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |
