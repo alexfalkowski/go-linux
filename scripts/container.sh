@@ -206,11 +206,25 @@ run_nonroot_container() {
     --env HOME=/home/circleci \
     "${docker_options[@]}" \
     -- "$image" bash -eo pipefail -c '
-      # Remap only the image home, outside /work, preserving checkout ownership.
-      usermod --uid "$1" circleci
       uid=$1
       gid=$2
       shift 2
+      if [[ $0 == keyring && ${GO_LINUX_TEST_DISPOSABLE_VM:-} != true ]]; then
+        # Check the UID map of this launch, even if the selected Docker daemon changed.
+        mapped_uid=
+        while read -r inside outside length; do
+          if (( uid >= inside && uid - inside < length )); then
+            mapped_uid=$((outside + uid - inside))
+            break
+          fi
+        done < /proc/self/uid_map
+        if [[ -z $mapped_uid || $mapped_uid == "$uid" || $mapped_uid == 0 ]]; then
+          echo "keyring verification requires the test UID to map to a different, nonroot host UID; use disposable-vm=true only on a disposable VM" >&2
+          exit 2
+        fi
+      fi
+      # Remap only the image home, outside /work, preserving checkout ownership.
+      usermod --uid "$uid" circleci
       exec setpriv --reuid="$uid" --regid="$gid" --clear-groups \
         --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
         "$@"

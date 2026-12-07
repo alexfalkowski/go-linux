@@ -76,6 +76,12 @@ const ErrMessageTooLarge = syscall.EMSGSIZE
 // ErrNoData preserves Linux ENODATA for exact error assertions.
 const ErrNoData = syscall.ENODATA
 
+// ErrNoKey preserves Linux ENOKEY for missing or invalidated keys.
+const ErrNoKey = syscall.ENOKEY
+
+// ErrKeyRevoked preserves Linux EKEYREVOKED for revoked keys.
+const ErrKeyRevoked = syscall.EKEYREVOKED
+
 // ErrNoDevice preserves Linux ENODEV for exact error assertions.
 const ErrNoDevice = syscall.ENODEV
 
@@ -114,6 +120,9 @@ const ErrOperationNotPermitted = syscall.EPERM
 
 // ErrProtocol preserves Linux EPROTO for exact error assertions.
 const ErrProtocol = syscall.EPROTO
+
+// ErrQuotaExceeded preserves Linux EDQUOT for exhausted key quota.
+const ErrQuotaExceeded = syscall.EDQUOT
 
 // ErrRange preserves Linux ERANGE for exact error assertions.
 const ErrRange = syscall.ERANGE

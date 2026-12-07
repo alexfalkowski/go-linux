@@ -49,6 +49,8 @@ links to go-linux decisions by area.
 
 ## Verification
 
+- Keep CircleCI steps as calls to Make targets, scripts, or installed tools.
+  Put shell logic for runner setup and report checks in `scripts/`.
 - Discover targets with `make help`. Follow the [verification guide](docs/verification.md)
   for commands, profiles, fixture setup, runner requirements, and observed
   environments. See [support](docs/support.md) for supported platforms and

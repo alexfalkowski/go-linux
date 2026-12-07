@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Install the build prerequisites for the disposable runner's device-memory module.
+
+set -eo pipefail
+
+sudo apt-get -qq update
+sudo apt-get -qq install -y --no-install-recommends build-essential "linux-headers-$(uname -r)"

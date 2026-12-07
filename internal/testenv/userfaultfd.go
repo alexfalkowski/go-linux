@@ -13,6 +13,9 @@ import (
 )
 
 func checkUserfaultFD(report Report, options Options) (Report, error) {
+	if options.Profile == "userfaultfd-fork" {
+		return checkUserfaultFDFork(report, options)
+	}
 	missing, err := probeUserfaultFD(options)
 	if err != nil {
 		report.UserfaultFDProbe = err.Error()

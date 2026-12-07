@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Verify that a keyring launch on an unremapped daemon stops before setup.
+
+set -eo pipefail
+
+# shellcheck source=scripts/container.sh
+source "$(dirname "$0")/container.sh"
+
+if [[ $# -ne 1 || -z $1 ]]; then
+  printf 'usage: make verify-keyring-isolation image=<tag>\n' >&2
+  exit 2
+fi
+
+# Model the launch after a successful daemon check. Keep the default seccomp
+# profile and supply a harmless workload in case the UID check regresses.
+status=0
+output=$(run_nonroot_container "$1" keyring --userns=host --env GO_LINUX_TEST_DISPOSABLE_VM=false -- true 2>&1) || status=$?
+printf '%s\n' "$output"
+if [[ $status != 2 || $output != *"requires the test UID to map to a different, nonroot host UID"* ]]; then
+  printf 'expected the keyring launcher to reject an unremapped UID (exit status %s)\n' "$status" >&2
+  exit 1
+fi

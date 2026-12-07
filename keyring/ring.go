@@ -1,0 +1,136 @@
+//go:build linux
+
+package keyring
+
+import (
+	"os"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+// RingID identifies a Linux keyring. Zero is invalid. Converting a RingID to
+// [KeyID] gives access to the same object's metadata and lifecycle operations.
+type RingID int32
+
+// Scope selects a keyring relative to the calling OS thread's credentials.
+type Scope int32
+
+// Thread selects the calling OS thread's keyring.
+const Thread Scope = unix.KEY_SPEC_THREAD_KEYRING
+
+// Process selects the calling OS thread's process keyring.
+const Process Scope = unix.KEY_SPEC_PROCESS_KEYRING
+
+// Session selects the calling OS thread's session keyring.
+const Session Scope = unix.KEY_SPEC_SESSION_KEYRING
+
+// Current resolves a scoped ring with the kernel's search permission check.
+// An absent Thread or Process ring yields ENOKEY. Resolving Session can
+// attach the shared user-session ring when the thread has no session ring.
+func (scope Scope) Current() (RingID, error) {
+	return scope.resolve(false)
+}
+
+// Ensure resolves a scoped ring, creating one when necessary. For Session,
+// Linux installs a private ring if the current ring is absent or is the shared
+// user-session ring. Use [NewSession] to always create a fresh session ring.
+func (scope Scope) Ensure() (RingID, error) {
+	return scope.resolve(true)
+}
+
+func (scope Scope) resolve(create bool) (RingID, error) {
+	switch scope {
+	case Thread, Process, Session:
+		id, err := unix.KeyctlGetKeyringID(int(scope), create)
+		if err != nil {
+			return 0, os.NewSyscallError("keyctl get keyring ID", err)
+		}
+		return RingID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
+	default:
+		return 0, os.ErrInvalid
+	}
+}
+
+// NewSession creates an anonymous session keyring and installs it on the
+// calling OS thread, replacing that thread's previous session reference.
+// Run it on a locked OS thread of a dedicated worker. Children started from
+// that thread inherit the new ring. The thread should exit with the worker
+// or remain locked until its goroutine exits.
+func NewSession() (RingID, error) {
+	id, err := unix.KeyctlInt(unix.KEYCTL_JOIN_SESSION_KEYRING, 0, 0, 0, 0)
+	if err != nil {
+		return 0, os.NewSyscallError("keyctl join session keyring", err)
+	}
+	return RingID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
+}
+
+// New creates a named keyring linked into ring. Linux can replace an existing
+// link with the same type and description. The description must be nonempty
+// and contain no NUL bytes.
+func (ring RingID) New(description string) (RingID, error) {
+	key, err := ring.add(Ring, description, nil)
+	return RingID(key), err
+}
+
+// Add creates and links a key, or updates a matching key if Linux supports
+// updates for its type. A new key can replace a matching link. An empty
+// description asks the key type to derive one from the payload. Use New to
+// create a ring. The kernel validates the type and payload.
+func (ring RingID) Add(kind Type, description string, payload []byte) (KeyID, error) {
+	if kind == Ring {
+		return 0, os.ErrInvalid
+	}
+	return ring.add(kind, description, payload)
+}
+
+func (ring RingID) add(kind Type, description string, payload []byte) (KeyID, error) {
+	unnamedRing := kind == Ring && description == ""
+	if ring <= 0 || !validKeyName(kind, description) || unnamedRing {
+		return 0, os.ErrInvalid
+	}
+	id, err := unix.AddKey(string(kind), description, payload, int(ring))
+	if err != nil {
+		return 0, os.NewSyscallError("add_key", err)
+	}
+	return KeyID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
+}
+
+// Search looks for a key or ring of the given type and description in ring
+// and searchable nested rings. Linux checks Search permission on the path and
+// the match. It can report EACCES for a denied match, ENOKEY when absent, or
+// a key state error. Search creates no link or key.
+func (ring RingID) Search(kind Type, description string) (KeyID, error) {
+	if ring <= 0 || !validKeyName(kind, description) {
+		return 0, os.ErrInvalid
+	}
+	id, err := unix.KeyctlSearch(int(ring), string(kind), description, 0)
+	if err != nil {
+		return 0, os.NewSyscallError("keyctl search", err)
+	}
+	return KeyID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
+}
+
+func validKeyName(kind Type, description string) bool {
+	return kind != "" && !strings.ContainsRune(string(kind), '\x00') && !strings.ContainsRune(description, '\x00')
+}
+
+// Link links key into ring, replacing a matching link when required by
+// Linux. The caller needs Write on the ring and Link on the key.
+func (ring RingID) Link(key KeyID) error {
+	if ring <= 0 || key <= 0 {
+		return os.ErrInvalid
+	}
+	_, err := unix.KeyctlInt(unix.KEYCTL_LINK, int(key), int(ring), 0, 0)
+	return os.NewSyscallError("keyctl link", err)
+}
+
+// Unlink removes the direct link to key from ring. Other links keep the key
+// available. Linux can collect it after its last reference disappears.
+func (ring RingID) Unlink(key KeyID) error {
+	if ring <= 0 || key <= 0 {
+		return os.ErrInvalid
+	}
+	_, err := unix.KeyctlInt(unix.KEYCTL_UNLINK, int(key), int(ring), 0, 0)
+	return os.NewSyscallError("keyctl unlink", err)
+}
