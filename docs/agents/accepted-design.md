@@ -1,11 +1,8 @@
 # Accepted design
 
-This index records go-linux's accepted design choices, tradeoffs, and support
-boundaries. The area files carry the same weight as [AGENTS.md](../../AGENTS.md).
-
-Read the relevant area files before proposing a change or recording a finding
-or audit entry. Revisit a decision when the owner asks or new evidence changes
-its documented contract or tradeoff.
+These area files record go-linux's decisions, tradeoffs, and support boundaries
+and carry the same weight as [AGENTS.md](../../AGENTS.md). The shared
+accepted-design workflow is in [bin/AGENTS.md](../../bin/AGENTS.md#downstream-repository-defaults).
 
 - [API conventions](accepted-design/api.md) covers the standard-library boundary,
   descriptor ownership, record boundaries, clocks, errors, and compatibility.
