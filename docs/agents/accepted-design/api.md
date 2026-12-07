@@ -2,23 +2,46 @@
 
 Part of the [accepted-design index](../accepted-design.md).
 
-These conventions govern the library's public Go APIs. Package design notes explain choices specific to each facility; usage belongs in `docs/<package>.md` and GoDoc. [Verification](../../verification.md) owns contributor commands, runner requirements, and the verified environment matrix; [verification limits](../../verification-limits.md) records missing execution evidence. Design notes record decisions, alternatives, and consequences rather than API inventories, implementation history, or test reports.
+These conventions supplement the shared [Go conventions](../../../bin/skills/go-standards/references/conventions.md#user-facing-apis).
+The [package guides](../../../README.md#-packages) and GoDoc describe usage.
 
 ## Standard-library boundary
 
-Add Linux mechanisms that the standard library does not express; reuse ordinary Go I/O, process startup, and resource management. Prefer the maintained `golang.org/x/sys/unix` bindings over copied syscall numbers or ABI layouts. Packages depend on implemented facilities only; shared internals need demonstrated reuse rather than a planned family of future packages.
+Add Linux mechanisms beyond the standard library's ordinary I/O, process
+startup, and resource management. Prefer the maintained `golang.org/x/sys/unix`
+bindings for syscall numbers and ABI layouts. Shared internals need
+demonstrated reuse by implemented facilities.
 
-Use familiar resource names and operations: `New` creates, `Open` acquires by identity, `Adopt` consumes ownership, and `Close` releases a local resource. Independent flag bits use typed masks; standalone mutually exclusive modes use enums. Use named option fields when they clarify settings of different kinds. Preserve conventional Go/Linux flag combinations rather than replacing masks solely to avoid `|`. Document zero options and reject unknown input bits or contradictory combinations. Preserve unknown output bits so inspection does not silently discard newer kernel information.
+Use `New` to create, `Open` to acquire by identity, `Adopt` to consume
+ownership, and `Close` to release a local resource. Preserve conventional
+Go/Linux mask combinations such as `Flags: file.StatNoFollow | file.StatNoAutomount`.
+Document zero options, reject unknown input bits and contradictory
+combinations, and retain unknown output bits for inspection on newer kernels.
 
-Behavior selectors use named values or operations so a caller can read the selected policy directly. This applies to option fields as well as positional arguments. A mode can distinguish a preserved default from an explicit choice, and a named operation can make a distinct side effect visible. Keep `bool` for predicates, observed state, and required interface signatures. The approved migration replaces the original boolean selectors directly. See the [caller migration](../../support.md#migrate-boolean-selectors) for the new expressions and release boundary.
+Apply the shared rules for named behavior choices to internal test helpers too.
+Keep `bool` for predicates, observed state, and required interface signatures.
+A mode can distinguish a preserved default from an explicit choice. The v2
+migration directly replaces the original boolean selectors. See the
+[caller migration](../../support.md#migrate-boolean-selectors) for the new expressions.
 
-Facility owners keep descriptors private. Typed operations perform borrowing, duplication, and polling internally; exported raw callbacks, descriptor accessors, and embedded files would make those implementation details permanent caller responsibilities. Selected standard interfaces remain available where their contracts fit. The `file` package deliberately borrows and returns standard files because it adds individual file operations rather than another resource owner.
+Facility owners keep descriptors and syscall plumbing private. Typed
+operations perform borrowing, duplication, and polling internally. Exporting
+`SyscallConn`, `Fd`, raw callbacks, or the underlying file (including through
+embedding) would make those details caller responsibilities. The `file`
+package adds individual operations by borrowing and returning standard files.
 
 ### GoDoc examples
 
-Show a meaningful result for every named Go example. Use Go’s `// Output:` or `// Unordered output:` directive when ordinary `go test` can run the example and check the result. For operations that change state, show the outcome a caller can observe or the operation the kernel acknowledged.
+Follow the shared [GoDoc guidance](../../../bin/skills/go-standards/references/conventions.md#documentation)
+for executable examples. For a Linux state change, show the outcome or the
+operation the kernel acknowledged.
 
-Keep fixture-dependent examples alongside the documented symbol. Put sample output in an indented block in the example’s GoDoc comment. Run the example after its fixture establishes the required privileges, workload, or isolation, and assert the output there. When values depend on the host, describe what varies and check against the fixture’s actual values. The repository disables `testableexamples` because Go’s output directive would also schedule those examples in the ordinary test process.
+Keep fixture-dependent examples alongside the documented symbol and put sample
+output in an indented GoDoc block. Assert the output after the fixture sets up
+privileges, workload, or isolation. For host-dependent values, document what
+varies and check the fixture's actual values. The repository disables
+`testableexamples` because an output directive would schedule those examples
+in the ordinary test process. See [the lint configuration](../../../.golangci.yml).
 
 ## Ownership and lifetime
 
@@ -32,7 +55,11 @@ Owned wrapper types are used through pointers and must not be copied after use. 
 
 ## Interfaces, records, and clocks
 
-Expose standard interfaces only when their behavioral contracts fit. Files support ordinary streams; counters and timers preserve one native-endian eight-byte record per read. Validate record sizes before generic file I/O, which can otherwise treat empty buffers or partial writes as stream operations. Typed helpers use `encoding/binary.NativeEndian`; their results are values or counts, not byte lengths. Readiness sets and process handles do not become byte streams merely because Linux represents them with descriptors.
+Files support ordinary streams. Counters and timers preserve one native-endian
+eight-byte record per read. Validate record sizes before generic file I/O,
+which can otherwise treat empty buffers or partial writes as stream
+operations. Typed helpers use `encoding/binary.NativeEndian` and return values
+or counts. Readiness sets and process handles expose typed wait operations.
 
 Use synchronous `iter.Seq2[Event, error]` sequences when a facility benefits from individual event iteration. Document read-ahead ownership, early exit and resumption, terminal errors, and concurrent-use limits. Keep scheduling, channel buffering, and session cancellation under caller ownership unless a concrete facility contract requires otherwise.
 
@@ -59,4 +86,4 @@ minor and patch releases so callers can upgrade the library on the same kernel.
 Raising the minimum to a new kernel major requires a new Go import path and
 migration guidance for callers.
 
-The support floor is Linux 7.0 and the Go version declared in [go.mod](../../../go.mod). Check selected operations against versioned Linux sources; runner policy and filesystem support remain separate prerequisites. Newer optional features must not silently raise the floor. Preserve exported names, zero defaults, ownership, error matching, and blocking/close behavior as compatibility surfaces. Record necessary migrations with the affected usage documentation. Runtime results belong to the [verification guide](../../verification.md), and missing execution evidence belongs to [verification limits](../../verification-limits.md), not to parallel status lists here.
+The support floor is Linux 7.0 and the Go version declared in [go.mod](../../../go.mod). Check selected operations against versioned Linux sources. Runner policy and filesystem support remain separate prerequisites. Newer optional features must preserve the floor. Preserve exported names, zero defaults, ownership, error matching, and blocking/close behavior as compatibility surfaces. Record necessary migrations with the affected usage documentation. See the [verification guide](../../verification.md) for runtime evidence and [verification limits](../../verification-limits.md) for gaps.
