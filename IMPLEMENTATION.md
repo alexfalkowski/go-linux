@@ -1,9 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E42 — Add System V message queues**.
+Next: **E43 — Add System V semaphore sets**.
 
-Resume E41 verification before starting E42. Observe the required native
-Linux 7.0 amd64 and arm64 IPC jobs and the coverage merge on the E41 revision.
+Resume E42 verification before starting E43. Observe the required native
+Linux 7.0 amd64 and arm64 IPC jobs and the coverage merge on the final E42
+implementation revision.
 
 ## Objective and scope
 
@@ -114,12 +115,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### IPC facilities
-
-#### E42 — Add System V message queues
-
-- **Implement:** Introduce the proposed `sysvipc` package's queue resource with `msgget`, `msgsnd`, `msgrcv`, and typed `msgctl` inspection/configuration/removal. Preserve key versus queue-ID identity and typed message selection.
-- **Contracts:** Retain positive/negative/zero message-type selection, truncation/no-truncation choices, nonblocking/interruption/removal errors, persistent object lifetime, permissions, and Linux widths. Removal is explicit; a local wrapper's lifetime is not a kernel reference count.
-- **Evidence:** In private IPC namespaces, verify cross-process selection, zero-length and oversized messages, limits, removal waking blocked operations, and complete cleanup. The common [System V IPC overview](https://man7.org/linux/man-pages/man7/sysvipc.7.html) links the operation ABIs. Extend the required IPC/native lane.
 
 #### E43 — Add System V semaphore sets
 

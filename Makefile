@@ -194,10 +194,10 @@ verify-keyring-isolation: export image := $(value image)
 verify-keyring-isolation:
 	@bash scripts/keyring-isolation "$$image"
 
-# Record prerequisites and run the required private IPC namespace suite.
+# Record prerequisites and run the required private IPC namespace suites.
 verify-ipc:
 	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=ipc required=true | tee test/reports/environment.json'
-	@$(MAKE) specs package= PACKAGES="$(MODULE)/mqueue $(MODULE)/internal/testenv" profile=ipc required=true
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/mqueue $(MODULE)/sysvipc $(MODULE)/internal/testenv" profile=ipc required=true
 
 # Verify IPC in a private Docker IPC namespace (image and native arch required).
 verify-ipc-container: export image := $(value image)
