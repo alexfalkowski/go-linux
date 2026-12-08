@@ -81,7 +81,7 @@ func WaitForQueueSend(t *testing.T, threadID, fd int) {
 	waitForQueueOperation(t, threadID, fd, unix.SYS_MQ_TIMEDSEND, "send")
 }
 
-func waitForQueueOperation(t *testing.T, threadID, fd, number int, operation string) {
+func waitForQueueOperation(t *testing.T, threadID, identifier, number int, operation string) {
 	t.Helper()
 	path := "/proc/self/task/" + strconv.Itoa(threadID) + "/syscall"
 	require.Eventually(t, func() bool {
@@ -93,7 +93,7 @@ func waitForQueueOperation(t *testing.T, threadID, fd, number int, operation str
 		if len(fields) < 2 || fields[0] != strconv.Itoa(number) {
 			return false
 		}
-		descriptor, err := strconv.ParseInt(fields[1], 0, 64)
-		return err == nil && descriptor == int64(fd)
+		argument, err := strconv.ParseInt(fields[1], 0, 64)
+		return err == nil && argument == int64(identifier)
 	}, 5*time.Second, time.Millisecond, "%s must be waiting in the kernel", operation)
 }

@@ -144,3 +144,9 @@ const ErrCrossDevice = syscall.EXDEV
 
 // ErrTooManyUsers preserves Linux EUSERS for time-namespace thread restrictions.
 const ErrTooManyUsers = syscall.EUSERS
+
+// ErrNoMessage preserves Linux ENOMSG for a nonblocking System V receive.
+const ErrNoMessage = syscall.ENOMSG
+
+// ErrIdentifierRemoved preserves Linux EIDRM for woken System V IPC waiters.
+const ErrIdentifierRemoved = syscall.EIDRM
