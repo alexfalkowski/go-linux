@@ -27,6 +27,8 @@ accepted-design workflow is in [bin/AGENTS.md](../../bin/AGENTS.md#downstream-re
 - [mmap](accepted-design/mmap.md) covers mapping ownership and slice lifetime.
 - [mount](accepted-design/mount.md) covers configuration, attachment, cleanup,
   and filesystem diagnostics.
+- [mqueue](accepted-design/mqueue.md) covers whole-message operations, priority,
+  and named queue ownership.
 - [namespace](accepted-design/namespace.md) covers reference ownership, Go
   process creation, and thread retirement.
 - [netlink](accepted-design/netlink.md) covers transport, request exchange,

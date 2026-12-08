@@ -21,6 +21,7 @@ readonly facilities=(
   userfaultfd
   userfaultfd-fork
   keyring
+  ipc
   timerfd
 )
 readonly architectures=(arm64 amd64)

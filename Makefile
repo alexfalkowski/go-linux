@@ -194,6 +194,16 @@ verify-keyring-isolation: export image := $(value image)
 verify-keyring-isolation:
 	@bash scripts/keyring-isolation "$$image"
 
+# Record prerequisites and run the required private IPC namespace suite.
+verify-ipc:
+	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=ipc required=true | tee test/reports/environment.json'
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/mqueue $(MODULE)/internal/testenv" profile=ipc required=true
+
+# Verify IPC in a private Docker IPC namespace (image and native arch required).
+verify-ipc-container: export image := $(value image)
+verify-ipc-container:
+	@bash scripts/ipc "$$image" "$$GO_LINUX_TEST_ARCH"
+
 # Run clock-changing timerfd tests only on a disposable VM (set clock_change=true).
 verify-timerfd: export GO_LINUX_TEST_CLOCK_CHANGE := $(clock_change)
 verify-timerfd: override export GOFLAGS := $(GOFLAGS) -tags=clockchange
@@ -215,7 +225,7 @@ vet:
 
 # Check repository-owned Bash scripts with ShellCheck.
 scripts-lint:
-	@shellcheck -x scripts/ci/* scripts/coverage scripts/coverage-workspace scripts/rootless scripts/keyring-isolation scripts/keyring scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/sched scripts/rlimit scripts/perf scripts/container.sh
+	@shellcheck -x scripts/ci/* scripts/coverage scripts/coverage-workspace scripts/rootless scripts/keyring-isolation scripts/keyring scripts/ipc scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/sched scripts/rlimit scripts/perf scripts/container.sh
 
 # Validate CircleCI configuration with the official CLI (requires CircleCI API access).
 ci-validate:
