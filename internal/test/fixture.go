@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/epoll"
-	"github.com/alexfalkowski/go-linux/v2/eventfd"
-	"github.com/alexfalkowski/go-linux/v2/memfd"
-	"github.com/alexfalkowski/go-linux/v2/mmap"
-	"github.com/alexfalkowski/go-linux/v2/mount"
-	"github.com/alexfalkowski/go-linux/v2/pidfd"
-	"github.com/alexfalkowski/go-linux/v2/timerfd"
+	"github.com/alexfalkowski/go-linux/v7/epoll"
+	"github.com/alexfalkowski/go-linux/v7/eventfd"
+	"github.com/alexfalkowski/go-linux/v7/memfd"
+	"github.com/alexfalkowski/go-linux/v7/mmap"
+	"github.com/alexfalkowski/go-linux/v7/mount"
+	"github.com/alexfalkowski/go-linux/v7/pidfd"
+	"github.com/alexfalkowski/go-linux/v7/timerfd"
 	"github.com/stretchr/testify/require"
 )
 

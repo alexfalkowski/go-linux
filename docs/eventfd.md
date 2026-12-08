@@ -1,6 +1,6 @@
 # 🔔 eventfd
 
-`github.com/alexfalkowski/go-linux/v2/eventfd` creates Linux event counters for descriptor-based notifications. It requires Linux 7.0+, the Go version in `go.mod`, and permitted `eventfd2` and polling operations. Ordinary use needs no extra capabilities. Use Go channels or synchronization primitives when no kernel descriptor is needed.
+`github.com/alexfalkowski/go-linux/v7/eventfd` creates Linux event counters for descriptor-based notifications. It requires Linux 7.0+, the Go version in `go.mod`, and permitted `eventfd2` and polling operations. Ordinary use needs no extra capabilities. Use Go channels or synchronization primitives when no kernel descriptor is needed.
 
 The [verification guide](verification.md) describes runner requirements and verified environments; [verification limits](verification-limits.md) records missing execution evidence.
 
@@ -10,7 +10,7 @@ Good for waking an explicit readiness loop when a worker or another process has 
 
 ## Accumulate and consume notifications
 
-Import `github.com/alexfalkowski/go-linux/v2/eventfd`. Create an owned counter with `eventfd.New(0, eventfd.Default)`, close it when done, and use `Add` and `ReadValue` for typed I/O. The [executable example](../eventfd/example_test.go) demonstrates this flow:
+Import `github.com/alexfalkowski/go-linux/v7/eventfd`. Create an owned counter with `eventfd.New(0, eventfd.Default)`, close it when done, and use `Add` and `ReadValue` for typed I/O. The [executable example](../eventfd/example_test.go) demonstrates this flow:
 
 ```go
 counter, err := eventfd.New(0, eventfd.Default)

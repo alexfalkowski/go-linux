@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/alexfalkowski/go-linux/v2/mmap"
-	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
+	"github.com/alexfalkowski/go-linux/v7/mmap"
+	"github.com/alexfalkowski/go-linux/v7/userfaultfd"
 	"golang.org/x/sys/unix"
 )
 

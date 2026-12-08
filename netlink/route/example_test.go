@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/netlink"
-	"github.com/alexfalkowski/go-linux/v2/netlink/route"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/netlink"
+	"github.com/alexfalkowski/go-linux/v7/netlink/route"
 	"github.com/stretchr/testify/require"
 )
 

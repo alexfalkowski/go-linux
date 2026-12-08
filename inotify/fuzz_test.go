@@ -5,8 +5,8 @@ package inotify_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/inotify"
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/inotify"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
 	"github.com/stretchr/testify/require"
 )
 

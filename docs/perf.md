@@ -1,6 +1,6 @@
 # 📊 Performance counters and sampling
 
-Import `github.com/alexfalkowski/go-linux/v2/perf` to measure a bounded worker
+Import `github.com/alexfalkowski/go-linux/v7/perf` to measure a bounded worker
 or CPU interval with Linux performance events. Open a counter or a fixed group,
 enable it around the work, then disable it and read a typed snapshot. The
 caller owns the resource and closes it after the final read.

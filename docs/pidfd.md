@@ -1,6 +1,6 @@
 # 🔍 pidfd
 
-`github.com/alexfalkowski/go-linux/v2/pidfd` provides owned process descriptors, signals, exit observation, eligible child reaping, and file duplication on Linux 7.0+. Use `os.Process` and `os/exec` for ordinary subprocess management. This package adds independent handle ownership and waits interrupted by closing the handle.
+`github.com/alexfalkowski/go-linux/v7/pidfd` provides owned process descriptors, signals, exit observation, eligible child reaping, and file duplication on Linux 7.0+. Use `os.Process` and `os/exec` for ordinary subprocess management. This package adds independent handle ownership and waits interrupted by closing the handle.
 
 ## Good for
 

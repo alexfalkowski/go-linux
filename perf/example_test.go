@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/mmap"
-	"github.com/alexfalkowski/go-linux/v2/perf"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/mmap"
+	"github.com/alexfalkowski/go-linux/v7/perf"
 )
 
 // Measure a worker's task time and the first write to a fresh page. The

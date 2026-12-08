@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/alexfalkowski/go-linux/v2/capability"
+	"github.com/alexfalkowski/go-linux/v7/capability"
 )
 
 func ExampleCurrent() {

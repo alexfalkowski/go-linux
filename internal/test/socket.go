@@ -12,8 +12,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
-	"github.com/alexfalkowski/go-linux/v2/socket"
+	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v7/socket"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

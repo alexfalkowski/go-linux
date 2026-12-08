@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
 )
 
 func main() {

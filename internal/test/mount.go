@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/mount"
-	"github.com/alexfalkowski/go-linux/v2/namespace"
+	"github.com/alexfalkowski/go-linux/v7/mount"
+	"github.com/alexfalkowski/go-linux/v7/namespace"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

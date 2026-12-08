@@ -380,8 +380,7 @@ jobs:
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: version
-      - run: package
+      - run: bash scripts/ci/release
     resource_class: arm.large
   wait-all:
     executor: alpine

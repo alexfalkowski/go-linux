@@ -6,8 +6,8 @@ import (
 	"os"
 	"unsafe"
 
-	"github.com/alexfalkowski/go-linux/v2/eventfd"
-	"github.com/alexfalkowski/go-linux/v2/internal/eventcounter"
+	"github.com/alexfalkowski/go-linux/v7/eventfd"
+	"github.com/alexfalkowski/go-linux/v7/internal/eventcounter"
 )
 
 // RegisterEventFD directs future completion notifications to counter. Linux

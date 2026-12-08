@@ -5,7 +5,7 @@ package namespace_test
 import (
 	"fmt"
 
-	"github.com/alexfalkowski/go-linux/v2/namespace"
+	"github.com/alexfalkowski/go-linux/v7/namespace"
 )
 
 func ExampleCurrent() {

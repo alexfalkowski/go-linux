@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/keyring"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/keyring"
 )
 
 // Linux invokes the test binary as /sbin/request-key only on the disposable VM.

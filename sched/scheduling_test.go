@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/capability"
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/sched"
+	"github.com/alexfalkowski/go-linux/v7/capability"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/sched"
 	"github.com/stretchr/testify/require"
 )
 

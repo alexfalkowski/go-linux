@@ -12,11 +12,11 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/alexfalkowski/go-linux/v2/capability"
-	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
-	"github.com/alexfalkowski/go-linux/v2/memfd"
-	"github.com/alexfalkowski/go-linux/v2/mmap"
-	"github.com/alexfalkowski/go-linux/v2/seccomp"
+	"github.com/alexfalkowski/go-linux/v7/capability"
+	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v7/memfd"
+	"github.com/alexfalkowski/go-linux/v7/mmap"
+	"github.com/alexfalkowski/go-linux/v7/seccomp"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

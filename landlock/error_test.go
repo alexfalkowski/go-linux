@@ -6,9 +6,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/landlock"
-	"github.com/alexfalkowski/go-linux/v2/seccomp"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/landlock"
+	"github.com/alexfalkowski/go-linux/v7/seccomp"
 	"github.com/stretchr/testify/require"
 )
 

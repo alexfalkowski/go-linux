@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
-	"github.com/alexfalkowski/go-linux/v2/sysfs"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v7/sysfs"
 	"github.com/stretchr/testify/require"
 )
 

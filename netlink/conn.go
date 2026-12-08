@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/socket"
+	"github.com/alexfalkowski/go-linux/v7/socket"
 	"golang.org/x/sys/unix"
 )
 

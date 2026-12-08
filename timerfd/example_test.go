@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/epoll"
-	"github.com/alexfalkowski/go-linux/v2/timerfd"
+	"github.com/alexfalkowski/go-linux/v7/epoll"
+	"github.com/alexfalkowski/go-linux/v7/timerfd"
 )
 
 func ExampleTimer() {

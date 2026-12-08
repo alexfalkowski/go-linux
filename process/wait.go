@@ -8,7 +8,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/waitstatus"
+	"github.com/alexfalkowski/go-linux/v7/internal/waitstatus"
 	"golang.org/x/sys/unix"
 )
 

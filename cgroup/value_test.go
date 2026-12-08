@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/cgroup"
+	"github.com/alexfalkowski/go-linux/v7/cgroup"
 	"github.com/stretchr/testify/require"
 )
 

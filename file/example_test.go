@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alexfalkowski/go-linux/v2/file"
-	"github.com/alexfalkowski/go-linux/v2/mmap"
+	"github.com/alexfalkowski/go-linux/v7/file"
+	"github.com/alexfalkowski/go-linux/v7/mmap"
 )
 
 func ExampleOpen() {

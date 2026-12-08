@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/alexfalkowski/go-linux/v2/netlink"
+	"github.com/alexfalkowski/go-linux/v7/netlink"
 	"golang.org/x/sys/unix"
 )
 

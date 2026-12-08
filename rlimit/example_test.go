@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/rlimit"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/rlimit"
 )
 
 func ExampleGet() {

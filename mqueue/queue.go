@@ -9,8 +9,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/alexfalkowski/go-linux/v2/epoll"
-	"github.com/alexfalkowski/go-linux/v2/internal/epollfd"
+	"github.com/alexfalkowski/go-linux/v7/epoll"
+	"github.com/alexfalkowski/go-linux/v7/internal/epollfd"
 	"golang.org/x/sys/unix"
 )
 

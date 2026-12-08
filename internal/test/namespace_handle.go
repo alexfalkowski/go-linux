@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/namespace"
+	"github.com/alexfalkowski/go-linux/v7/namespace"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

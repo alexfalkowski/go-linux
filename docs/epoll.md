@@ -1,6 +1,6 @@
 # 📡 epoll
 
-`github.com/alexfalkowski/go-linux/v2/epoll` provides explicit Linux readiness sets for standard `*os.File` sources and typed facility registrations. It requires Linux 7.0+, the Go version in `go.mod`, and permitted epoll, eventfd, and descriptor duplication operations. Ordinary use needs no extra capabilities. Continue using normal Go I/O and its runtime poller for ordinary file and network operations.
+`github.com/alexfalkowski/go-linux/v7/epoll` provides explicit Linux readiness sets for standard `*os.File` sources and typed facility registrations. It requires Linux 7.0+, the Go version in `go.mod`, and permitted epoll, eventfd, and descriptor duplication operations. Ordinary use needs no extra capabilities. Continue using normal Go I/O and its runtime poller for ordinary file and network operations.
 
 The [executable example](../epoll/example_test.go) demonstrates pipe readiness and one-shot rearming. See the [verification guide](verification.md) for runner requirements and verified environments.
 

@@ -8,7 +8,7 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/alexfalkowski/go-linux/v2/keyring"
+	"github.com/alexfalkowski/go-linux/v7/keyring"
 	"golang.org/x/sys/unix"
 )
 

@@ -9,7 +9,7 @@ Good for creating anonymous memory-backed payloads whose contents or size can be
 ## Install and use
 
 ```sh
-go get github.com/alexfalkowski/go-linux/v2/memfd
+go get github.com/alexfalkowski/go-linux/v7/memfd
 ```
 
 This example writes a message, seals its contents and size, then reads it using standard Go I/O:
@@ -21,7 +21,7 @@ import (
     "fmt"
     "io"
 
-    "github.com/alexfalkowski/go-linux/v2/memfd"
+    "github.com/alexfalkowski/go-linux/v7/memfd"
 )
 
 func main() {
@@ -63,7 +63,7 @@ Methods are safe for concurrent use, including sealing during close, but a seque
 
 ## Map file contents
 
-Call `file.Map(offset, length, mmap.Options{Mode: mmap.Shared, Protection: mmap.Read | mmap.Write})` after sizing the file with `Truncate`. Import `github.com/alexfalkowski/go-linux/v2/mmap` for mapping options. The [mapping example](../memfd/example_test.go) shows a shared page without descriptor callbacks. The returned `*mmap.Region` is independently owned: close it separately; closing the file leaves the mapping valid. A failed Map returns nil and leaves the file open. Seals can prohibit shared writable mappings. Offsets, bounds, protection, and borrowed-slice lifetimes follow the [mmap guide](mmap.md), including SIGBUS risk after truncation.
+Call `file.Map(offset, length, mmap.Options{Mode: mmap.Shared, Protection: mmap.Read | mmap.Write})` after sizing the file with `Truncate`. Import `github.com/alexfalkowski/go-linux/v7/mmap` for mapping options. The [mapping example](../memfd/example_test.go) shows a shared page without descriptor callbacks. The returned `*mmap.Region` is independently owned: close it separately; closing the file leaves the mapping valid. A failed Map returns nil and leaves the file open. Seals can prohibit shared writable mappings. Offsets, bounds, protection, and borrowed-slice lifetimes follow the [mmap guide](mmap.md), including SIGBUS risk after truncation.
 
 ## Applying seals
 
@@ -82,4 +82,4 @@ Seals are permanent and belong to the underlying inode, affecting every descript
 
 Errors retain the underlying errno for `errors.Is`/`errors.As`, with operation and file-label context for creation and sealing syscalls. Tests require permitted memfd creation, file operations, sealing, mappings, and executable opt-in. A policy denial remains a verification failure rather than being silently skipped. Huge pages, descriptor passing, and execution helpers are outside this package's current scope.
 
-See [GoDoc](https://pkg.go.dev/github.com/alexfalkowski/go-linux/v2/memfd) for the callable API, the [design note](agents/accepted-design/memfd.md) for rationale and Linux references, and [verification guidance](verification.md) for `package=memfd make specs` and reports.
+See [GoDoc](https://pkg.go.dev/github.com/alexfalkowski/go-linux/v7/memfd) for the callable API, the [design note](agents/accepted-design/memfd.md) for rationale and Linux references, and [verification guidance](verification.md) for `package=memfd make specs` and reports.
