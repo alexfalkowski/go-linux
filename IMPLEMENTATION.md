@@ -1,10 +1,9 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E40 — Add POSIX message-queue resources**.
+Next: **E41 — Add message-queue timing and readiness**.
 
-Resume E39a verification before starting E40. Observe the required native
-Linux 7.0 amd64 and arm64 keyring jobs and the coverage merge on the
-revision that runs both private-ring and request construction tests.
+Resume E40 verification before starting E41. Observe the required native
+Linux 7.0 amd64 and arm64 IPC jobs and the coverage merge on the E40 revision.
 
 ## Objective and scope
 
@@ -37,7 +36,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E40–E41 | Proposed `mqueue`: cross-process priority messages, timing, and readiness. | New required IPC/native lane inside private IPC namespaces. |
+| E41 | Extend `mqueue` with timing and readiness for cross-process priority messages. | Required IPC/native lane inside private IPC namespaces. |
 | E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
 | E45 | Compose storage/worker/container lifecycles; retain standard Go startup, external NAT/firewall policy, and optional CRIU composition. | Combined explicitly isolated lifecycle scenario, then all applicable native baseline CI lanes and coverage merge. |
 
@@ -102,6 +101,7 @@ make verify-uring-container image=alexfalkowski/go:5.28 arch=amd64
 make verify-perf-container image=alexfalkowski/go:5.28 arch=amd64
 make verify-userfaultfd-container image=alexfalkowski/go:5.28 arch=amd64
 make verify-keyring-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-ipc-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 Select the matching launcher; these are alternatives for different scopes, not a checklist to run for every item. The existing fanotify and clock-change launchers remain available for changes affecting those packages. Clock changes require an explicitly disposable VM. Container launchers perform dependency setup and can write vendor/report files; use a writable disposable checkout if necessary, without changing ownership of unrelated work.
@@ -114,13 +114,7 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 
 ## Remaining work
 
-### New key management and IPC facilities
-
-#### E40 — Add POSIX message-queue resources
-
-- **Implement:** Introduce the proposed `mqueue` package with named create/open, attributes, close/unlink, and priority-preserving send/receive operations. Use the Linux syscall interface underneath the [POSIX API](https://man7.org/linux/man-pages/man7/mq_overview.7.html); do not assume every libc function maps to a syscall with the same name.
-- **Contracts:** Preserve whole-message boundaries, priorities, queue/message size limits, nonblocking behavior, permissions, and persistence after close. Unlink is distinct from closing an open owner. Avoid stream interfaces that discard priority or truncate records silently.
-- **Evidence:** Use unique test-owned queues inside a private IPC namespace, demonstrate cross-process priority ordering and unlink/open-owner lifetime, and verify full/empty errors and failure cleanup. Add a required native IPC verification path; do not change global mqueue limits or leak named queues.
+### IPC facilities
 
 #### E41 — Add message-queue timing and readiness
 

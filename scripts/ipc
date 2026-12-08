@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Verify IPC in isolated namespace children inside a private Docker IPC namespace.
+
+set -eo pipefail
+
+# shellcheck source=scripts/container.sh
+source "$(dirname "$0")/container.sh"
+
+if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ]]; then
+  printf 'usage: make verify-ipc-container image=<tag> arch=<amd64|arm64> [kernel=<supported|7.0|newer>]\n' >&2
+  exit 2
+fi
+
+printf 'executor=machine container=%s arch=%s ipc=private\n' "$1" "$2"
+
+# Docker allows the IPC namespace clone with CAP_SYS_ADMIN. Setup writes the checkout.
+run_verification_container "$1" --ipc=private --cap-drop ALL --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE \
+  --security-opt no-new-privileges -- verify_facility ipc "$2" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"

@@ -66,7 +66,8 @@ type Options struct {
 	UserfaultFDFeatures *userfaultfd.Features
 
 	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify,
-	// sched, rlimit, uring, perf, userfaultfd, userfaultfd-fork, keyring, or request-key coverage.
+	// sched, rlimit, uring, perf, userfaultfd, userfaultfd-fork, keyring, request-key,
+	// or ipc coverage.
 	Profile string
 
 	// Delegation is an explicitly supplied cgroup v2 subtree for live tests.
@@ -294,6 +295,10 @@ func checkProfile(report Report, options Options) (Report, error) {
 }
 
 func checkNamespaces(report Report, options Options) (Report, error) {
+	if options.Profile == "ipc" {
+		return checkIPCNamespace(report, options)
+	}
+
 	err := probeNamespaces()
 	if err != nil {
 		report.NamespaceProbe = "error"
@@ -328,10 +333,10 @@ func normalize(options Options) (Options, error) {
 		options.Kernel = "supported"
 	}
 	switch options.Profile {
-	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring", "perf", "userfaultfd", "userfaultfd-fork", "keyring", "request-key":
+	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring", "perf", "userfaultfd", "userfaultfd-fork", "keyring", "request-key", "ipc":
 	default:
 		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, rlimit, uring, " +
-			"perf, userfaultfd, userfaultfd-fork, keyring, or request-key")
+			"perf, userfaultfd, userfaultfd-fork, keyring, request-key, or ipc")
 	}
 	switch options.Architecture {
 	case "", "amd64", "arm64":
@@ -633,7 +638,7 @@ func inspect() (Report, error) {
 			report.Status[key] = strings.TrimSpace(value)
 		}
 	}
-	for _, name := range []string{"user", "mnt", "net", "pid"} {
+	for _, name := range []string{"user", "mnt", "net", "pid", "ipc"} {
 		target, err := os.Readlink("/proc/self/ns/" + name)
 		if err != nil {
 			target = err.Error()

@@ -40,6 +40,7 @@ All rows assume the supported platform/toolchain and permission for the relevant
 | [perf](perf.md) | A permitted `perf_event_open` under the runner's syscall policy and `perf_event_paranoid` setting. Hardware and raw events require a compatible PMU. |
 | [userfaultfd](userfaultfd.md) | User-mode `userfaultfd` and its ioctls permitted by kernel configuration and runner policy. Linux determines mapping eligibility and available resolution operations. |
 | [keyring](keyring.md) | `CONFIG_KEYS`, permitted `add_key`, `request_key`, and `keyctl` operations, key quota, and the relevant possession and permissions on the calling OS thread. |
+| [mqueue](mqueue.md) | `CONFIG_POSIX_MQUEUE`, permitted message queue syscalls, the intended IPC namespace, and available queue capacity and per-user quota. |
 | [capability](capability.md) | Thread credential operations permitted; bounding-set drops require CAP_SETPCAP, and existing permitted/inheritable sets constrain transitions |
 | [seccomp](seccomp.md) | Kernel filter support and either no-new-privileges or applicable CAP_SYS_ADMIN; policies must accommodate the workload and Go runtime |
 | [landlock](landlock.md) | Landlock enabled and the ABI required by selected rights/synchronization; enforcement uses no-new-privileges or applicable authority |
@@ -49,7 +50,7 @@ Use a dedicated locked goroutine and bounded subprocess where the package guide 
 
 ## Coverage index
 
-This index describes the 26 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed contract is callable; it does not mean every Linux interface in that family is wrapped. **Partial** identifies missing mechanisms needed to extend those scenarios. **Absent** means this module has no public operation for the capability. **Externally supplied** and **excluded** boundaries appear below. Detailed operations, accepted flags, returned fields, and omissions belong to the linked usage guides.
+This index describes the 29 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed contract is callable; it does not mean every Linux interface in that family is wrapped. **Partial** identifies missing mechanisms needed to extend those scenarios. **Absent** means this module has no public operation for the capability. **Externally supplied** and **excluded** boundaries appear below. Detailed operations, accepted flags, returned fields, and omissions belong to the linked usage guides.
 
 The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/linux/tree/v7.0/include/uapi/linux), its [memory definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/asm-generic/mman-common.h), and the [v2 cgroup contract](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html), alongside the public APIs. It is a scope comparison; operation evidence and configuration-specific limits remain in the verification guides.
 
@@ -81,6 +82,7 @@ The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/l
 | [capability](capability.md) | Implemented | All 41 baseline capability masks, thread sets, bounding drops, and ambient controls. Go child credentials/ambient setup complement this; securebits and file-capability policy are omitted. |
 | [seccomp](seccomp.md) | Partial | Native classic-BPF construction, ABI guards, selected actions, action discovery, thread/all-thread loading, and calling-thread notification listeners with ID validation, synthetic or continue responses, and file injection with separate or atomic replies. |
 | [landlock](landlock.md) | Implemented | Baseline ABI 8 filesystem/TCP/scoped IPC policy, logging, and kernel all-thread restriction; explicit optional newer rights. Errata discovery and newer rule interfaces are omitted. |
+| [mqueue](mqueue.md) | Partial | Exclusive named creation, independent open owners, queue attributes, whole-message send and receive with priority, native blocking and nonblocking behavior, and explicit unlink. Timed I/O, readiness, and notification remain outside the API. |
 | [procfs](procfs.md) | Implemented | Selected process, descriptor, mapping, mount, system CPU, and memory observations through a private Prometheus backend. Path views do not pin process identity or provide exhaustive procfs capture. |
 | [sysfs](sysfs.md) | Implemented | Block/network discovery, selected typed identity fields, and bounded explicit attribute reads through a private Prometheus backend. No mutation or device-specific control. |
 
@@ -88,7 +90,6 @@ The expansion families below are **absent**, including their proposed package ho
 
 | Capability and proposed home | Application contract | Implementation route |
 | --- | --- | --- |
-| Priority IPC: `mqueue` | POSIX queue identity, message priorities, timing, and readiness | Internal Linux queue operations; no stream abstraction that loses records/priorities. |
 | Persistent IPC: `sysvipc` | System V queues, atomic semaphore sets, and shared-memory attachments | Internal typed operations with explicit removal and mapping lifetimes. |
 
 Existing `file`, `mmap`, `mount`, `pidfd`, `seccomp`, and the new scheduling/IPC owners should first reuse `x/sys` operations where they fit. Complex routing extensions will evaluate [vishvananda/netlink](https://github.com/vishvananda/netlink); cgroup extensions will evaluate [containerd/cgroups](https://github.com/containerd/cgroups). Those are evaluation candidates, not current dependencies or decided backend replacements. The [API conventions](agents/accepted-design/api.md) require any adapter to retain project-owned types, ownership, errors, and namespace behavior.
