@@ -159,43 +159,6 @@ The Linux floor and supported native architectures are part of the support contr
 
 Internal packages and implementation dependencies are outside the stable library API; callers must not depend on upstream procfs types leaking through project packages.
 
-### Migrate from v2 to v7
-
-Check that your target hosts run Linux 7.0 or a later Linux 7.x release and
-that your toolchain meets the Go version in [go.mod](../go.mod). Add the v7
-module to your application.
-
-```sh
-go get github.com/alexfalkowski/go-linux/v7@v7.0.0
-```
-
-Replace `github.com/alexfalkowski/go-linux/v2` with
-`github.com/alexfalkowski/go-linux/v7` in your Go imports, keeping each
-package's suffix. For example, use `github.com/alexfalkowski/go-linux/v7/memfd`
-and continue calling `memfd.New`. Update packages that pass go-linux types
-across their boundaries together. Go treats types defined by different major
-import paths as distinct. Run `go mod tidy` to remove the v2 requirement if
-it is unused, then run your application's tests on Linux.
-
-### Migrate boolean selectors
-
-To migrate directly from v1 to v7, add the v7 module using the command above
-and insert `/v7` after `go-linux` in each import path. Update calls that used the
-boolean selectors below and run `go mod tidy`. Zero options continue to select
-the previous defaults.
-
-| Previous selector | Replacement |
-| --- | --- |
-| `file.StatOptions.NoFollow`, `NoAutomount` | `Flags: file.StatNoFollow`, `file.StatNoAutomount`, or `file.StatNoFollow \| file.StatNoAutomount` |
-| `xattr.PathOptions.NoFollow` | `Symlinks: xattr.NoFollowFinalSymlink` |
-| `memfd.Options.Executable` | `Execution: memfd.AllowExecute` |
-| `mount.AttributeChange.Recursive` | `Scope: mount.MountTree` |
-| `netlink.Options.StrictCheck` | `Validation: netlink.StrictValidation` |
-| `seccomp.Options.NoNewPrivileges`, `landlock.Options.NoNewPrivileges` | `Privileges: seccomp.SetNoNewPrivileges` or `landlock.SetNoNewPrivileges`, respectively |
-| `seccomp.Options.Log` | `Flags: seccomp.LogNonAllow` |
-| `socket.UnixAddress.Pathname` | `Interpretation: socket.LiteralPathname` |
-| `Conn.SetPassCredentials`, `SetExtendedAck`, `SetCapAck`, `SetStrictCheck` | Use the corresponding `Enable…()` or `Disable…()` method. |
-
 ## Deliberate boundaries
 
 Workload eBPF support for cgroup traffic accounting and process-event tracing is deferred until Go eBPF loaders are more stable. In particular, loader file descriptors must stay private when a supervisor loads programs and starts child processes concurrently.
