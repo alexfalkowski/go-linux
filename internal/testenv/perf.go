@@ -34,8 +34,10 @@ func checkPerf(report Report, options Options) (Report, error) {
 			report.Skip = "profile=perf prerequisite unavailable: " + message
 			return report, nil
 		}
+
 		return report, fmt.Errorf("profile=perf prerequisite: %w", err)
 	}
+
 	if err := counter.Close(); err != nil {
 		report.PerfProbe = err.Error()
 		return report, fmt.Errorf("profile=perf prerequisite: %w", err)
@@ -49,6 +51,7 @@ func checkPerf(report Report, options Options) (Report, error) {
 		report.PerfProbe = err.Error()
 		return report, fmt.Errorf("profile=perf prerequisite: %w", err)
 	}
+
 	report.PerfProbe = "available"
 	return report, nil
 }
@@ -60,10 +63,13 @@ func probePerfSampler(clock perf.Config) (err error) {
 	if err != nil {
 		return fmt.Errorf("open and map a sample ring for a task clock: %w", err)
 	}
-	defer func() { err = errors.Join(err, sampler.Close()) }()
+	defer func() {
+		err = errors.Join(err, sampler.Close())
+	}()
 	if err := sampler.Enable(); err != nil {
 		return err
 	}
+
 	return sampler.Disable()
 }
 
@@ -73,18 +79,22 @@ func probePerfGroup(clock perf.Config) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, group.Close()) }()
+	defer func() {
+		err = errors.Join(err, group.Close())
+	}()
 
 	ids, err := group.IDs()
 	if err != nil {
 		return err
 	}
+
 	if err := group.Enable(); err != nil {
 		return err
 	}
 	if err := group.Disable(); err != nil {
 		return err
 	}
+
 	reading, err := group.Read()
 	if err != nil {
 		return err
@@ -92,10 +102,12 @@ func probePerfGroup(clock perf.Config) (err error) {
 	if len(reading.Counts) != 2 {
 		return errors.New("software group did not report both counters")
 	}
+
 	observedIDs := []uint64{reading.Counts[0].ID, reading.Counts[1].ID}
 	matchedIDs := slices.Equal(observedIDs, ids) && observedIDs[0] != observedIDs[1]
 	if !matchedIDs || reading.TimeRunning == 0 {
 		return errors.New("software group did not report both event IDs and positive running time")
 	}
+
 	return group.Reset()
 }

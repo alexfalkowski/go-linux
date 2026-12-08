@@ -18,6 +18,7 @@ func TestPermissiveActionsExecuteSyscall(t *testing.T) {
 			if !test.SeccompProcess(t) {
 				return
 			}
+
 			test.LockThread()
 			filter := test.SeccompSyscallFilter(t, test.ProcessGroupSyscall, uint32(action))
 
@@ -39,6 +40,7 @@ func TestTraceWithoutTracerReturnsNotImplemented(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompSyscallFilter(t, test.ProcessGroupSyscall, uint32(seccomp.Trace))
 
@@ -57,6 +59,7 @@ func TestZeroErrnoReportsSuccessWithoutExecutingSyscall(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompSyscallFilter(t, test.ProcessGroupSyscall, uint32(seccomp.Errno))
 
@@ -85,6 +88,7 @@ func TestKillProcessTerminatesWithSIGSYS(t *testing.T) {
 		require.FailNow(t, "KILL_PROCESS must not return")
 		return
 	}
+
 	ctx, command := test.Command(t, t.Name(), "--", marker)
 
 	output, err := command.CombinedOutput()
@@ -107,6 +111,7 @@ func TestTrapIsFatalToGoProcess(t *testing.T) {
 		require.FailNow(t, "Go's synchronous SIGSYS handler must terminate the process")
 		return
 	}
+
 	ctx, command := test.Command(t, t.Name(), "--", marker)
 
 	output, err := command.CombinedOutput()
@@ -122,6 +127,7 @@ func TestKillThreadLeavesOtherThreadsRunning(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	ready := make(chan test.ReadResult[int], 1)
 	run := make(chan struct{})
@@ -133,6 +139,7 @@ func TestKillThreadLeavesOtherThreadsRunning(t *testing.T) {
 			ready <- test.ReadResult[int]{Err: err}
 			return
 		}
+
 		ready <- test.ReadResult[int]{Value: id}
 		test.Receive(t, run)
 		_, _ = test.ProcessGroup(0)

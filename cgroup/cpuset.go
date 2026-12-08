@@ -11,10 +11,6 @@ import (
 	"unicode"
 )
 
-// IDSet is a sparse Linux CPU or memory-node list. A nil or empty set
-// represents an empty list. Ranges are inclusive and are never expanded.
-type IDSet []IDRange
-
 // IDRange is an inclusive interval in an IDSet. The zero value represents ID 0.
 type IDRange struct {
 	// First is the lowest ID in the range.
@@ -22,6 +18,10 @@ type IDRange struct {
 	// Last is the highest ID in the range, at least First.
 	Last uint32
 }
+
+// IDSet is a sparse Linux CPU or memory-node list. A nil or empty set
+// represents an empty list. Ranges are inclusive and are never expanded.
+type IDSet []IDRange
 
 // MarshalText encodes a Linux list such as "0-2,5,9-11". Overlapping and
 // adjacent ranges are merged without modifying the caller's slice. A reversed
@@ -59,6 +59,7 @@ func (set *IDSet) UnmarshalText(data []byte) error {
 			if err != nil {
 				return os.ErrInvalid
 			}
+
 			end := start
 			if interval {
 				end, err = strconv.ParseUint(last, 10, 32)
@@ -75,6 +76,7 @@ func (set *IDSet) UnmarshalText(data []byte) error {
 	if err != nil {
 		return err
 	}
+
 	*set = value
 	return nil
 }
@@ -118,6 +120,7 @@ func (state *PartitionState) UnmarshalText(data []byte) error {
 		if !hasPrefix || !hasSuffix || invalidReason {
 			return os.ErrInvalid
 		}
+
 		value.Reason = reason
 	}
 	*state = value
@@ -231,6 +234,7 @@ func normalizeIDs(set IDSet) (IDSet, error) {
 	if len(set) == 0 {
 		return nil, nil
 	}
+
 	ranges := slices.Clone(set)
 	slices.SortFunc(ranges, func(first, second IDRange) int {
 		return cmp.Compare(first.First, second.First)

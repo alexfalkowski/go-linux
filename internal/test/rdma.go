@@ -56,6 +56,7 @@ func RDMAWorkloadChild(t *testing.T) {
 	if resource != cgroup.HCAHandle && resource != cgroup.HCAObject {
 		return
 	}
+
 	input := bufio.NewReader(os.Stdin)
 	_, err := os.Stdout.Write([]byte{1})
 	require.NoError(t, err)
@@ -98,6 +99,7 @@ func rdmaContext(fd int) error {
 	if err := writeRDMACommand(fd, getContext, 2, &response[0]); err != nil {
 		return err
 	}
+
 	return unix.Close(int(response[0])) // GET_CONTEXT also opens an async event descriptor.
 }
 
@@ -111,8 +113,10 @@ func writeRDMACommand(fd int, operation uint32, responseWords uint16, response *
 	// ib_uverbs_cmd_hdr followed by the aligned response pointer shared by
 	// GET_CONTEXT and ALLOC_PD. Soft-RoCE needs no provider-specific payload.
 	// https://github.com/torvalds/linux/blob/v7.0/include/uapi/rdma/ib_user_verbs.h
-	var command [16]byte
-	var pin runtime.Pinner
+	var (
+		command [16]byte
+		pin     runtime.Pinner
+	)
 	pin.Pin(response)
 	defer pin.Unpin()
 	order := binary.NativeEndian

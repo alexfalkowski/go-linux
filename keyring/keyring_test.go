@@ -23,6 +23,7 @@ func TestPrivateSessionIsInheritedByWorker(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	first, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	second, err := keyring.NewSession()
@@ -66,6 +67,7 @@ func TestThreadAndProcessRingsRequireExplicitCreation(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	_, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	thread, err := keyring.Thread.Current()
@@ -92,6 +94,7 @@ func TestKeyPayloadUpdatesAndDescription(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	ring, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	const name = "synthetic;credential;;"
@@ -131,6 +134,7 @@ func TestLogonKeyPayloadStaysInKernel(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	ring, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	rejected, err := ring.Add(keyring.Logon, "missing-prefix", []byte{1})
@@ -153,6 +157,7 @@ func TestUnlinkLeavesOtherLinksAndRemovesTheLastOne(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	source, err := session.New("source")
@@ -193,6 +198,7 @@ func TestPermissionAndOwnershipChanges(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	ring, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	key, err := ring.Add(keyring.User, "synthetic", []byte{1})
@@ -227,6 +233,7 @@ func TestRevokeAndInvalidateAffectEveryLink(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	ring, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	second, err := ring.New("second")
@@ -264,6 +271,7 @@ func TestReadDuringUpdatesReturnsWholePayloads(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	ring, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	short, long := []byte{2}, bytes.Repeat([]byte{7}, 2048)

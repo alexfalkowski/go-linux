@@ -70,6 +70,7 @@ func IPCPeerID(t *testing.T, role string) (int32, bool) {
 	if len(args) < 3 || args[len(args)-3] != role {
 		return 0, false
 	}
+
 	RecordChildCoverage(t)
 	require.Equal(t, args[len(args)-1], IPCNamespaceID(t))
 	id, err := strconv.ParseInt(args[len(args)-2], 10, 32)
@@ -104,23 +105,6 @@ func OversizedSemaphoreBatch(t *testing.T) []sysvipc.SemaphoreOperation {
 	return unsafe.Slice(first, count)
 }
 
-func systemVIPCIDs(t *testing.T, path string, columns int) []int32 {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	_, rows, ok := strings.Cut(string(data), "\n")
-	require.True(t, ok, "expected a header in %s", path)
-	ids := []int32{}
-	for row := range strings.Lines(rows) {
-		fields := strings.Fields(row)
-		require.Len(t, fields, columns)
-		id, err := strconv.ParseInt(fields[1], 10, 32)
-		require.NoError(t, err)
-		ids = append(ids, int32(id))
-	}
-	return ids
-}
-
 // SendSystemVMessage sends a native queue record independently of the Go API.
 func SendSystemVMessage(t *testing.T, id int32, messageType int64, payload string) {
 	t.Helper()
@@ -152,7 +136,9 @@ func NotifyIPCInterrupt(t *testing.T) <-chan os.Signal {
 	t.Helper()
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, unix.SIGUSR1)
-	t.Cleanup(func() { signal.Stop(interrupts) })
+	t.Cleanup(func() {
+		signal.Stop(interrupts)
+	})
 	return interrupts
 }
 
@@ -169,4 +155,21 @@ func UnblockIPCInterrupt(t *testing.T) {
 func InterruptIPCThread(t *testing.T, thread int) {
 	t.Helper()
 	require.NoError(t, unix.Tgkill(os.Getpid(), thread, unix.SIGUSR1))
+}
+
+func systemVIPCIDs(t *testing.T, path string, columns int) []int32 {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	_, rows, ok := strings.Cut(string(data), "\n")
+	require.True(t, ok, "expected a header in %s", path)
+	ids := []int32{}
+	for row := range strings.Lines(rows) {
+		fields := strings.Fields(row)
+		require.Len(t, fields, columns)
+		id, err := strconv.ParseInt(fields[1], 10, 32)
+		require.NoError(t, err)
+		ids = append(ids, int32(id))
+	}
+	return ids
 }

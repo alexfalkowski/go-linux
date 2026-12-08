@@ -19,26 +19,31 @@ const (
 	setupSubmitAll = 1 << 7
 	setupNoSQArray = 1 << 16
 	featSingleMmap = 1 << 0
+
 	enterGetEvents = 1 << 0
 	enterExtArg    = 1 << 3
-	sqeFixedFile   = 1 << 0
-	sqeLink        = 1 << 2
-	sqeAsync       = 1 << 4
-	opReadv        = 1
-	opWritev       = 2
-	opFsync        = 3
-	opReadFixed    = 4
-	opWriteFixed   = 5
-	opPollAdd      = 6
-	opTimeout      = 11
-	opAsyncCancel  = 14
-	opLinkTimeout  = 15
-	opRead         = 22
-	opWrite        = 23
-	offSQRing      = 0
-	offSQEs        = 0x10000000
-	maxDepth       = 32768
+
+	sqeFixedFile = 1 << 0
+	sqeLink      = 1 << 2
+	sqeAsync     = 1 << 4
+
+	opReadv       = 1
+	opWritev      = 2
+	opFsync       = 3
+	opReadFixed   = 4
+	opWriteFixed  = 5
+	opPollAdd     = 6
+	opTimeout     = 11
+	opAsyncCancel = 14
+	opLinkTimeout = 15
+	opRead        = 22
+	opWrite       = 23
+
+	offSQRing = 0
+	offSQEs   = 0x10000000
 )
+
+const maxDepth = 32768
 
 type submissionOffsets struct {
 	head, tail uint32
@@ -95,16 +100,13 @@ var (
 	_ [24]byte  = [unsafe.Sizeof(getEventsArg{})]byte{}
 )
 
-type ring struct {
-	shared, entries []byte
-	sqHead, sqTail  *uint32
-	cqHead, cqTail  *uint32
-	sqes            []submissionEntry
-	cqes            []completionEntry
-	fd              int
-	sqMask, cqMask  uint32
-	fixedIOProbed   bool
-	cancelProbed    bool
+type completionWait struct {
+	started time.Time
+	timeout time.Duration
+}
+
+func (w completionWait) remaining() time.Duration {
+	return max(w.timeout-time.Since(w.started), 0)
 }
 
 func openRing(depth uint32) (ring, error) {
@@ -159,6 +161,18 @@ func mapRing(fd int, params ringParams) (ring, error) {
 	}, nil
 }
 
+type ring struct {
+	shared, entries []byte
+	sqHead, sqTail  *uint32
+	cqHead, cqTail  *uint32
+	sqes            []submissionEntry
+	cqes            []completionEntry
+	fd              int
+	sqMask, cqMask  uint32
+	fixedIOProbed   bool
+	cancelProbed    bool
+}
+
 func (r *ring) submit(entries []submissionEntry) (int, error) {
 	tail := atomic.LoadUint32(r.sqTail)
 	for index, entry := range entries {
@@ -183,15 +197,6 @@ func (r *ring) submit(entries []submissionEntry) (int, error) {
 	}
 
 	return consumed, os.NewSyscallError("io_uring_enter submit", unix.EIO)
-}
-
-type completionWait struct {
-	started time.Time
-	timeout time.Duration
-}
-
-func (w completionWait) remaining() time.Duration {
-	return max(w.timeout-time.Since(w.started), 0)
 }
 
 func (r *ring) nextCompletion(wait completionWait) (completionEntry, error) {
@@ -244,9 +249,11 @@ func unmapRing(mapping *[]byte) error {
 	if *mapping == nil {
 		return nil
 	}
+
 	if err := unix.Munmap(*mapping); err != nil {
 		return os.NewSyscallError("munmap io_uring", err)
 	}
+
 	*mapping = nil
 	return nil
 }

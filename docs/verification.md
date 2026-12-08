@@ -1,4 +1,4 @@
-# Verification
+# 🧪 Verification
 
 This guide helps contributors run the library's checks and understand the environments they require. Use Linux 7.0+ and the Go version declared in [go.mod](../go.mod), with the [README setup](../README.md#-setup) completed. [Verification limits](verification-limits.md) records missing execution evidence; detailed results belong in CI reports.
 

@@ -93,6 +93,7 @@ func ExampleQueue_Register() {
 	if count == 0 {
 		return
 	}
+
 	buffer := make([]byte, 32)
 	n, priority, err := queue.ReceiveTimed(buffer, time.Now().Add(time.Second))
 	if err != nil {
@@ -143,6 +144,7 @@ func ExampleQueue_Notify() {
 	if event != mqueue.MessageArrival {
 		return
 	}
+
 	buffer := make([]byte, 32)
 	n, priority, err := queue.ReceiveTimed(buffer, time.Now().Add(time.Second))
 	if err != nil {

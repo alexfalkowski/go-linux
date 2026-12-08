@@ -27,21 +27,26 @@ func TestSetCurrentRejectsUnknownBits(t *testing.T) {
 	if !test.CapabilityProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	before := test.CapabilityStatus(t)
 
-	for _, sets := range []capability.Sets{
-		{Permitted: 1 << 41},
-		{Effective: 1 << 41},
-		{Inheritable: 1 << 41},
-		{Permitted: 1 << 63},
-		{Effective: 1 << 63},
-		{Inheritable: 1 << 63},
-		{Permitted: capability.Chown | 1<<41},
+	for _, scenario := range []struct {
+		name string
+		sets capability.Sets
+	}{
+		{name: "next permitted bit", sets: capability.Sets{Permitted: 1 << 41}},
+		{name: "next effective bit", sets: capability.Sets{Effective: 1 << 41}},
+		{name: "next inheritable bit", sets: capability.Sets{Inheritable: 1 << 41}},
+		{name: "highest permitted bit", sets: capability.Sets{Permitted: 1 << 63}},
+		{name: "highest effective bit", sets: capability.Sets{Effective: 1 << 63}},
+		{name: "highest inheritable bit", sets: capability.Sets{Inheritable: 1 << 63}},
+		{name: "known and unknown permitted bits", sets: capability.Sets{Permitted: capability.Chown | 1<<41}},
 	} {
-		err := capability.SetCurrent(sets)
-		require.ErrorIs(t, err, os.ErrInvalid, "sets=%+v", sets)
-		require.Equal(t, before, test.CapabilityStatus(t), "invalid input must not change credentials")
+		err := capability.SetCurrent(scenario.sets)
+
+		require.ErrorIs(t, err, os.ErrInvalid, scenario.name)
+		require.Equal(t, before, test.CapabilityStatus(t), "%s must leave credentials unchanged", scenario.name)
 	}
 }
 
@@ -49,6 +54,7 @@ func TestSetCurrentClearsAllThreeSets(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	initial := capability.Sets{
 		Permitted: capability.Chown | capability.BPF, Effective: capability.Chown | capability.BPF, Inheritable: capability.Chown | capability.BPF,
@@ -74,6 +80,7 @@ func TestEffectiveMustBePermitted(t *testing.T) {
 	if !test.CapabilityProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	require.NoError(t, capability.SetCurrent(capability.Sets{}))
 
@@ -92,6 +99,7 @@ func TestInheritableAdditionRequiresAuthority(t *testing.T) {
 	if !test.CapabilityProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	require.NoError(t, capability.SetCurrent(capability.Sets{}))
 
@@ -107,6 +115,7 @@ func TestSetCurrentRoundTripsBothABIWords(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	want := capability.Sets{
 		Permitted:   capability.Chown | capability.MACOverride | capability.BPF,
@@ -129,6 +138,7 @@ func TestEffectiveCanBeReenabledWithinPermitted(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	sets := capability.Sets{Permitted: capability.Chown | capability.BPF}
 	require.NoError(t, capability.SetCurrent(sets))
@@ -148,6 +158,7 @@ func TestDroppedPermittedCannotBeRegained(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	sets, err := capability.Current()
 	require.NoError(t, err)
@@ -166,6 +177,7 @@ func TestThreadChangesLeaveOtherThreadsUntouched(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	before := test.CapabilityStatus(t)
 	require.NotZero(t, before["CapEff"], "isolation evidence requires nonempty initial credentials")

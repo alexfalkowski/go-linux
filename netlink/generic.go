@@ -65,6 +65,7 @@ func ParseFamily(message Message) (Family, error) {
 	if err != nil {
 		return Family{}, ErrMalformed
 	}
+
 	reservedData := generic.Reserved != 0
 	wrongCommand := generic.Command != unix.CTRL_CMD_NEWFAMILY && generic.Command != unix.CTRL_CMD_DELFAMILY
 	if reservedData || wrongCommand {
@@ -119,6 +120,7 @@ func (m *GenericMessage) UnmarshalBinary(data []byte) error {
 	if err != nil {
 		return err
 	}
+
 	decoded.Data = bytes.Clone(decoded.Data)
 	*m = decoded
 	return nil
@@ -142,6 +144,50 @@ type Family struct {
 	MaxAttribute uint32
 	// ID is the dynamically assigned nlmsg_type used for family requests.
 	ID uint16
+}
+
+func (f *Family) decodeAttributes() error {
+	seen := make(map[uint16]bool)
+	for _, attribute := range f.Attributes {
+		id := attribute.ID()
+		if id < unix.CTRL_ATTR_FAMILY_ID || id > unix.CTRL_ATTR_MCAST_GROUPS {
+			continue
+		}
+		if seen[id] || attribute.Type&NetworkByteOrder != 0 {
+			return ErrMalformed
+		}
+
+		seen[id] = true
+		if err := f.decodeAttribute(attribute); err != nil {
+			return err
+		}
+	}
+
+	reservedID := f.ID < unix.NLMSG_MIN_TYPE
+	invalidName := f.Name == "" || len(f.Name) >= unix.GENL_NAMSIZ
+	if reservedID || invalidName {
+		return ErrMalformed
+	}
+	return nil
+}
+
+func (f *Family) decodeAttribute(attribute Attribute) error {
+	var err error
+	switch attribute.ID() {
+	case unix.CTRL_ATTR_FAMILY_ID:
+		f.ID, err = attribute.Uint16()
+	case unix.CTRL_ATTR_FAMILY_NAME:
+		f.Name, err = attribute.String()
+	case unix.CTRL_ATTR_VERSION:
+		f.Version, err = attribute.Uint32()
+	case unix.CTRL_ATTR_HDRSIZE:
+		f.HeaderSize, err = attribute.Uint32()
+	case unix.CTRL_ATTR_MAXATTR:
+		f.MaxAttribute, err = attribute.Uint32()
+	case unix.CTRL_ATTR_MCAST_GROUPS:
+		f.Groups, err = parseGroups(attribute.Data)
+	}
+	return err
 }
 
 // Group is one Generic Netlink multicast group advertised by the controller.
@@ -212,52 +258,10 @@ func (c *Conn) Families() ([]Family, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		families = append(families, family)
 	}
 	return families, nil
-}
-
-func (f *Family) decodeAttributes() error {
-	seen := make(map[uint16]bool)
-	for _, attribute := range f.Attributes {
-		id := attribute.ID()
-		if id < unix.CTRL_ATTR_FAMILY_ID || id > unix.CTRL_ATTR_MCAST_GROUPS {
-			continue
-		}
-		if seen[id] || attribute.Type&NetworkByteOrder != 0 {
-			return ErrMalformed
-		}
-		seen[id] = true
-		if err := f.decodeAttribute(attribute); err != nil {
-			return err
-		}
-	}
-
-	reservedID := f.ID < unix.NLMSG_MIN_TYPE
-	invalidName := f.Name == "" || len(f.Name) >= unix.GENL_NAMSIZ
-	if reservedID || invalidName {
-		return ErrMalformed
-	}
-	return nil
-}
-
-func (f *Family) decodeAttribute(attribute Attribute) error {
-	var err error
-	switch attribute.ID() {
-	case unix.CTRL_ATTR_FAMILY_ID:
-		f.ID, err = attribute.Uint16()
-	case unix.CTRL_ATTR_FAMILY_NAME:
-		f.Name, err = attribute.String()
-	case unix.CTRL_ATTR_VERSION:
-		f.Version, err = attribute.Uint32()
-	case unix.CTRL_ATTR_HDRSIZE:
-		f.HeaderSize, err = attribute.Uint32()
-	case unix.CTRL_ATTR_MAXATTR:
-		f.MaxAttribute, err = attribute.Uint32()
-	case unix.CTRL_ATTR_MCAST_GROUPS:
-		f.Groups, err = parseGroups(attribute.Data)
-	}
-	return err
 }
 
 func parseGroups(data []byte) ([]Group, error) {
@@ -272,11 +276,13 @@ func parseGroups(data []byte) ([]Group, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		missingID := group.ID == 0
 		invalidName := group.Name == "" || len(group.Name) >= unix.GENL_NAMSIZ
 		if missingID || invalidName {
 			return nil, ErrMalformed
 		}
+
 		groups = append(groups, group)
 	}
 	return groups, nil
@@ -318,5 +324,6 @@ func unmarshalGenericMessage(data []byte) (GenericMessage, error) {
 	if len(data) < unix.GENL_HDRLEN {
 		return GenericMessage{}, ErrMalformed
 	}
+
 	return GenericMessage{Command: data[0], Version: data[1], Reserved: binary.NativeEndian.Uint16(data[2:]), Data: data[4:]}, nil
 }

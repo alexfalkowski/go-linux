@@ -17,6 +17,7 @@ func TestStatReportsXFSDirectIOAlignment(t *testing.T) {
 	if path == "" {
 		return
 	}
+
 	segment, err := os.CreateTemp(path, "segment-*")
 	require.NoError(t, err)
 	test.Cleanup(t, segment)
@@ -45,6 +46,7 @@ func TestStatReportsXFSAtomicWriteLimits(t *testing.T) {
 	if path == "" {
 		return
 	}
+
 	segment, err := os.CreateTemp(path, "segment-*")
 	require.NoError(t, err)
 	test.Cleanup(t, segment)
@@ -70,6 +72,7 @@ func TestStatReportsContainingBtrfsSubvolume(t *testing.T) {
 	if path == "" {
 		return
 	}
+
 	subvolume := filepath.Join(path, "backup")
 	test.CreateBtrfsSubvolume(t, subvolume)
 	name := "segment"

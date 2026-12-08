@@ -107,6 +107,7 @@ func TestAttributeReadsRejectFIFOWithoutBlocking(t *testing.T) {
 		require.NoError(t, err, "%s", output)
 		return
 	}
+
 	root := test.SysRoot(t, nil)
 	device := test.SysBlock(t, root)
 	require.NoError(t, os.Symlink(os.Args[len(os.Args)-1], filepath.Join(root, "devices/disk/pipe")))

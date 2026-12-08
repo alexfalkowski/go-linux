@@ -1,4 +1,4 @@
-# Routing Netlink
+# 🧭 Routing Netlink
 
 `netlink/route` provides typed operations for interfaces, IPv4 and IPv6 addresses, neighbors, routes, nexthop objects, and policy rules over [netlink](netlink.md). It owns request and notification sockets internally. Use standard `net` for ordinary network I/O; use this package for Linux interface configuration, routing identifiers, and multicast changes. See the [package reference](https://pkg.go.dev/github.com/alexfalkowski/go-linux/v2/netlink/route) and [rtnetlink(7)](https://man7.org/linux/man-pages/man7/rtnetlink.7.html).
 

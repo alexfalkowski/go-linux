@@ -1,4 +1,4 @@
-# Performance counters and sampling
+# 📊 Performance counters and sampling
 
 Import `github.com/alexfalkowski/go-linux/v2/perf` to measure a bounded worker
 or CPU interval with Linux performance events. Open a counter or a fixed group,

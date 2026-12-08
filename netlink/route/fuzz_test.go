@@ -86,6 +86,7 @@ func FuzzRouteNextHops(f *testing.F) {
 			require.Equal(t, route.RoutePaths{}, paths)
 			return
 		}
+
 		for _, hop := range paths.Multipath {
 			require.GreaterOrEqual(t, hop.Weight, uint16(1))
 			require.LessOrEqual(t, hop.Weight, uint16(256))

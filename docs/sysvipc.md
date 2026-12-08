@@ -1,4 +1,4 @@
-# System V IPC
+# 🤝 System V IPC
 
 Use `github.com/alexfalkowski/go-linux/v2/sysvipc` for Linux System V message
 queues, semaphore sets, and shared memory. A supervisor can dispatch typed

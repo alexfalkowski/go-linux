@@ -18,6 +18,7 @@ func TestTCPConnectAllowsOnlySelectedPort(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed := test.TCPListener(t)
 	denied := test.TCPListener(t)
@@ -41,6 +42,7 @@ func TestTCPBindZeroAllowsEphemeralButNotExplicitPort(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	denied := test.TCPListener(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledNet: landlock.BindTCP})
@@ -61,6 +63,7 @@ func TestUDPOptionalRightsEnforceDestinationPort(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed := test.UDPPeer(t)
 	denied := test.UDPPeer(t)
@@ -87,6 +90,7 @@ func TestAbstractUnixScopeDeniesOutsideDomainAndAllowsInside(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	outside := test.LandlockUnixPeer(t, test.AbstractPeer)
 	ruleset := test.LandlockRuleset(t, landlock.Config{Scoped: landlock.AbstractUnixSocket})
@@ -107,6 +111,7 @@ func TestResolveUnixOptionalRightAllowsSelectedPath(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed := test.LandlockUnixPeer(t, test.PathnamePeer)
 	denied := test.LandlockUnixPeer(t, test.PathnamePeer)

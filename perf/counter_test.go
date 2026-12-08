@@ -126,6 +126,7 @@ func TestCounterMeasuresTaskOnSelectedCPU(t *testing.T) {
 		require.NoError(t, err, "%s", output)
 		return
 	}
+
 	test.RecordChildCoverage(t)
 	test.LockThread()
 	allowed, err := sched.Affinity()

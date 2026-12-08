@@ -18,6 +18,33 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// RunIOUringProbeChild handles the private re-exec mode of verification
+// binaries that call Check with the uring profile. Call it at startup.
+func RunIOUringProbeChild() {
+	if len(os.Args) != 2 {
+		return
+	}
+
+	index := slices.Index(ioUringProbeArgs[:], os.Args[1])
+	if index < 0 {
+		return
+	}
+
+	coverage := IOUringCoverage(index) //nolint:gosec // A valid index is a declared coverage mode.
+	file := os.NewFile(3, "io_uring probe")
+	err := errors.Join(probeIOUring(file, coverage), file.Close())
+	var failure *ioUringProbeError
+	if err != nil {
+		failure = &ioUringProbeError{Message: err.Error(), Unavailable: ioUringUnavailable(err)}
+		errors.As(err, &failure.Errno)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(failure); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
 // IOUringCoverage selects the I/O required by a verification scenario.
 type IOUringCoverage uint8
 
@@ -36,6 +63,36 @@ const CancellationIO IOUringCoverage = 3
 // EventFDIO requires positional I/O and completion notifications through eventfd.
 const EventFDIO IOUringCoverage = 4
 
+var ioUringProbeArgs = [...]string{
+	AllIO:          "--go-linux-io-uring-probe",
+	OrdinaryIO:     "--go-linux-io-uring-ordinary-probe",
+	IncludeFixedIO: "--go-linux-io-uring-fixed-probe",
+	CancellationIO: "--go-linux-io-uring-cancellation-probe",
+	EventFDIO:      "--go-linux-io-uring-eventfd-probe",
+}
+
+// The child classifies the original error tree before crossing the process
+// boundary. The parent also checks its own file cleanup before allowing a skip.
+type ioUringProbeError struct {
+	// Message is the original probe error text.
+	Message string `json:"message"`
+	// Errno preserves a native error when the probe reported one.
+	Errno unix.Errno `json:"errno,omitempty"`
+	// Unavailable reports that the probe saw a single denied operation.
+	Unavailable bool `json:"unavailable,omitempty"`
+}
+
+func (f *ioUringProbeError) Error() string {
+	return f.Message
+}
+
+func (f *ioUringProbeError) Unwrap() error {
+	if f.Errno == 0 {
+		return nil
+	}
+	return f.Errno
+}
+
 func checkIOUring(report Report, options Options) (Report, error) {
 	disabled, err := os.ReadFile("/proc/sys/kernel/io_uring_disabled")
 	if err == nil {
@@ -49,45 +106,23 @@ func checkIOUring(report Report, options Options) (Report, error) {
 			report.Skip = "profile=uring prerequisite unavailable: " + failure.Message
 			return report, nil
 		}
+
 		err = errors.Join(failure, err)
 	}
 	if err != nil {
 		report.IOUringProbe = err.Error()
 		return report, fmt.Errorf("profile=uring prerequisite: %w", err)
 	}
+
 	report.IOUringProbe = "available"
 	return report, nil
-}
-
-var ioUringProbeArgs = [...]string{
-	AllIO:          "--go-linux-io-uring-probe",
-	OrdinaryIO:     "--go-linux-io-uring-ordinary-probe",
-	IncludeFixedIO: "--go-linux-io-uring-fixed-probe",
-	CancellationIO: "--go-linux-io-uring-cancellation-probe",
-	EventFDIO:      "--go-linux-io-uring-eventfd-probe",
-}
-
-// The child classifies the original error tree before crossing the process
-// boundary. The parent also checks its own file cleanup before allowing a skip.
-type ioUringProbeError struct {
-	Message     string     `json:"message"`
-	Errno       unix.Errno `json:"errno,omitempty"`
-	Unavailable bool       `json:"unavailable,omitempty"`
-}
-
-func (f *ioUringProbeError) Error() string { return f.Message }
-
-func (f *ioUringProbeError) Unwrap() error {
-	if f.Errno == 0 {
-		return nil
-	}
-	return f.Errno
 }
 
 func runIOUringProbe(coverage IOUringCoverage) (failure *ioUringProbeError, err error) {
 	if int(coverage) >= len(ioUringProbeArgs) {
 		return nil, errors.New("invalid io_uring coverage")
 	}
+
 	file, err := os.CreateTemp("", "go-linux-uring-*")
 	if err != nil {
 		return nil, err
@@ -107,35 +142,11 @@ func runIOUringProbe(coverage IOUringCoverage) (failure *ioUringProbeError, err 
 		}
 		return nil, err
 	}
+
 	if err := json.Unmarshal(data, &failure); err != nil {
 		return nil, fmt.Errorf("decode io_uring prerequisite result: %w", err)
 	}
 	return failure, nil
-}
-
-// RunIOUringProbeChild handles the private re-exec mode of verification
-// binaries that call Check with the uring profile. Call it at startup.
-func RunIOUringProbeChild() {
-	if len(os.Args) != 2 {
-		return
-	}
-	index := slices.Index(ioUringProbeArgs[:], os.Args[1])
-	if index < 0 {
-		return
-	}
-	coverage := IOUringCoverage(index) //nolint:gosec // A valid index is a declared coverage mode.
-	file := os.NewFile(3, "io_uring probe")
-	err := errors.Join(probeIOUring(file, coverage), file.Close())
-	var failure *ioUringProbeError
-	if err != nil {
-		failure = &ioUringProbeError{Message: err.Error(), Unavailable: ioUringUnavailable(err)}
-		errors.As(err, &failure.Errno)
-	}
-	if err := json.NewEncoder(os.Stdout).Encode(failure); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	os.Exit(0)
 }
 
 func ioUringUnavailable(err error) bool {
@@ -145,10 +156,12 @@ func ioUringUnavailable(err error) bool {
 		causes := joined.Unwrap()
 		return len(causes) == 1 && ioUringUnavailable(causes[0])
 	}
+
 	var call *os.SyscallError
 	if !errors.As(err, &call) {
 		return false
 	}
+
 	switch call.Syscall {
 	case "io_uring_setup", "io_uring_enter submit", "io_uring_enter wait", "io_uring_register":
 		return errors.Is(call.Err, unix.EPERM) || errors.Is(call.Err, unix.EACCES) || errors.Is(call.Err, unix.ENOSYS)
@@ -170,6 +183,7 @@ func probeIOUring(file *os.File, coverage IOUringCoverage) (err error) {
 	if err != nil {
 		return err
 	}
+
 	switch coverage {
 	case AllIO:
 		if err := probeIOUringCancel(queue, id); err != nil {
@@ -178,6 +192,7 @@ func probeIOUring(file *os.File, coverage IOUringCoverage) (err error) {
 		if err := probeIOUringEventFD(queue, file); err != nil {
 			return err
 		}
+
 		return probeIOUringFixedWrite(queue, file)
 	case IncludeFixedIO:
 		return probeIOUringFixedWrite(queue, file)
@@ -195,6 +210,7 @@ func probeIOUringWrite(queue *uring.Queue, file *os.File) (uring.RequestID, erro
 	if err != nil {
 		return 0, err
 	}
+
 	if err := checkIOUringWriteCompletion(queue, id); err != nil {
 		return 0, err
 	}
@@ -222,6 +238,7 @@ func probeIOUringEventFD(queue *uring.Queue, file *os.File) (err error) {
 	if _, err := counter.ReadValue(); err != nil {
 		return fmt.Errorf("io_uring eventfd notification: %w", err)
 	}
+
 	return queue.UnregisterEventFD()
 }
 
@@ -232,11 +249,13 @@ func probeIOUringFixedWrite(queue *uring.Queue, file *os.File) error {
 	if err := queue.RegisterBuffers([][]byte{{2}}); err != nil {
 		return err
 	}
+
 	const slot, length, offset = 0, 1, 1
 	id, err := queue.SubmitWriteFixedAt(slot, slot, length, offset)
 	if err != nil {
 		return err
 	}
+
 	return checkIOUringWriteCompletion(queue, id)
 }
 
@@ -245,6 +264,7 @@ func probeIOUringCancel(queue *uring.Queue, target uring.RequestID) error {
 	if err != nil {
 		return err
 	}
+
 	completion, err := queue.Wait()
 	if err != nil {
 		return err

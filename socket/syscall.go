@@ -23,6 +23,7 @@ func socketName(fd int) (Address, error) {
 	if errno != 0 {
 		return nil, errno
 	}
+
 	return decodeAddress(address[:], size)
 }
 
@@ -74,6 +75,7 @@ func decodeAddress(address []byte, size uint32) (Address, error) {
 		if size < unix.SizeofSockaddrNetlink {
 			return nil, unix.EINVAL
 		}
+
 		return NetlinkAddress{PortID: binary.NativeEndian.Uint32(address[4:8]), Groups: binary.NativeEndian.Uint32(address[8:12])}, nil
 	default:
 		return nil, unix.EAFNOSUPPORT
@@ -84,12 +86,14 @@ func unixAddress(name []byte) UnixAddress {
 	if len(name) > 0 && name[0] == 0 {
 		return UnixAddress{Name: "@" + string(name[1:])}
 	}
+
 	if end := bytes.IndexByte(name, 0); end >= 0 {
 		name = name[:end]
 	}
 	if len(name) > 0 && (name[0] == '@' || len(name) == len(unix.RawSockaddrUnix{}.Path)) {
 		return UnixAddress{Name: string(name), Interpretation: LiteralPathname}
 	}
+
 	return UnixAddress{Name: string(name)}
 }
 
@@ -102,6 +106,7 @@ func bind(fd int, address Address) error {
 		}
 		return nil
 	}
+
 	return unix.Bind(fd, address.socketAddress())
 }
 
@@ -125,6 +130,7 @@ func sendPathnameMessage(fd int, p, control []byte, name string) (int, error) {
 	if errno != 0 {
 		return 0, errno
 	}
+
 	return int(n), nil
 }
 

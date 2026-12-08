@@ -32,21 +32,6 @@ func RequireUserfaultFDFork(t *testing.T) {
 	requireUserfaultFDProfile(t, "userfaultfd-fork", userfaultfd.ForkEvents)
 }
 
-func requireUserfaultFDProfile(t *testing.T, profile string, features userfaultfd.Features) {
-	t.Helper()
-	options, err := testenv.FromEnvironment()
-	require.NoError(t, err)
-	if options.Profile != profile {
-		t.Skip("live fault scenarios require profile=" + profile)
-	}
-	options.UserfaultFDFeatures = &features
-	report, err := testenv.Check(options)
-	require.NoError(t, err)
-	if report.Skip != "" {
-		t.Skip(report.Skip)
-	}
-}
-
 // UserfaultFDProcess reexecutes the selected test with a hard bound so a
 // stranded fault only affects the child. The child owns its mappings.
 func UserfaultFDProcess(t *testing.T, features userfaultfd.Features) bool {
@@ -58,22 +43,6 @@ func UserfaultFDProcess(t *testing.T, features userfaultfd.Features) bool {
 func UserfaultFDForkProcess(t *testing.T) bool {
 	t.Helper()
 	return faultProcess(t, "userfaultfd-fork", userfaultfd.ForkEvents)
-}
-
-func faultProcess(t *testing.T, profile string, features userfaultfd.Features) bool {
-	t.Helper()
-	const marker = "userfaultfd-child"
-	if os.Args[len(os.Args)-1] == marker {
-		RecordChildCoverage(t)
-		return true
-	}
-	requireUserfaultFDProfile(t, profile, features)
-	ctx, command := Command(t, t.Name(), "-test.v", "--", marker)
-	output, err := command.CombinedOutput()
-	require.NoError(t, ctx.Err(), "%s", output)
-	require.NoError(t, err, "%s", output)
-	t.Log(string(output))
-	return false
 }
 
 // FaultHandler creates a handler with cleanup and a bounded event read.
@@ -105,7 +74,9 @@ func StartFault[T any](t *testing.T, handler *userfaultfd.Handler, access func()
 	done := make(chan struct{})
 	// The subprocess timeout bounds the join. Returning early could let a
 	// subsequent mapping cleanup unmap memory still in use by the worker.
-	t.Cleanup(func() { <-done })
+	t.Cleanup(func() {
+		<-done
+	})
 	Cleanup(t, handler)
 
 	return Start(t, func() T {
@@ -173,4 +144,36 @@ func RefuseFaultWake(t *testing.T) {
 		{Code: seccomp.Return, K: uint32(seccomp.Allow)},
 	})
 	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
+}
+
+func requireUserfaultFDProfile(t *testing.T, profile string, features userfaultfd.Features) {
+	t.Helper()
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	if options.Profile != profile {
+		t.Skip("live fault scenarios require profile=" + profile)
+	}
+	options.UserfaultFDFeatures = &features
+	report, err := testenv.Check(options)
+	require.NoError(t, err)
+	if report.Skip != "" {
+		t.Skip(report.Skip)
+	}
+}
+
+func faultProcess(t *testing.T, profile string, features userfaultfd.Features) bool {
+	t.Helper()
+	const marker = "userfaultfd-child"
+	if os.Args[len(os.Args)-1] == marker {
+		RecordChildCoverage(t)
+		return true
+	}
+
+	requireUserfaultFDProfile(t, profile, features)
+	ctx, command := Command(t, t.Name(), "-test.v", "--", marker)
+	output, err := command.CombinedOutput()
+	require.NoError(t, ctx.Err(), "%s", output)
+	require.NoError(t, err, "%s", output)
+	t.Log(string(output))
+	return false
 }

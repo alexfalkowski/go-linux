@@ -60,6 +60,7 @@ func TestAbsoluteTimeoutUsesSelectedClockOrigin(t *testing.T) {
 			if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 				return
 			}
+
 			queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 			deadline := test.ClockNanoseconds(t, scenario.id) + int64(20*time.Millisecond)
 			instant := uring.TimeoutInstant{
@@ -114,6 +115,7 @@ func TestWaitTimeoutLeavesTimerPending(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	id, err := queue.SubmitTimeout(250*time.Millisecond, uring.Monotonic)
 	require.NoError(t, err)
@@ -140,6 +142,7 @@ func TestWaitTimeoutRetainsPendingFileResources(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 2, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	before := test.Descriptors(t)
@@ -180,6 +183,7 @@ func TestCancelPendingTimeoutAtFullDepth(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.CancellationIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.CancellationIO)
 	target, err := queue.SubmitTimeout(2*time.Second, uring.Boottime)
 	require.NoError(t, err)
@@ -230,6 +234,7 @@ func TestLinkedTimeoutExpiryCancelsTargetAndFollowingWrite(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 3, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 

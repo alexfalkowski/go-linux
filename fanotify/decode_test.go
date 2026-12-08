@@ -3,7 +3,6 @@
 package fanotify //nolint:testpackage // P11 requires malformed live-descriptor ABI tests without a public raw-descriptor decoder.
 
 import (
-	"encoding/binary"
 	"io"
 	"os"
 	"testing"
@@ -22,11 +21,10 @@ func TestDecoderPreservesUnknownRecordsAndMetadataExtensions(t *testing.T) {
 	test.WriteAt(t, file, 0, "data")
 
 	fd := test.DuplicateDescriptor(t, file)
-	record := test.FanotifyRecord(int32(fd), 123, uint64(Open)|1<<63, []byte{255, 0, 7, 0, 1, 2, 3, 254, 0, 4, 0}) //nolint:gosec // A live descriptor fits the Linux signed field.
-	// The metadata extension is opaque; info begins at metadata_len.
-	record = append(record[:24:24], append([]byte{8, 9}, record[24:]...)...)
-	binary.NativeEndian.PutUint16(record[6:8], 26)
-	binary.NativeEndian.PutUint32(record[:4], uint32(len(record))) //nolint:gosec // The fixture contains a single bounded record.
+	info := []byte{255, 0, 7, 0, 1, 2, 3, 254, 0, 4, 0}
+	metadata := []byte{8, 9}
+	record := test.FanotifyExtendedRecord(int32(fd), 123, uint64(Open)|1<<63, metadata, info) //nolint:gosec // A live descriptor fits the Linux signed field.
+
 	before := test.DescriptorCount(t)
 	events, err := group.decode(record)
 	require.NoError(t, err)
@@ -45,71 +43,18 @@ func TestDecoderPreservesUnknownRecordsAndMetadataExtensions(t *testing.T) {
 }
 
 func TestDecoderRejectsMalformedBatchesAndClosesEveryIdentifiableFile(t *testing.T) {
-	for _, scenario := range []struct {
-		name   string
-		change func([]byte) []byte
-		err    error
-	}{
-		{name: "short record", err: os.ErrInvalid, change: func(p []byte) []byte {
-			return p[:23]
-		}},
-		{name: "short length", err: os.ErrInvalid, change: func(p []byte) []byte {
-			binary.NativeEndian.PutUint32(p[:4], 1)
-			return p
-		}},
-		{name: "long length", err: os.ErrInvalid, change: func(p []byte) []byte {
-			binary.NativeEndian.PutUint32(p[:4], 1000)
-			return p
-		}},
-		{name: "short metadata", err: os.ErrInvalid, change: func(p []byte) []byte {
-			binary.NativeEndian.PutUint16(p[6:8], 23)
-			return p
-		}},
-		{name: "long metadata", err: os.ErrInvalid, change: func(p []byte) []byte {
-			binary.NativeEndian.PutUint16(p[6:8], 99)
-			return p
-		}},
-		{name: "wrong version", err: test.ErrProtocol, change: func(p []byte) []byte {
-			p[4]++
-			return p
-		}},
-		{name: "short info", err: os.ErrInvalid, change: func(p []byte) []byte {
-			p = append(p[:24], 1, 0, 3)
-			binary.NativeEndian.PutUint32(p[:4], 27)
-			return p
-		}},
-		{name: "zero info length", err: os.ErrInvalid, change: func(p []byte) []byte {
-			p[26], p[27] = 0, 0
-			return p
-		}},
-		{name: "oversized info", err: os.ErrInvalid, change: func(p []byte) []byte {
-			p[26], p[27] = 255, 255
-			return p
-		}},
-		{name: "invalid descriptor", err: os.ErrInvalid, change: func(p []byte) []byte {
-			binary.NativeEndian.PutUint32(p[16:20], ^uint32(1))
-			return p
-		}},
-		{name: "missing file", err: os.ErrInvalid, change: func(p []byte) []byte {
-			binary.NativeEndian.PutUint64(p[8:16], uint64(Open))
-			return p
-		}},
-		{name: "permission without file", err: os.ErrInvalid, change: func(p []byte) []byte {
-			binary.NativeEndian.PutUint64(p[8:16], uint64(QueueOverflow|OpenPermission))
-			return p
-		}},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
+	for _, scenario := range test.MalformedFanotifyRecords() {
+		t.Run(scenario.Name, func(t *testing.T) {
 			reader, _ := test.Pipe(t)
 			group := &Group{file: reader}
 			fd := test.DuplicateDescriptor(t, test.TempFile(t, 0))
 			// The malformed record itself has no resource. A valid prefix owns
 			// a real descriptor, proving that errors cannot leak partial results.
 			prefix := test.FanotifyRecord(int32(fd), 1, uint64(Open), nil) //nolint:gosec // Linux descriptors fit int32.
-			bad := scenario.change(test.FanotifyRecord(-1, 0, uint64(QueueOverflow), []byte{99, 0, 4, 0}))
-			events, err := group.decode(append(prefix, bad...))
+
+			events, err := group.decode(append(prefix, scenario.Record...))
 			require.Nil(t, events)
-			require.ErrorIs(t, err, scenario.err)
+			require.ErrorIs(t, err, scenario.Err)
 
 			err = test.DescriptorError(fd)
 			require.ErrorIs(t, err, test.ErrBadDescriptor)
@@ -189,8 +134,9 @@ func TestPermissionBatchCleanupEncodesDenyForEveryUnreadEvent(t *testing.T) {
 
 	for index, fd := range descriptors {
 		response := responses[index*8 : (index+1)*8]
-		require.EqualValues(t, fd, binary.NativeEndian.Uint32(response[:4]), "response must retain its owned event identity")
-		require.Equal(t, uint32(Deny), binary.NativeEndian.Uint32(response[4:]), "unanswered events must receive Deny")
+		responseFD, decision := test.FanotifyResponse(response)
+		require.EqualValues(t, fd, responseFD, "response must retain its owned event identity")
+		require.Equal(t, uint32(Deny), decision, "unanswered events must receive Deny")
 
 		err = test.DescriptorError(fd)
 		require.ErrorIs(t, err, test.ErrBadDescriptor)

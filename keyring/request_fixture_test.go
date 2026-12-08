@@ -38,6 +38,7 @@ func completeRequest(key keyring.KeyID) error {
 	if err != nil {
 		return err
 	}
+
 	switch callout {
 	case "":
 		err = key.Instantiate([]byte("empty callout"), keyring.CompleteWithoutLink)
@@ -64,6 +65,7 @@ func requestCallout(key keyring.KeyID) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	description, err := key.Describe()
 	if err != nil {
 		return "", err
@@ -71,10 +73,12 @@ func requestCallout(key keyring.KeyID) (string, error) {
 	if description.Type != keyring.User || !strings.HasPrefix(description.Name, "go-linux-keyring-fixture-") {
 		return "", errors.New("request outside the fixture")
 	}
+
 	callout, err := token.Read()
 	if err != nil {
 		return "", err
 	}
+
 	return string(callout), nil
 }
 
@@ -82,21 +86,26 @@ func releaseAndInstantiate(key keyring.KeyID) error {
 	if err := keyring.ReleaseAuthority(); err != nil {
 		return err
 	}
+
 	err := key.Instantiate([]byte("authority still active"), keyring.CompleteWithoutLink)
 	if !errors.Is(err, test.ErrOperationNotPermitted) {
 		return errors.New("completion after release must report EPERM")
 	}
+
 	token, err := key.AssumeAuthority()
 	if err != nil {
 		return err
 	}
+
 	err = key.Instantiate([]byte("wrong destination"), keyring.CompletionDestination(token))
 	if !errors.Is(err, test.ErrPermissionDenied) {
 		return errors.New("completion to an unwritable destination must report EACCES")
 	}
+
 	ring, err := keyring.Thread.Ensure()
 	if err != nil {
 		return err
 	}
+
 	return key.Instantiate([]byte("authority restored"), keyring.CompletionDestination(ring))
 }

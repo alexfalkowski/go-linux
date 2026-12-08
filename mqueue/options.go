@@ -31,6 +31,17 @@ const Blocking BlockingMode = 0
 // Nonblocking reports EAGAIN immediately when space or a message is unavailable.
 const Nonblocking BlockingMode = 1
 
+func (mode BlockingMode) flags() (int, error) {
+	switch mode {
+	case Blocking:
+		return 0, nil
+	case Nonblocking:
+		return unix.O_NONBLOCK, nil
+	default:
+		return 0, os.ErrInvalid
+	}
+}
+
 // OpenOptions selects the behavior of the new handle. The zero value permits
 // blocking sends and receives.
 type OpenOptions struct {
@@ -38,6 +49,25 @@ type OpenOptions struct {
 	Access Access
 	// Blocking selects the initial behavior when an operation needs to wait.
 	Blocking BlockingMode
+}
+
+func (options OpenOptions) flags() (int, error) {
+	var access int
+	switch options.Access {
+	case ReadWrite:
+		access = unix.O_RDWR
+	case ReadOnly:
+		access = unix.O_RDONLY
+	case WriteOnly:
+		access = unix.O_WRONLY
+	default:
+		return 0, os.ErrInvalid
+	}
+	blocking, err := options.Blocking.flags()
+	if err != nil {
+		return 0, err
+	}
+	return access | blocking, nil
 }
 
 // Limits defines a new queue's capacity. Two zero values select the IPC
@@ -75,33 +105,3 @@ type Attributes struct {
 
 // Priority sorts higher values first. Linux accepts values 0 through 32767.
 type Priority uint32
-
-func (options OpenOptions) flags() (int, error) {
-	var access int
-	switch options.Access {
-	case ReadWrite:
-		access = unix.O_RDWR
-	case ReadOnly:
-		access = unix.O_RDONLY
-	case WriteOnly:
-		access = unix.O_WRONLY
-	default:
-		return 0, os.ErrInvalid
-	}
-	blocking, err := options.Blocking.flags()
-	if err != nil {
-		return 0, err
-	}
-	return access | blocking, nil
-}
-
-func (mode BlockingMode) flags() (int, error) {
-	switch mode {
-	case Blocking:
-		return 0, nil
-	case Nonblocking:
-		return unix.O_NONBLOCK, nil
-	default:
-		return 0, os.ErrInvalid
-	}
-}

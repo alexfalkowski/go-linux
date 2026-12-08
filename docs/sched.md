@@ -1,4 +1,4 @@
-# sched
+# ⏱️ sched
 
 `github.com/alexfalkowski/go-linux/v2/sched` controls CPU placement, CPU
 scheduling, and block I/O priority for Linux workers. Use it to pin a polling

@@ -86,6 +86,7 @@ func (p *Process) Maps() ([]Mapping, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		mappings = append(mappings, mapping)
 	}
 	if err := scanner.Err(); err != nil {
@@ -137,6 +138,7 @@ func parseMapping(path, line string) (Mapping, error) {
 	if err != nil {
 		return Mapping{}, err
 	}
+
 	return Mapping{Name: name, Start: start, End: end, Offset: offset, Inode: inode, Device: device, Permissions: permissions}, nil
 }
 
@@ -147,6 +149,7 @@ func mappingFields(line string) ([5]string, string, bool) {
 		if line == "" {
 			return fields, "", false
 		}
+
 		end := strings.IndexAny(line, " \t")
 		if end < 0 {
 			fields[i], line = line, ""

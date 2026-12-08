@@ -113,16 +113,31 @@ func TestStatAtDistinguishesLinksTargetsAndStableHandles(t *testing.T) {
 	require.NoError(t, err, "Stat must leave the borrowed file open")
 }
 
-func TestStatAtSynchronizationOptionsAndAbsoluteNames(t *testing.T) {
+func TestStatAtAbsoluteNamesAcrossSynchronizationModes(t *testing.T) {
 	source := test.TempFile(t, 10)
 	dir := test.OpenFile(t, t.TempDir())
-	for _, mode := range []file.SyncMode{file.SyncDefault, file.SyncForce, file.SyncDont} {
-		metadata, err := file.StatAt(dir, source.Name(), file.StatOptions{Mask: file.MaskSize, Sync: mode})
-		require.NoError(t, err)
-		require.Equal(t, uint64(10), metadata.Size)
-	}
+	for _, scenario := range []struct {
+		name string
+		mode file.SyncMode
+	}{
+		{name: "default", mode: file.SyncDefault},
+		{name: "fresh", mode: file.SyncForce},
+		{name: "allow cached metadata", mode: file.SyncDont},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			options := file.StatOptions{Mask: file.MaskSize, Sync: scenario.mode}
+			metadata, err := file.StatAt(dir, source.Name(), options)
 
+			require.NoError(t, err)
+			require.Equal(t, uint64(10), metadata.Size)
+		})
+	}
+}
+
+func TestStatAtEmptyNameSelectsOpenFile(t *testing.T) {
+	source := test.TempFile(t, 10)
 	metadata, err := file.StatAt(source, "", file.StatOptions{Mask: file.MaskSize, Sync: file.SyncForce})
+
 	require.NoError(t, err)
 	require.Equal(t, uint64(10), metadata.Size)
 }

@@ -64,6 +64,7 @@ func decodeMappingEvent(kind NotificationKind, record *[eventSize]byte) (Mapping
 		if second <= start {
 			return MappingEvent{}, unix.EPROTO
 		}
+
 		return MappingEvent{Start: start, Length: second - start}, nil
 	default:
 		return MappingEvent{}, unix.EPROTO

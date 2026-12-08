@@ -12,12 +12,11 @@ import (
 // AttachmentMode selects one set of mapping permissions.
 type AttachmentMode uint8
 
-const (
-	// ReadWrite allows reading and writing shared bytes. It is the zero mode.
-	ReadWrite AttachmentMode = iota
-	// ReadOnly allows reading. Writing through the view can cause an address fault.
-	ReadOnly
-)
+// ReadWrite allows reading and writing shared bytes. It is the zero mode.
+const ReadWrite AttachmentMode = 0
+
+// ReadOnly allows reading. Writing through the view can cause an address fault.
+const ReadOnly AttachmentMode = 1
 
 // Attachment owns one mapping in the current process. Do not copy it after
 // first use. A zero Attachment owns nothing. Methods serialize with each
@@ -63,6 +62,7 @@ func (a *Attachment) Close() error {
 	if err != nil {
 		return err
 	}
+
 	a.data = nil
 	a.closed = true
 	return nil

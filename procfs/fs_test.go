@@ -16,9 +16,15 @@ import (
 
 func TestOpenRejectsEmptyAndNondirectoryRoots(t *testing.T) {
 	file := test.TempFile(t, 0)
-	for _, root := range []string{"", file.Name()} {
-		t.Run(fmt.Sprintf("root %q", root), func(t *testing.T) {
-			fs, err := procfs.Open(root)
+	for _, scenario := range []struct {
+		name string
+		root string
+	}{
+		{name: "empty", root: ""},
+		{name: "regular file", root: file.Name()},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			fs, err := procfs.Open(scenario.root)
 			test.NoResource(t, fs, err, os.ErrInvalid)
 		})
 	}

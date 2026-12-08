@@ -12,16 +12,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Queue addresses a System V message queue by ID in the calling thread's IPC
-// namespace. Its methods can be called concurrently. It holds no descriptor
-// or kernel reference, and dropping it has no effect on the queue. The owner
-// calls Remove to discard the queue. Operations on a zero or nil Queue return
-// os.ErrInvalid.
-type Queue struct {
-	id    QueueID
-	valid bool
-}
-
 // QueueSettings contains the fields replaced together by [Queue.Set].
 type QueueSettings struct {
 	// MaxBytes limits both total queued payload bytes and the number of messages,
@@ -71,6 +61,7 @@ func NewQueue(key Key, permissions fs.FileMode) (*Queue, error) {
 	if permissions != permissions.Perm() {
 		return nil, os.ErrInvalid
 	}
+
 	return getQueue(key, ipcCreate|ipcExclusive|uintptr(permissions))
 }
 
@@ -80,6 +71,7 @@ func OpenQueue(key Key) (*Queue, error) {
 	if key == Private {
 		return nil, os.ErrInvalid
 	}
+
 	return getQueue(key, 0)
 }
 
@@ -90,7 +82,18 @@ func QueueFromID(id QueueID) (*Queue, error) {
 	if id < 0 {
 		return nil, os.ErrInvalid
 	}
+
 	return &Queue{id: id, valid: true}, nil
+}
+
+// Queue addresses a System V message queue by ID in the calling thread's IPC
+// namespace. Its methods can be called concurrently. It holds no descriptor
+// or kernel reference, and dropping it has no effect on the queue. The owner
+// calls Remove to discard the queue. Operations on a zero or nil Queue return
+// os.ErrInvalid.
+type Queue struct {
+	id    QueueID
+	valid bool
 }
 
 // ID returns the queue's numeric address, or -1 for a zero or nil Queue. It
@@ -111,6 +114,7 @@ func (q *Queue) Send(payload []byte, messageType MessageType, wait WaitMode) err
 	if id < 0 || messageType <= 0 {
 		return os.ErrInvalid
 	}
+
 	flags, err := wait.flags()
 	if err != nil {
 		return err
@@ -139,14 +143,17 @@ func (q *Queue) Receive(buffer []byte, options ReceiveOptions) (int, MessageType
 	if id < 0 || len(buffer) > math.MaxInt-messagePadding {
 		return 0, 0, os.ErrInvalid
 	}
+
 	messageType, selection, err := options.Select.native()
 	if err != nil {
 		return 0, 0, err
 	}
+
 	wait, err := options.Wait.flags()
 	if err != nil {
 		return 0, 0, err
 	}
+
 	truncation, err := options.Truncation.flags()
 	if err != nil {
 		return 0, 0, err
@@ -159,6 +166,7 @@ func (q *Queue) Receive(buffer []byte, options ReceiveOptions) (int, MessageType
 	if errno != 0 {
 		return 0, 0, errno
 	}
+
 	copy(buffer, text[:count])
 	return int(count), MessageType(words[0]), nil
 }
@@ -170,6 +178,7 @@ func (q *Queue) Stat() (QueueStat, error) {
 	if err := q.control(ipcStat, &descriptor); err != nil {
 		return QueueStat{}, err
 	}
+
 	return descriptor.stat(), nil
 }
 
@@ -187,6 +196,7 @@ func (q *Queue) Set(settings QueueSettings) error {
 	if invalidPermissions || invalidCapacity {
 		return os.ErrInvalid
 	}
+
 	descriptor := queueDescriptor{
 		Perm:     unix.SysvIpcPerm{Uid: settings.OwnerUID, Gid: settings.OwnerGID, Mode: uint32(settings.Permissions)},
 		MaxBytes: settings.MaxBytes,
@@ -206,6 +216,7 @@ func (q *Queue) control(command uintptr, descriptor *queueDescriptor) error {
 	if id < 0 {
 		return os.ErrInvalid
 	}
+
 	_, _, errno := unix.Syscall(unix.SYS_MSGCTL, uintptr(id), command, uintptr(unsafe.Pointer(descriptor)))
 	if errno != 0 {
 		return errno
@@ -219,5 +230,6 @@ func getQueue(key Key, flags uintptr) (*Queue, error) {
 	if errno != 0 {
 		return nil, errno
 	}
+
 	return &Queue{id: QueueID(id), valid: true}, nil //nolint:gosec // msgget returns a nonnegative kernel int.
 }

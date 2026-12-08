@@ -82,8 +82,10 @@ func RequireUnshiftedClock(t *testing.T, clock int32) {
 	}
 	require.NoError(t, err)
 	for line := range strings.Lines(string(data)) {
-		var clockName string
-		var seconds, nanoseconds int64
+		var (
+			clockName            string
+			seconds, nanoseconds int64
+		)
 		_, err := fmt.Sscan(line, &clockName, &seconds, &nanoseconds)
 		require.NoError(t, err)
 		if clockName != name {

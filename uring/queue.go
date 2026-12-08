@@ -14,12 +14,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ErrQueueFull means the requested kind of submission has no free slot.
-// Wait frees the slot when it returns the completion that occupies it.
-var ErrQueueFull = errors.New("io_uring queue is full")
+var (
+	// ErrQueueFull means the requested kind of submission has no free slot.
+	// Wait frees the slot when it returns the completion that occupies it.
+	ErrQueueFull = errors.New("io_uring queue is full")
 
-// ErrNoPending means the queue has no outstanding completion to wait for.
-var ErrNoPending = errors.New("io_uring queue has no pending requests")
+	// ErrNoPending means the queue has no outstanding completion to wait for.
+	ErrNoPending = errors.New("io_uring queue has no pending requests")
+)
 
 // RequestID identifies one request within its queue. A failed single-request submission returns zero.
 type RequestID uint64
@@ -121,6 +123,7 @@ func (q *Queue) SubmitCancel(target RequestID) (RequestID, error) {
 		if err := q.ring.probeOpcodes(opAsyncCancel); err != nil {
 			return 0, err
 		}
+
 		q.ring.cancelProbed = true
 	}
 
@@ -128,6 +131,7 @@ func (q *Queue) SubmitCancel(target RequestID) (RequestID, error) {
 	if err != nil {
 		return 0, err
 	}
+
 	q.cancelID = id
 	return id, nil
 }
@@ -151,9 +155,39 @@ func (q *Queue) WaitTimeout(timeout time.Duration) (Completion, error) {
 	if timeout < 0 {
 		return Completion{}, os.ErrInvalid
 	}
+
 	q.lockIO()
 	defer q.unlockIO()
 	return q.wait(completionWait{started: time.Now(), timeout: timeout})
+}
+
+// Close waits for all outstanding requests and discards unread completions.
+// A wait error leaves the queue open and any remaining buffers retained so
+// Close can be retried. Once drained, the queue rejects further I/O. If an
+// unmap fails, retry Close to release the remaining mappings.
+func (q *Queue) Close() error {
+	q.lockIO()
+	defer q.unlockIO()
+
+	if q.ring.entries == nil && q.ring.shared == nil {
+		return q.checkOpen()
+	}
+
+	var cleanupErr error
+	for q.hasPending() {
+		_, releaseErr, err := q.reap(completionWait{})
+		if err != nil {
+			return errors.Join(cleanupErr, err)
+		}
+
+		cleanupErr = errors.Join(cleanupErr, releaseErr)
+	}
+
+	closeErr := q.ring.close()
+	releaseFixedBuffers(q.buffers)
+	q.buffers = nil
+	q.files = 0
+	return errors.Join(cleanupErr, closeErr)
 }
 
 func (q *Queue) wait(wait completionWait) (Completion, error) {
@@ -178,39 +212,12 @@ func (q *Queue) wait(wait completionWait) (Completion, error) {
 	return completion, nil
 }
 
-// Close waits for all outstanding requests and discards unread completions.
-// A wait error leaves the queue open and any remaining buffers retained so
-// Close can be retried. Once drained, the queue rejects further I/O. If an
-// unmap fails, retry Close to release the remaining mappings.
-func (q *Queue) Close() error {
-	q.lockIO()
-	defer q.unlockIO()
-
-	if q.ring.entries == nil && q.ring.shared == nil {
-		return q.checkOpen()
-	}
-
-	var cleanupErr error
-	for q.hasPending() {
-		_, releaseErr, err := q.reap(completionWait{})
-		if err != nil {
-			return errors.Join(cleanupErr, err)
-		}
-		cleanupErr = errors.Join(cleanupErr, releaseErr)
-	}
-
-	closeErr := q.ring.close()
-	releaseFixedBuffers(q.buffers)
-	q.buffers = nil
-	q.files = 0
-	return errors.Join(cleanupErr, closeErr)
-}
-
 func (q *Queue) prepareIO(file *os.File, buffer []byte, offset int64, maxBytes int, operation uint8, flags uint32) (submission, error) {
 	size := len(buffer)
 	if file == nil || size <= 0 || size > maxBytes || offset < 0 {
 		return submission{}, os.ErrInvalid
 	}
+
 	if err := q.checkCapacity(1); err != nil {
 		return submission{}, err
 	}
@@ -232,11 +239,6 @@ func (q *Queue) prepareIO(file *os.File, buffer []byte, offset int64, maxBytes i
 	return fileSubmission(entry, req), nil
 }
 
-func fileSubmission(entry submissionEntry, req *request) submission {
-	entry.fd = int32(req.fd) //nolint:gosec // Linux returns descriptors as nonnegative signed 32-bit integers.
-	return submission{entry: entry, request: req}
-}
-
 func (q *Queue) checkCapacity(count int) error {
 	if count > q.depth-len(q.pending) {
 		return ErrQueueFull
@@ -254,10 +256,12 @@ func (q *Queue) submitOperation(operation Operation) (RequestID, error) {
 	if err := q.checkOpen(); err != nil {
 		return 0, err
 	}
+
 	staged, err := operation.prepare(q, math.MaxInt32)
 	if err != nil {
 		return 0, err
 	}
+
 	id, err := q.submitEntry(staged.entry)
 	if err != nil {
 		if staged.request != nil {
@@ -265,6 +269,7 @@ func (q *Queue) submitOperation(operation Operation) (RequestID, error) {
 		}
 		return 0, err
 	}
+
 	q.track(id, staged.request)
 	return id, nil
 }
@@ -326,16 +331,19 @@ func (q *Queue) reap(wait completionWait) (completionEntry, error, error) {
 		q.cancelID = 0
 		return entry, nil, nil
 	}
+
 	req, found := q.pending[id]
 	if !found {
 		return completionEntry{}, nil, os.NewSyscallError("io_uring completion ID", unix.EIO)
 	}
+
 	delete(q.pending, id)
 	// Fixed requests use the table's resources in place of per-request pins.
 	if req == nil {
 		q.fixedPending--
 		return entry, nil, nil
 	}
+
 	return entry, req.release(), nil
 }
 
@@ -352,12 +360,19 @@ func (r *request) release() error {
 	if r == nil {
 		return nil
 	}
+
 	r.pin.Unpin()
 	activePins.Delete(r)
 	if r.fd < 0 {
 		return nil
 	}
+
 	return os.NewSyscallError("close io_uring file reference", unix.Close(r.fd))
+}
+
+func fileSubmission(entry submissionEntry, req *request) submission {
+	entry.fd = int32(req.fd) //nolint:gosec // Linux returns descriptors as nonnegative signed 32-bit integers.
+	return submission{entry: entry, request: req}
 }
 
 func duplicateRegularFile(file *os.File) (int, error) {
@@ -383,8 +398,10 @@ func duplicateFile(file *os.File) (int, error) {
 		return -1, err
 	}
 
-	var fd int
-	var duplicateErr error
+	var (
+		fd           int
+		duplicateErr error
+	)
 	err = raw.Control(func(source uintptr) {
 		fd, duplicateErr = unix.FcntlInt(source, unix.F_DUPFD_CLOEXEC, 0)
 	})

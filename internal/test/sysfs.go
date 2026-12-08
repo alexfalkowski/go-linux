@@ -27,10 +27,12 @@ func SysBlockIdentity(name string, major, minor uint32) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+
 	numberInfo, err := os.Stat(fmt.Sprintf("/sys/dev/block/%d:%d", major, minor))
 	if err != nil {
 		return false, err
 	}
+
 	return os.SameFile(classInfo, numberInfo), nil
 }
 
@@ -41,6 +43,7 @@ func SysNetworkInterface(name string) (net.Interface, bool, error) {
 	if err != nil {
 		return net.Interface{}, false, err
 	}
+
 	for _, iface := range interfaces {
 		if iface.Name == name {
 			return iface, true, nil

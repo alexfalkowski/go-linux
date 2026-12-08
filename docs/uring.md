@@ -1,4 +1,4 @@
-# Asynchronous file I/O
+# 🔄 Asynchronous file I/O
 
 Use `uring` to keep several positional reads or writes outstanding on regular
 files from a storage worker. Open files with the standard library. Create a
@@ -22,11 +22,17 @@ if completion.Err != nil {
 consume(buffer[:completion.N])
 ```
 
-Submit returns a nonzero request ID after Linux accepts the submission. The
-completion may arrive in any order relative to other requests. With multiple
-requests outstanding, use each completion's ID to select the request and its
-buffer before handling the byte count or error. Wait returns a
-queue error separately from `Completion.Err`, which preserves the operation's
+Match each completion to its buffer by request ID. Completions may arrive out
+of submission order.
+
+```text
+Submissions                   Completions
+SubmitReadAt A -> ID A        First Wait  -> ID B -> use buffer B
+SubmitReadAt B -> ID B        Second Wait -> ID A -> use buffer A
+```
+
+Submit returns a nonzero ID after Linux accepts the request. Wait reports
+queue errors separately from `Completion.Err`, which preserves the operation's
 Linux errno and any error releasing the file reference. A successful short
 transfer reports the actual byte count. Zero bytes can indicate end of file.
 Write completion reports transfer progress. When the workload needs
@@ -57,8 +63,7 @@ submission returns zero and releases any file and buffer acquired for that attem
 Queue depth is between 1 and 32768 and includes unread completions for I/O,
 sync, timeout, and poll requests. Submit at capacity returns `uring.ErrQueueFull`.
 Wait on an empty queue returns `uring.ErrNoPending`. The zero value returns
-`os.ErrInvalid`. Operations on a
-closed queue return `os.ErrClosed`.
+`os.ErrInvalid`. Operations on a closed queue return `os.ErrClosed`.
 
 Calls from multiple goroutines serialize, with cancellation able to submit
 while Wait or Close is blocked.

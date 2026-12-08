@@ -36,6 +36,7 @@ func DropBounding(mask Set) error {
 	if !singleCapability(mask) {
 		return os.NewSyscallError("prctl(PR_CAPBSET_DROP)", os.ErrInvalid)
 	}
+
 	return os.NewSyscallError("prctl(PR_CAPBSET_DROP)", unix.Prctl(unix.PR_CAPBSET_DROP, uintptr(bits.TrailingZeros64(uint64(mask))), 0, 0, 0))
 }
 
@@ -91,5 +92,6 @@ func changeAmbient(mask Set, operation uintptr, name string) error {
 	if !singleCapability(mask) {
 		return os.NewSyscallError(name, os.ErrInvalid)
 	}
+
 	return os.NewSyscallError(name, unix.Prctl(unix.PR_CAP_AMBIENT, operation, uintptr(bits.TrailingZeros64(uint64(mask))), 0, 0))
 }

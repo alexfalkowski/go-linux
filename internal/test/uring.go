@@ -46,10 +46,12 @@ func IOUringWaitEntered(threadID int) bool {
 		if err != nil {
 			return false
 		}
+
 		fields := strings.Fields(string(data))
 		if len(fields) >= 5 && fields[0] == strconv.Itoa(unix.SYS_IO_URING_ENTER) && fields[2] == "0x0" && fields[3] == "0x1" && fields[4] == "0x1" {
 			return true
 		}
+
 		time.Sleep(time.Millisecond)
 	}
 	return false

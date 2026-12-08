@@ -35,14 +35,6 @@ type Reading struct {
 	TimeRunning uint64
 }
 
-// Counter owns one performance event. Its methods are safe for concurrent use.
-// Coordinate sequences such as enable, work, and disable with other users.
-// Use it through a pointer and do not copy it after first use. The zero value
-// reports os.ErrInvalid. After Close, methods report os.ErrClosed.
-type Counter struct {
-	set counterSet
-}
-
 // Open acquires a disabled counter for target. The caller owns the counter
 // and must close it. Invalid target coordinates, a missing event, and unknown
 // flags fail with os.ErrInvalid. Linux syscall errors retain errno identity.
@@ -51,16 +43,27 @@ func Open(target Target, config Config) (*Counter, error) {
 	if err != nil {
 		return nil, os.NewSyscallError("perf_event_open", err)
 	}
+
 	attr, err := config.attributes()
 	if err != nil {
 		return nil, os.NewSyscallError("perf_event_open", err)
 	}
+
 	attr.Bits |= unix.PerfBitDisabled
 	fd, err := openEvent(attr, pid, cpu, -1, unix.PERF_ATTR_SIZE_VER0)
 	if err != nil {
 		return nil, err
 	}
+
 	return &Counter{set: counterSet{descriptors: []int{fd}}}, nil
+}
+
+// Counter owns one performance event. Its methods are safe for concurrent use.
+// Coordinate sequences such as enable, work, and disable with other users.
+// Use it through a pointer and do not copy it after first use. The zero value
+// reports os.ErrInvalid. After Close, methods report os.ErrClosed.
+type Counter struct {
+	set counterSet
 }
 
 // Enable starts or resumes counting, retaining the accumulated value and times.
@@ -88,6 +91,7 @@ func (c *Counter) ID() (uint64, error) {
 	if err := set.stateError(); err != nil {
 		return 0, err
 	}
+
 	return eventID(set.descriptors[0])
 }
 
@@ -99,6 +103,7 @@ func (c *Counter) Read() (Reading, error) {
 	if err := c.set.read(record[:]); err != nil {
 		return Reading{}, err
 	}
+
 	return Reading{
 		Count:       Count{Value: readWord(record[:], 0), ID: readWord(record[:], 3)},
 		TimeEnabled: readWord(record[:], 1),
@@ -114,43 +119,12 @@ func (c *Counter) Close() error {
 
 const wordSize = 8 // All words in a perf read-format record are u64.
 
-func readWord(record []byte, index int) uint64 {
-	return binary.NativeEndian.Uint64(record[index*wordSize:])
-}
-
 // counterSet serializes operations with the one-time release of descriptor
 // numbers. Its membership and ordering are immutable from construction.
 type counterSet struct {
 	descriptors []int
 	mu          sync.Mutex
 	closed      bool
-}
-
-func openEvent(attr unix.PerfEventAttr, pid, cpu, leader int, minimumSize uint32) (int, error) {
-	size := uint32(unsafe.Sizeof(attr))
-	attr.Size = size
-	fd, err := unix.PerfEventOpen(&attr, pid, cpu, leader, unix.PERF_FLAG_FD_CLOEXEC)
-	if err != nil {
-		// Linux writes the supported size on E2BIG. Retry only if the size
-		// preserves all attributes requested by the caller.
-		validSize := attr.Size >= minimumSize && attr.Size < size && attr.Size%wordSize == 0
-		if !errors.Is(err, unix.E2BIG) || !validSize {
-			return -1, os.NewSyscallError("perf_event_open", err)
-		}
-		fd, err = unix.PerfEventOpen(&attr, pid, cpu, leader, unix.PERF_FLAG_FD_CLOEXEC)
-		if err != nil {
-			return -1, os.NewSyscallError("perf_event_open", err)
-		}
-	}
-	return fd, nil
-}
-
-func eventID(fd int) (uint64, error) {
-	id, err := unix.IoctlGetUint64(fd, unix.PERF_EVENT_IOC_ID)
-	if err != nil {
-		return 0, os.NewSyscallError("PERF_EVENT_IOC_ID", err)
-	}
-	return id, nil
 }
 
 // stateError requires the lock.
@@ -171,6 +145,7 @@ func (set *counterSet) control(request uint, flags int) error {
 	if err := set.stateError(); err != nil {
 		return err
 	}
+
 	return os.NewSyscallError("perf_event ioctl", unix.IoctlSetInt(set.descriptors[0], request, flags))
 }
 
@@ -181,12 +156,14 @@ func (set *counterSet) read(record []byte) error {
 	if err := set.stateError(); err != nil {
 		return err
 	}
+
 	for {
 		n, err := unix.Read(set.descriptors[0], record)
 		if err != nil {
 			if errors.Is(err, unix.EINTR) {
 				continue
 			}
+
 			return os.NewSyscallError("perf_event read", err)
 		}
 		if n == 0 {
@@ -206,8 +183,41 @@ func (set *counterSet) close() error {
 	if err := set.stateError(); err != nil {
 		return err
 	}
+
 	set.closed = true
 	return closeEvents(set.descriptors)
+}
+
+func readWord(record []byte, index int) uint64 {
+	return binary.NativeEndian.Uint64(record[index*wordSize:])
+}
+
+func openEvent(attr unix.PerfEventAttr, pid, cpu, leader int, minimumSize uint32) (int, error) {
+	size := uint32(unsafe.Sizeof(attr))
+	attr.Size = size
+	fd, err := unix.PerfEventOpen(&attr, pid, cpu, leader, unix.PERF_FLAG_FD_CLOEXEC)
+	if err != nil {
+		// Linux writes the supported size on E2BIG. Retry only if the size
+		// preserves all attributes requested by the caller.
+		validSize := attr.Size >= minimumSize && attr.Size < size && attr.Size%wordSize == 0
+		if !errors.Is(err, unix.E2BIG) || !validSize {
+			return -1, os.NewSyscallError("perf_event_open", err)
+		}
+
+		fd, err = unix.PerfEventOpen(&attr, pid, cpu, leader, unix.PERF_FLAG_FD_CLOEXEC)
+		if err != nil {
+			return -1, os.NewSyscallError("perf_event_open", err)
+		}
+	}
+	return fd, nil
+}
+
+func eventID(fd int) (uint64, error) {
+	id, err := unix.IoctlGetUint64(fd, unix.PERF_EVENT_IOC_ID)
+	if err != nil {
+		return 0, os.NewSyscallError("PERF_EVENT_IOC_ID", err)
+	}
+	return id, nil
 }
 
 func closeEvents(descriptors []int) error {

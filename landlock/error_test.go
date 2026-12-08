@@ -17,6 +17,7 @@ func TestRestrictRejectsInvalidOptionsBeforePrivilegeChange(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledNet: landlock.BindTCP})
 	blocker := test.SeccompErrnoFilter(t, test.PrctlSyscall, test.ErrPermissionDenied)
@@ -39,6 +40,7 @@ func TestABIDiscoveryPreservesPolicyDenial(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	blocker := test.SeccompErrnoFilter(t, test.LandlockCreateSyscall, test.ErrPermissionDenied)
 	require.NoError(t, blocker.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
@@ -56,6 +58,7 @@ func TestCreationFailureAfterDiscoveryReturnsNoOwner(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.RefuseLandlockCreation(t)
 	before := test.Descriptors(t)
 
@@ -74,6 +77,7 @@ func TestDeniedAddPathClosesTemporaryFile(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
 	file := test.TempFile(t, 0)
@@ -94,6 +98,7 @@ func TestDeniedPortRulePreservesErrno(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledNet: landlock.BindTCP})
 	blocker := test.SeccompErrnoFilter(t, test.LandlockAddSyscall, test.ErrPermissionDenied)
@@ -107,6 +112,7 @@ func TestRestrictPreservesKernelFailureWithoutFallback(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -130,6 +136,7 @@ func TestNoNewPrivilegesFailurePreventsEnforcement(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -148,6 +155,7 @@ func TestExistingNoNewPrivilegesNeedsNoPrctl(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -165,6 +173,7 @@ func TestLayerLimitPreservesExistingPolicy(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -184,6 +193,7 @@ func TestAuditOptionsRetainEnforcement(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})

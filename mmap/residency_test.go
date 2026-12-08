@@ -81,6 +81,7 @@ func TestLockCountsThePartialPageAgainstTheChildLimit(t *testing.T) {
 	if !test.MemoryLockLimitProcess(t, pageSize) {
 		return
 	}
+
 	region := test.Anonymous(t, pageSize+1, mmap.Options{Protection: mmap.Read | mmap.Write})
 	before := test.LockedMemory(t)
 

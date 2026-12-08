@@ -4,7 +4,6 @@ package inotify_test
 
 import (
 	"bytes"
-	"encoding/binary"
 	"math"
 	"os"
 	"testing"
@@ -43,31 +42,17 @@ func TestParsingEmptyBatchesReturnsNoEvents(t *testing.T) {
 
 func TestParsingRejectsMalformedBatchesWithoutReturningAPartialPrefix(t *testing.T) {
 	valid := test.InotifyRecord(inotify.Event{Watch: 1, Mask: inotify.Create, Name: "child"})
-	oversized := bytes.Clone(valid)
-	binary.NativeEndian.PutUint32(oversized[12:16], math.MaxUint32)
-	unterminated := bytes.Clone(valid)
-	copy(unterminated[16:], bytes.Repeat([]byte{'x'}, len(unterminated)-16))
-	badPadding := bytes.Clone(valid)
-	badPadding[len(badPadding)-1] = 'x'
 
-	for _, scenario := range []struct {
-		name  string
-		input []byte
-	}{
-		{name: "short header", input: valid[:15]},
-		{name: "short name", input: valid[:len(valid)-1]},
-		{name: "oversized name", input: oversized},
-		{name: "missing terminator", input: unterminated},
-		{name: "nonzero padding", input: badPadding},
-		{name: "trailing fragment", input: append(bytes.Clone(valid), 1)},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			for _, prefix := range [][]byte{nil, valid} {
-				input := append(bytes.Clone(prefix), scenario.input...)
-				events, err := inotify.ParseEvents(input)
-				require.ErrorIs(t, err, os.ErrInvalid)
-				require.Nil(t, events, "a malformed suffix must not look like a complete batch")
-			}
+	for _, scenario := range test.MalformedInotifyRecords(valid) {
+		t.Run(scenario.Name, func(t *testing.T) {
+			events, err := inotify.ParseEvents(scenario.Record)
+			require.ErrorIs(t, err, os.ErrInvalid)
+			require.Nil(t, events)
+
+			batch := append(bytes.Clone(valid), scenario.Record...)
+			events, err = inotify.ParseEvents(batch)
+			require.ErrorIs(t, err, os.ErrInvalid)
+			require.Nil(t, events, "a malformed suffix must not look like a complete batch")
 		})
 	}
 }

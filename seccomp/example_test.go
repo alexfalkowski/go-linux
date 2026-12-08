@@ -19,6 +19,7 @@ func ExampleNew() {
 		fmt.Println(err)
 		return
 	}
+
 	// Construction is safe in an ordinary caller. Loading is irreversible and
 	// belongs on a locked goroutine in a disposable child during development.
 	filter, err := seccomp.New(architecture, []seccomp.Instruction{
@@ -28,6 +29,7 @@ func ExampleNew() {
 		fmt.Println(err)
 		return
 	}
+
 	fmt.Println(filter != nil)
 	// Output: true
 }
@@ -38,6 +40,7 @@ func ExampleActionAvailable() {
 		fmt.Println(err)
 		return
 	}
+
 	fmt.Println(available)
 	// Output: true
 }

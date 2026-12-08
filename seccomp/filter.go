@@ -59,6 +59,7 @@ func New(architecture Architecture, instructions []Instruction) (*Filter, error)
 		if !validInstruction(instruction, len(instructions)-index-1) {
 			return nil, os.NewSyscallError("seccomp program", os.ErrInvalid)
 		}
+
 		program = append(program, unix.SockFilter{
 			Code: uint16(instruction.Code), Jt: instruction.Jt, Jf: instruction.Jf, K: instruction.K,
 		})

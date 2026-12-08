@@ -19,6 +19,7 @@ func TestMulticastReceptionInPrivateNetworkNamespace(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	listener := test.NetlinkLinkListener(t)
 
 	test.BringLoopbackUp(t)

@@ -52,8 +52,10 @@ func Pidfd(t *testing.T, id int, mode PidfdMode) *os.File {
 func FileFlags(t *testing.T, file *os.File) int {
 	t.Helper()
 
-	var flags int
-	var err error
+	var (
+		flags int
+		err   error
+	)
 	FileControl(t, file, func(fd uintptr) {
 		flags, err = unix.FcntlInt(fd, unix.F_GETFL, 0)
 	})
@@ -86,30 +88,6 @@ func Descriptors(t *testing.T) map[int]string {
 	require.NoError(t, writer.Close())
 
 	return readDescriptors(t)
-}
-
-func readDescriptors(t *testing.T) map[int]string {
-	t.Helper()
-	directory, err := os.Open("/proc/self/fd")
-	require.NoError(t, err)
-	defer func() {
-		require.NoError(t, directory.Close())
-	}()
-
-	entries, err := directory.ReadDir(-1)
-	require.NoError(t, err)
-	result := make(map[int]string, len(entries))
-	for _, entry := range entries {
-		fd, err := strconv.Atoi(entry.Name())
-		require.NoError(t, err)
-		if uintptr(fd) == directory.Fd() {
-			continue
-		}
-		target, err := os.Readlink("/proc/self/fd/" + entry.Name())
-		require.NoError(t, err)
-		result[fd] = target
-	}
-	return result
 }
 
 // NewDescriptor finds the single descriptor acquired since before. The caller
@@ -157,8 +135,10 @@ func FileDescriptor(t *testing.T, file *os.File) int {
 // the original file remains caller-owned. No second os.File owns the duplicate.
 func DuplicateDescriptor(t *testing.T, file *os.File) int {
 	t.Helper()
-	var duplicate int
-	var err error
+	var (
+		duplicate int
+		err       error
+	)
 	FileControl(t, file, func(fd uintptr) {
 		duplicate, err = unix.FcntlInt(fd, unix.F_DUPFD_CLOEXEC, 0)
 	})
@@ -345,4 +325,29 @@ func pidfdFile(t *testing.T, id, flags int) *os.File {
 	fd, err := unix.PidfdOpen(id, flags)
 	require.NoError(t, err)
 	return OwnDescriptor(t, fd, "fixture-pidfd")
+}
+
+func readDescriptors(t *testing.T) map[int]string {
+	t.Helper()
+	directory, err := os.Open("/proc/self/fd")
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, directory.Close())
+	}()
+
+	entries, err := directory.ReadDir(-1)
+	require.NoError(t, err)
+	result := make(map[int]string, len(entries))
+	for _, entry := range entries {
+		fd, err := strconv.Atoi(entry.Name())
+		require.NoError(t, err)
+		if uintptr(fd) == directory.Fd() {
+			continue
+		}
+
+		target, err := os.Readlink("/proc/self/fd/" + entry.Name())
+		require.NoError(t, err)
+		result[fd] = target
+	}
+	return result
 }

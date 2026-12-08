@@ -24,17 +24,6 @@ const MessageArrival NotificationEvent = 1
 // registration through cancellation or by closing a queue descriptor.
 const NotificationRemoved NotificationEvent = 2
 
-// Notification observes a single process-owned queue registration. Close the
-// observation separately from canceling the registration. Methods are safe for
-// concurrent use. Do not copy a Notification after first use. The zero value
-// matches os.ErrInvalid. Methods after Close match os.ErrClosed.
-type Notification struct {
-	file     *os.File
-	mu       sync.Mutex
-	closed   atomic.Bool
-	received bool
-}
-
 // Notify arms one kernel registration and returns its owned observer. Linux
 // allows one registrant per queue across processes and returns EBUSY if one
 // exists. An already queued message does not trigger notification. A send
@@ -57,6 +46,7 @@ func (q *Queue) Notify() (*Notification, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "socket", Path: q.name, Err: err}
 	}
+
 	file := os.NewFile(uintptr(fd), q.name)
 	if err := file.SetReadDeadline(time.Time{}); err != nil {
 		file.Close()
@@ -69,6 +59,7 @@ func (q *Queue) Notify() (*Notification, error) {
 		file.Close()
 		return nil, err
 	}
+
 	return &Notification{file: file}, nil
 }
 
@@ -90,6 +81,33 @@ func (q *Queue) CancelNotification() error {
 	return q.setNotification(nil)
 }
 
+func (q *Queue) setNotification(event *nativeNotification) error {
+	if err := q.acquire(); err != nil {
+		return err
+	}
+	defer q.release()
+	return q.notify(event)
+}
+
+func (q *Queue) notify(event *nativeNotification) error {
+	_, _, errno := unix.Syscall(unix.SYS_MQ_NOTIFY, uintptr(q.fd), uintptr(unsafe.Pointer(event)), 0)
+	if errno != 0 {
+		return &os.PathError{Op: "mq_notify", Path: q.name, Err: errno}
+	}
+	return nil
+}
+
+// Notification observes a single process-owned queue registration. Close the
+// observation separately from canceling the registration. Methods are safe for
+// concurrent use. Do not copy a Notification after first use. The zero value
+// matches os.ErrInvalid. Methods after Close match os.ErrClosed.
+type Notification struct {
+	file     *os.File
+	mu       sync.Mutex
+	closed   atomic.Bool
+	received bool
+}
+
 // Wait reads the outcome. After one outcome is read, further waits return
 // io.EOF. Concurrent waits compete for that outcome. A Go read deadline can
 // expire with os.ErrDeadlineExceeded and permits a subsequent wait. Closing
@@ -109,6 +127,7 @@ func (n *Notification) Wait() (NotificationEvent, error) {
 	if err != nil {
 		return 0, err
 	}
+
 	n.received = true
 	event := NotificationEvent(cookie[notificationCookieSize-1])
 	if count != notificationCookieSize || (event != MessageArrival && event != NotificationRemoved) {
@@ -124,6 +143,7 @@ func (n *Notification) SetReadDeadline(deadline time.Time) error {
 	if err == nil || n.file == nil {
 		return err
 	}
+
 	// Notify establishes polling before returning, leaving close as the only
 	// possible deadline error on an initialized observer.
 	return &os.PathError{Op: "deadline", Path: n.file.Name(), Err: os.ErrClosed}
@@ -136,24 +156,9 @@ func (n *Notification) Close() error {
 	if n.file == nil {
 		return os.ErrInvalid
 	}
+
 	n.closed.Store(true)
 	return n.file.Close()
-}
-
-func (q *Queue) setNotification(event *nativeNotification) error {
-	if err := q.acquire(); err != nil {
-		return err
-	}
-	defer q.release()
-	return q.notify(event)
-}
-
-func (q *Queue) notify(event *nativeNotification) error {
-	_, _, errno := unix.Syscall(unix.SYS_MQ_NOTIFY, uintptr(q.fd), uintptr(unsafe.Pointer(event)), 0)
-	if errno != 0 {
-		return &os.PathError{Op: "mq_notify", Path: q.name, Err: errno}
-	}
-	return nil
 }
 
 const (

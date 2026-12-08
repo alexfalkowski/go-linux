@@ -74,14 +74,21 @@ func TestRouteDecoderPreservesSelectorsAndExtendedTable(t *testing.T) {
 }
 
 func TestRouteDecoderSuppliesExplicitDefaultDestination(t *testing.T) {
-	for _, family := range []route.Family{route.IPv4, route.IPv6} {
-		event, err := route.ParseEvent(test.RouteDefaultRecord(t, family))
-		require.NoError(t, err)
-		require.Equal(t, route.DelRoute, event.Type)
-		require.Equal(t, 0, event.Route.Destination.Bits(), "absent destination is explicit default route")
-		require.True(t, event.Route.Destination.Addr().IsUnspecified(), "default route family address")
-		require.Equal(t, family == route.IPv4, event.Route.Destination.Addr().Is4(), "default route preserves family")
-		require.Equal(t, route.LocalTable, event.Route.Table)
+	for _, scenario := range []struct {
+		name        string
+		family      route.Family
+		destination string
+	}{
+		{name: "IPv4", family: route.IPv4, destination: "0.0.0.0/0"},
+		{name: "IPv6", family: route.IPv6, destination: "::/0"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			event, err := route.ParseEvent(test.RouteDefaultRecord(t, scenario.family))
+			require.NoError(t, err)
+			require.Equal(t, route.DelRoute, event.Type)
+			require.Equal(t, netip.MustParsePrefix(scenario.destination), event.Route.Destination)
+			require.Equal(t, route.LocalTable, event.Route.Table)
+		})
 	}
 }
 
@@ -158,15 +165,17 @@ func TestNeighborDecoderPreservesStateAndOpaqueAttributes(t *testing.T) {
 
 	entry, err := route.ParseNeighbor(message)
 	require.NoError(t, err)
-	require.Equal(t, netip.MustParseAddr("2001:db8::2"), entry.Address)
-	require.EqualValues(t, []byte{2, 1, 0, 0, 0, 1}, entry.HardwareAddr)
-	require.Equal(t, 42, entry.Index)
-	require.Equal(t, route.NeighborStale|1<<15, entry.State)
-	require.Equal(t, route.NeighborExternalLearned|test.RouteStickyNeighborFlag, entry.Flags)
-	require.EqualValues(t, 1<<31|1, entry.ExtendedFlags)
-	require.Equal(t, route.Unicast, entry.Type)
-	require.Equal(t, route.StaticProtocol, entry.Protocol)
-	require.Equal(t, attributes, entry.Attributes)
+	require.Equal(t, route.Neighbor{
+		Address:       netip.MustParseAddr("2001:db8::2"),
+		HardwareAddr:  net.HardwareAddr{2, 1, 0, 0, 0, 1},
+		Index:         42,
+		State:         route.NeighborStale | 1<<15,
+		Flags:         route.NeighborExternalLearned | test.RouteStickyNeighborFlag,
+		ExtendedFlags: 1<<31 | 1,
+		Type:          route.Unicast,
+		Protocol:      route.StaticProtocol,
+		Attributes:    attributes,
+	}, entry)
 }
 
 func TestRuleDecoderPreservesSelectorsAndOpaqueAttributes(t *testing.T) {
@@ -174,20 +183,27 @@ func TestRuleDecoderPreservesSelectorsAndOpaqueAttributes(t *testing.T) {
 
 	rule, err := route.ParseRule(message)
 	require.NoError(t, err)
-	require.Equal(t, route.IPv4, rule.Family)
-	require.Equal(t, route.Table(1001), rule.Table)
-	require.EqualValues(t, 42, rule.Priority)
-	require.EqualValues(t, 250, rule.Action)
-	require.Equal(t, route.RuleInvert|1<<31, rule.Flags)
-	require.Equal(t, route.StaticProtocol, rule.Protocol)
-	require.Equal(t, route.RuleSelector{
-		Source: netip.MustParsePrefix("192.0.0.0/16"), Destination: netip.MustParsePrefix("198.51.100.0/24"),
-		InputInterface: "fixture0", OutputInterface: "fixture1", MarkMask: 0xff00, TOS: 8, IPProtocol: test.RouteUDPProtocol,
-		UIDRange:         &route.RuleUIDRange{Start: 0, End: 1000},
-		SourcePorts:      route.RulePortRange{Start: 1000, End: 2000},
-		DestinationPorts: route.RulePortRange{Start: 512, End: 512, Mask: 0xfff0},
-	}, rule.Selector)
-	require.Equal(t, attributes, rule.Attributes)
+	require.Equal(t, route.Rule{
+		Family:     route.IPv4,
+		Table:      1001,
+		Priority:   42,
+		Action:     250,
+		Flags:      route.RuleInvert | 1<<31,
+		Protocol:   route.StaticProtocol,
+		Attributes: attributes,
+		Selector: route.RuleSelector{
+			Source:           netip.MustParsePrefix("192.0.0.0/16"),
+			Destination:      netip.MustParsePrefix("198.51.100.0/24"),
+			InputInterface:   "fixture0",
+			OutputInterface:  "fixture1",
+			MarkMask:         0xff00,
+			TOS:              8,
+			IPProtocol:       test.RouteUDPProtocol,
+			UIDRange:         &route.RuleUIDRange{Start: 0, End: 1000},
+			SourcePorts:      route.RulePortRange{Start: 1000, End: 2000},
+			DestinationPorts: route.RulePortRange{Start: 512, End: 512, Mask: 0xfff0},
+		},
+	}, rule)
 }
 
 func TestNeighborAndRuleDecodersRejectMalformedRecords(t *testing.T) {

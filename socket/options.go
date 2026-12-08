@@ -38,13 +38,6 @@ func (c *Conn) DisablePassCredentials() error {
 	return c.setPassCredentials(optionDisabled)
 }
 
-func (c *Conn) setPassCredentials(value int) error {
-	if c.family != unix.AF_UNIX {
-		return socketError("setsockopt", os.ErrInvalid)
-	}
-	return c.setOption(unix.SOL_SOCKET, unix.SO_PASSCRED, value)
-}
-
 // PeerCredentials reads SO_PEERCRED on connected Unix pairs. Credentials are
 // captured at socketpair creation, not refreshed for later changes or senders.
 // Unconnected sockets retain Linux's result; other families match os.ErrInvalid.
@@ -62,6 +55,7 @@ func (c *Conn) PeerCredentials() (Credentials, error) {
 	if err != nil {
 		return Credentials{}, err
 	}
+
 	return Credentials{PID: credentials.Pid, UID: credentials.Uid, GID: credentials.Gid}, nil
 }
 
@@ -113,10 +107,19 @@ func (c *Conn) LeaveGroup(group uint32) error {
 	return c.membership(unix.NETLINK_DROP_MEMBERSHIP, group)
 }
 
+func (c *Conn) setPassCredentials(value int) error {
+	if c.family != unix.AF_UNIX {
+		return socketError("setsockopt", os.ErrInvalid)
+	}
+
+	return c.setOption(unix.SOL_SOCKET, unix.SO_PASSCRED, value)
+}
+
 func (c *Conn) setBuffer(option, bytes int) error {
 	if bytes <= 0 || uint64(bytes) > 1<<31-1 {
 		return socketError("setsockopt", os.ErrInvalid)
 	}
+
 	return c.setOption(unix.SOL_SOCKET, option, bytes)
 }
 
@@ -130,6 +133,7 @@ func (c *Conn) netlinkOption(option, value int) error {
 	if c.family != unix.AF_NETLINK {
 		return socketError("setsockopt", os.ErrInvalid)
 	}
+
 	return c.setOption(unix.SOL_NETLINK, option, value)
 }
 
@@ -138,5 +142,6 @@ func (c *Conn) membership(option int, group uint32) error {
 	if c.family != unix.AF_NETLINK || invalidGroup {
 		return socketError("setsockopt", os.ErrInvalid)
 	}
+
 	return c.setOption(unix.SOL_NETLINK, option, int(group))
 }

@@ -18,6 +18,7 @@ func TestRestrictSetsNoNewPrivilegesFromZero(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -37,6 +38,7 @@ func TestRestrictWithoutEitherAuthorityPreservesUnrestrictedState(t *testing.T) 
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -57,6 +59,7 @@ func TestCapabilityAuthorizedRestrictLeavesNoNewPrivilegesUnset(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -75,6 +78,7 @@ func TestAllThreadsPropagatesNoNewPrivilegesFromZero(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	probePrivileges := test.NoNewPrivilegesThread(t)

@@ -30,20 +30,24 @@ func Request(kind Type, description string, destination RingID) (KeyID, error) {
 	if kind == "" || destination < 0 {
 		return 0, os.ErrInvalid
 	}
+
 	typeName, err := unix.BytePtrFromString(string(kind))
 	if err != nil {
 		return 0, os.ErrInvalid
 	}
+
 	name, err := unix.BytePtrFromString(description)
 	if err != nil {
 		return 0, os.ErrInvalid
 	}
+
 	// x/sys's RequestKey always passes a nonnull callout pointer, including
 	// for an empty string. A null pointer keeps construction disabled.
 	id, _, errno := unix.Syscall6(unix.SYS_REQUEST_KEY, uintptr(unsafe.Pointer(typeName)), uintptr(unsafe.Pointer(name)), 0, uintptr(destination), 0, 0)
 	if errno != 0 {
 		return 0, os.NewSyscallError("request_key", errno)
 	}
+
 	return KeyID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
 }
 
@@ -68,11 +72,31 @@ func RequestWithCallout(kind Type, description, callout string, destination Ring
 	if destination < 0 || !validKeyName(kind, description) || !validCallout {
 		return 0, os.ErrInvalid
 	}
+
 	id, err := unix.RequestKey(string(kind), description, callout, int(destination))
 	if err != nil {
 		return 0, os.NewSyscallError("request_key", err)
 	}
+
 	return KeyID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
+}
+
+// DefaultRequestDestination reads the calling OS thread's destination policy.
+func DefaultRequestDestination() (RequestDestination, error) {
+	return requestDestination(unix.KEY_REQKEY_DEFL_NO_CHANGE)
+}
+
+// SetDefaultRequestDestination sets and returns the previous destination
+// policy of the calling OS thread. It also applies to implicit kernel requests
+// on that thread. Setting [RequestThread] or [RequestProcess] can create the
+// corresponding ring. Use a locked OS thread for changes and later requests.
+func SetDefaultRequestDestination(destination RequestDestination) (RequestDestination, error) {
+	switch destination {
+	case RequestDefault, RequestThread, RequestProcess, RequestSession, RequestUser, RequestUserSession, RequestOriginalDestination:
+		return requestDestination(int(destination))
+	default:
+		return RequestDefault, os.ErrInvalid
+	}
 }
 
 // RequestDestination controls where Linux caches a newly constructed key
@@ -107,28 +131,11 @@ const RequestUserSession RequestDestination = unix.KEY_REQKEY_DEFL_USER_SESSION_
 // thread, process, session, and user-session fallback order.
 const RequestOriginalDestination RequestDestination = unix.KEY_REQKEY_DEFL_REQUESTOR_KEYRING
 
-// DefaultRequestDestination reads the calling OS thread's destination policy.
-func DefaultRequestDestination() (RequestDestination, error) {
-	return requestDestination(unix.KEY_REQKEY_DEFL_NO_CHANGE)
-}
-
-// SetDefaultRequestDestination sets and returns the previous destination
-// policy of the calling OS thread. It also applies to implicit kernel requests
-// on that thread. Setting [RequestThread] or [RequestProcess] can create the
-// corresponding ring. Use a locked OS thread for changes and later requests.
-func SetDefaultRequestDestination(destination RequestDestination) (RequestDestination, error) {
-	switch destination {
-	case RequestDefault, RequestThread, RequestProcess, RequestSession, RequestUser, RequestUserSession, RequestOriginalDestination:
-		return requestDestination(int(destination))
-	default:
-		return RequestDefault, os.ErrInvalid
-	}
-}
-
 func requestDestination(mode int) (RequestDestination, error) {
 	previous, err := unix.KeyctlInt(unix.KEYCTL_SET_REQKEY_KEYRING, mode, 0, 0, 0)
 	if err != nil {
 		return RequestDefault, os.NewSyscallError("keyctl set request destination", err)
 	}
+
 	return RequestDestination(previous), nil //nolint:gosec // The kernel returns a small KEY_REQKEY_DEFL value.
 }

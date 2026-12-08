@@ -123,6 +123,7 @@ func TestBackwardClockChangesDoNotInventExpirationsOrEOF(t *testing.T) {
 				if n != len(record) {
 					return 0, err
 				}
+
 				return binary.NativeEndian.Uint64(record[:]), err
 			},
 		},

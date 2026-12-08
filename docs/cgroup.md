@@ -1,4 +1,4 @@
-# Cgroup v2
+# 🎛️ Cgroup v2
 
 `cgroup` opens an explicitly chosen v2 hierarchy root or delegated subtree. It provides owned group handles, atomic command placement, process membership, subtree freezing and termination, CPU bandwidth and weight, memory and swap controls, task limits and observations, per-device I/O controls, cpuset placement, and HugeTLB, RDMA, miscellaneous resource, and device-memory controls. It targets Linux 7.0+.
 

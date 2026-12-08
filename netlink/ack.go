@@ -58,6 +58,30 @@ type Acknowledgement struct {
 	Code syscall.Errno
 }
 
+func (a *Acknowledgement) decodeAttributes() error {
+	for _, attribute := range a.Attributes {
+		switch attribute.ID() {
+		case unix.NLMSGERR_ATTR_MSG:
+			text, err := attribute.String()
+			if err != nil {
+				return err
+			}
+
+			a.Text = text
+		case unix.NLMSGERR_ATTR_OFFS:
+			offset, err := attribute.Uint32()
+			if err != nil {
+				return err
+			}
+
+			a.Offset = &offset
+		case unix.NLMSGERR_ATTR_COOKIE:
+			a.Cookie = attribute.Data
+		}
+	}
+	return nil
+}
+
 // Error is a negative kernel acknowledgement with its extended diagnostics.
 // Use errors.Is for errno and errors.As for *Error. Diagnostic text is not stable.
 type Error struct {
@@ -70,6 +94,7 @@ func (e *Error) Error() string {
 	if e.Acknowledgement.Text != "" {
 		return fmt.Sprintf("netlink: %s: %s", e.Acknowledgement.Code, e.Acknowledgement.Text)
 	}
+
 	return "netlink: " + e.Acknowledgement.Code.Error()
 }
 
@@ -95,6 +120,7 @@ func parseAcknowledgement(message Message) (Acknowledgement, error) {
 	if err != nil {
 		return Acknowledgement{}, err
 	}
+
 	ack.Request = request
 
 	if message.Header.Flags&AckTLVs != 0 {
@@ -102,6 +128,7 @@ func parseAcknowledgement(message Message) (Acknowledgement, error) {
 		if err != nil {
 			return Acknowledgement{}, err
 		}
+
 		ack.Attributes = attributes
 		if err := ack.decodeAttributes(); err != nil {
 			return Acknowledgement{}, err
@@ -110,48 +137,31 @@ func parseAcknowledgement(message Message) (Acknowledgement, error) {
 	return ack, nil
 }
 
-func (a *Acknowledgement) decodeAttributes() error {
-	for _, attribute := range a.Attributes {
-		switch attribute.ID() {
-		case unix.NLMSGERR_ATTR_MSG:
-			text, err := attribute.String()
-			if err != nil {
-				return err
-			}
-			a.Text = text
-		case unix.NLMSGERR_ATTR_OFFS:
-			offset, err := attribute.Uint32()
-			if err != nil {
-				return err
-			}
-			a.Offset = &offset
-		case unix.NLMSGERR_ATTR_COOKIE:
-			a.Cookie = attribute.Data
-		}
-	}
-	return nil
-}
-
 func acknowledgementOffset(message Message, status int32) (int, *Header, error) {
 	if message.Header.Type == Done {
 		return 4, nil, nil
 	}
+
 	data := message.Data
 	if len(data) < 4+unix.NLMSG_HDRLEN {
 		return 0, nil, ErrMalformed
 	}
+
 	length := uint64(binary.NativeEndian.Uint32(data[4:]))
 	if length < unix.NLMSG_HDRLEN {
 		return 0, nil, ErrMalformed
 	}
+
 	header := parseHeader(data[4:])
 	if status == 0 || message.Header.Flags&Capped != 0 {
 		return 4 + unix.NLMSG_HDRLEN, &header, nil
 	}
+
 	available := uint64(len(data)) - 4
 	if length > available {
 		return 0, nil, ErrMalformed
 	}
+
 	offset := 4 + align(int(length)) //nolint:gosec // Length is bounded by the available Go slice.
 	if offset > len(data) {
 		return 0, nil, ErrMalformed

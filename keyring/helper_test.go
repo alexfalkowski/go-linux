@@ -17,6 +17,7 @@ func TestRequestCalloutUsesExplicitDestination(t *testing.T) {
 	if !test.RequestKeyProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	destination, err := session.New("workload")
@@ -48,6 +49,7 @@ func TestEmptyCalloutConstructsInThreadDefault(t *testing.T) {
 	if !test.RequestKeyProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	current, err := keyring.DefaultRequestDestination()
@@ -75,6 +77,7 @@ func TestRequestHelperCanReleaseAndReassumeAuthority(t *testing.T) {
 	if !test.RequestKeyProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	key, err := keyring.RequestWithCallout(keyring.User, "go-linux-keyring-fixture-authority", "release", session)
@@ -88,6 +91,7 @@ func TestRejectedRequestCachesErrnoUntilExpiry(t *testing.T) {
 	if !test.RequestKeyProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	const name = "go-linux-keyring-fixture-rejected"
@@ -110,6 +114,7 @@ func TestNegatedRequestCachesNoKeyUntilExpiry(t *testing.T) {
 	if !test.RequestKeyProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	const name = "go-linux-keyring-fixture-negated"

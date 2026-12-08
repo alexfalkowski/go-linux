@@ -38,6 +38,7 @@ func New(class Class) (*Group, error) {
 		file.Close()
 		return nil, err
 	}
+
 	return &Group{file: file, class: class}, nil
 }
 
@@ -84,6 +85,7 @@ func (g *Group) Flush(scope MarkFlags) error {
 	if scope != 0 && scope != Mount && scope != Filesystem {
 		return &os.PathError{Op: "fanotify_mark", Path: "fanotify", Err: os.ErrInvalid}
 	}
+
 	return g.applyMark("", 0, uint(scope)|unix.FAN_MARK_FLUSH)
 }
 
@@ -110,6 +112,7 @@ func (g *Group) ReadEvents(p []byte) ([]*Event, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return g.decode(p[:n])
 }
 
@@ -155,6 +158,7 @@ func (g *Group) SetReadDeadline(deadline time.Time) error {
 	if err == nil || g.file == nil {
 		return err
 	}
+
 	return &os.PathError{Op: "deadline", Path: "fanotify", Err: os.ErrClosed}
 }
 
@@ -177,9 +181,11 @@ func (g *Group) mark(path string, mask Mask, flags MarkFlags, operation uint) er
 		// This path-only operation must not accidentally select that mode.
 		return &os.PathError{Op: "fanotify_mark", Path: path, Err: unix.ENOENT}
 	}
+
 	if _, err := unix.BytePtrFromString(path); err != nil {
 		return &os.PathError{Op: "fanotify_mark", Path: path, Err: os.ErrInvalid}
 	}
+
 	return g.applyMark(path, mask, uint(flags)|operation)
 }
 

@@ -20,6 +20,7 @@ func TestCopyResolvesFaultWithRegistrationIdentity(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, 3*page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, features)
@@ -58,6 +59,7 @@ func TestZeroWithDeferredWakeResumesWriter(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -65,7 +67,7 @@ func TestZeroWithDeferredWakeResumesWriter(t *testing.T) {
 	require.NoError(t, err)
 
 	data := region.Bytes()
-	write := test.StartFault(t, handler, func() error { return faultaccess.WriteByte(&data[17], 'x') })
+	write := test.StartFaultWrite(t, handler, &data[17], 'x')
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 	require.Same(t, registration, event.Registration)
@@ -88,6 +90,7 @@ func TestClosingHandlerReleasesFaultWithoutUnmapping(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -95,7 +98,7 @@ func TestClosingHandlerReleasesFaultWithoutUnmapping(t *testing.T) {
 	require.NoError(t, err)
 
 	data := region.Bytes()
-	read := test.StartFault(t, handler, func() byte { return faultaccess.ReadByte(&data[0]) })
+	read := test.StartFaultRead(t, handler, &data[0])
 	_, err = handler.ReadEvent()
 	require.NoError(t, err)
 
@@ -110,6 +113,7 @@ func TestFaultingProcessCanExitWithPendingFault(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -117,7 +121,7 @@ func TestFaultingProcessCanExitWithPendingFault(t *testing.T) {
 	require.NoError(t, err)
 
 	data := region.Bytes()
-	_ = test.StartFault(t, handler, func() byte { return faultaccess.ReadByte(&data[0]) })
+	_ = test.StartFaultRead(t, handler, &data[0])
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 	require.Same(t, registration, event.Registration)
@@ -130,6 +134,7 @@ func TestUnregisterReleasesFaultAndRetiresToken(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -137,7 +142,7 @@ func TestUnregisterReleasesFaultAndRetiresToken(t *testing.T) {
 	require.NoError(t, err)
 
 	data := region.Bytes()
-	read := test.StartFault(t, handler, func() byte { return faultaccess.ReadByte(&data[0]) })
+	read := test.StartFaultRead(t, handler, &data[0])
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 
@@ -155,6 +160,7 @@ func TestCopyRejectsRegisteredSourceAndAllowsRecovery(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, 2*page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -162,7 +168,7 @@ func TestCopyRejectsRegisteredSourceAndAllowsRecovery(t *testing.T) {
 	require.NoError(t, err)
 
 	data := region.Bytes()
-	read := test.StartFault(t, handler, func() byte { return faultaccess.ReadByte(&data[0]) })
+	read := test.StartFaultRead(t, handler, &data[0])
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 
@@ -179,6 +185,7 @@ func TestResolverCanCollectWhileWorkerIsFaulted(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	runtime.GOMAXPROCS(1)
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
@@ -187,7 +194,7 @@ func TestResolverCanCollectWhileWorkerIsFaulted(t *testing.T) {
 	require.NoError(t, err)
 
 	data := region.Bytes()
-	read := test.StartFault(t, handler, func() byte { return faultaccess.ReadByte(&data[0]) })
+	read := test.StartFaultRead(t, handler, &data[0])
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 

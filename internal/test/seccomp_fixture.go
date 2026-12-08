@@ -38,6 +38,7 @@ func SeccompProcess(t *testing.T) bool {
 	if os.Args[len(os.Args)-1] == marker {
 		return true
 	}
+
 	ctx, command := Command(t, t.Name(), "-test.v", "--", marker)
 	output, err := command.CombinedOutput()
 	require.NoError(t, ctx.Err(), "seccomp scenario exceeded its time bound")
@@ -102,6 +103,7 @@ func NoNewPrivilegesThread(t *testing.T) func() bool {
 					result <- ReadResult[bool]{Err: err}
 					continue
 				}
+
 				result <- ReadResult[bool]{Value: value != 0}
 			case <-release:
 				return

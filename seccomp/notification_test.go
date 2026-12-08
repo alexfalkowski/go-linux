@@ -16,6 +16,7 @@ func TestListenRejectsAllThreadsBeforeChangingPolicy(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompSyscallFilter(t, test.ProcessGroupSyscall, uint32(seccomp.Notify))
 	before := test.NoNewPrivileges(t)
@@ -32,6 +33,7 @@ func TestLoadRejectsNotifyBeforeChangingPolicy(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompSyscallFilter(t, test.ProcessGroupSyscall, uint32(seccomp.Notify))
 	before := test.NoNewPrivileges(t)
@@ -67,6 +69,7 @@ func TestListenerOwnsACloseOnExecDescriptor(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompSyscallFilter(t, test.ProcessGroupSyscall, uint32(seccomp.Notify))
 	before := test.Descriptors(t)
@@ -84,6 +87,7 @@ func TestListenReturnsWithFcntlNotifications(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompSyscallFilter(t, test.FcntlSyscall, uint32(seccomp.Notify))
 	options := seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}
@@ -97,6 +101,7 @@ func TestListenDoesNotRetainASecondListenerOnFailure(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompSyscallFilter(t, test.ProcessGroupSyscall, uint32(seccomp.Notify))
 	options := seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}
@@ -117,6 +122,7 @@ func TestNotificationPreservesSyscallDataAndReturnsSyntheticValue(t *testing.T) 
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationTarget(t)
 	architecture, err := seccomp.NativeArchitecture()
 	require.NoError(t, err)
@@ -144,6 +150,7 @@ func TestNotificationReturnsSyntheticErrno(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationTarget(t)
 	target.Call(t)
 	request, err := listener.Receive()
@@ -158,6 +165,7 @@ func TestNotificationContinueExecutesTheOriginalSyscall(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationTarget(t)
 	group, err := test.ProcessGroup(target.Command.Process.Pid)
 	require.NoError(t, err)
@@ -176,6 +184,7 @@ func TestNotificationRejectsInvalidResponsesWithoutAnswering(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationTarget(t)
 	target.Call(t)
 	request, err := listener.Receive()
@@ -196,6 +205,7 @@ func TestTargetExitInvalidatesNotificationID(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationTarget(t)
 	target.Call(t)
 	request, err := listener.Receive()
@@ -216,6 +226,7 @@ func TestClosingListenerDischargesPendingAndFutureNotifications(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	t.Run("pending", func(t *testing.T) {
 		listener, target := test.StartNotificationTarget(t)
 		target.Call(t)
@@ -245,6 +256,7 @@ func TestCloseDoesNotInterruptAnInFlightReceive(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationTarget(t)
 	received := test.StartNotificationReceive(t, listener)
 
@@ -261,6 +273,7 @@ func TestDeferredCloseReleasesTargetAfterReceive(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationTarget(t)
 	received := test.StartNotificationReceive(t, listener)
 

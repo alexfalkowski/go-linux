@@ -65,28 +65,6 @@ const (
 	maxNeighborHardwareAddr = 32 // MAX_ADDR_LEN in the Linux netdevice UAPI
 )
 
-// Neighbor is an IPv4 ARP or IPv6 NDP entry observed in a dump or notification.
-type Neighbor struct {
-	// Address is the unzoned protocol address of the neighbor.
-	Address netip.Addr
-	// HardwareAddr is the link-layer address, or nil if unreported.
-	HardwareAddr net.HardwareAddr
-	// Attributes preserves all attributes, including unknown and nested data.
-	Attributes []netlink.Attribute
-	// Index identifies the interface. A proxy entry can have index zero.
-	Index int
-	// ExtendedFlags preserves all NDA_FLAGS_EXT bits, or zero when absent.
-	ExtendedFlags uint32
-	// State preserves known and unknown reachability-state bits.
-	State NeighborState
-	// Flags preserves all fixed-header bits.
-	Flags NeighborFlags
-	// Type preserves the Linux RTN_* value from the fixed header.
-	Type RouteType
-	// Protocol identifies the installer, or zero when absent.
-	Protocol Protocol
-}
-
 // ParseNeighbor decodes RTM_NEWNEIGH or RTM_DELNEIGH for IPv4 or IPv6.
 // It also accepts records returned by a proxy neighbor query or dump.
 // Returned attribute and hardware address bytes borrow message.Data.
@@ -121,6 +99,28 @@ func ParseNeighbor(message netlink.Message) (Neighbor, error) {
 	return neighbor, nil
 }
 
+// Neighbor is an IPv4 ARP or IPv6 NDP entry observed in a dump or notification.
+type Neighbor struct {
+	// Address is the unzoned protocol address of the neighbor.
+	Address netip.Addr
+	// HardwareAddr is the link-layer address, or nil if unreported.
+	HardwareAddr net.HardwareAddr
+	// Attributes preserves all attributes, including unknown and nested data.
+	Attributes []netlink.Attribute
+	// Index identifies the interface. A proxy entry can have index zero.
+	Index int
+	// ExtendedFlags preserves all NDA_FLAGS_EXT bits, or zero when absent.
+	ExtendedFlags uint32
+	// State preserves known and unknown reachability-state bits.
+	State NeighborState
+	// Flags preserves all fixed-header bits.
+	Flags NeighborFlags
+	// Type preserves the Linux RTN_* value from the fixed header.
+	Type RouteType
+	// Protocol identifies the installer, or zero when absent.
+	Protocol Protocol
+}
+
 func (n *Neighbor) decodeAttributes(family Family) error {
 	for _, attribute := range n.Attributes {
 		var err error
@@ -131,6 +131,7 @@ func (n *Neighbor) decodeAttributes(family Family) error {
 			if len(attribute.Data) > maxNeighborHardwareAddr {
 				return netlink.ErrMalformed
 			}
+
 			n.HardwareAddr = attribute.Data
 		case neighborProtocol:
 			n.Protocol, err = parseByte[Protocol](attribute.Data)
@@ -145,6 +146,23 @@ func (n *Neighbor) decodeAttributes(family Family) error {
 		return netlink.ErrMalformed
 	}
 	return nil
+}
+
+// NeighborConfig describes a regular neighbor entry to add or change.
+type NeighborConfig struct {
+	// Address selects an unzoned IPv4 or IPv6 neighbor.
+	Address netip.Addr
+	// HardwareAddr supplies the device-specific link-layer address.
+	// An empty address omits the attribute and leaves resolution to Linux.
+	HardwareAddr net.HardwareAddr
+	// Index must identify a positive interface in the connection's namespace.
+	Index int
+	// State selects a single NUD_* state. Zero selects NeighborNone.
+	State NeighborState
+	// Flags accepts NeighborExternalLearned and NeighborRouter.
+	Flags NeighborFlags
+	// Protocol optionally identifies the installer. Zero omits the attribute.
+	Protocol Protocol
 }
 
 // Neighbors dumps the ordinary neighbor cache for exactly one IP family in the
@@ -165,25 +183,9 @@ func (c *Conn) Neighbors(family Family) ([]Neighbor, error) {
 		if message.Header.Type != unix.RTM_NEWNEIGH || len(message.Data) == 0 || Family(message.Data[0]) != family {
 			return Neighbor{}, netlink.ErrUnexpectedReply
 		}
+
 		return ParseNeighbor(message)
 	})
-}
-
-// NeighborConfig describes a regular neighbor entry to add or change.
-type NeighborConfig struct {
-	// Address selects an unzoned IPv4 or IPv6 neighbor.
-	Address netip.Addr
-	// HardwareAddr supplies the device-specific link-layer address.
-	// An empty address omits the attribute and leaves resolution to Linux.
-	HardwareAddr net.HardwareAddr
-	// Index must identify a positive interface in the connection's namespace.
-	Index int
-	// State selects a single NUD_* state. Zero selects NeighborNone.
-	State NeighborState
-	// Flags accepts NeighborExternalLearned and NeighborRouter.
-	Flags NeighborFlags
-	// Protocol optionally identifies the installer. Zero omits the attribute.
-	Protocol Protocol
 }
 
 // AddNeighbor requests exclusive creation for the address and interface.
@@ -216,6 +218,7 @@ func (c *Conn) DeleteNeighbor(index int, address netip.Addr) error {
 	if err != nil {
 		return err
 	}
+
 	return c.execute(unix.RTM_DELNEIGH, 0, data)
 }
 
@@ -249,6 +252,7 @@ func (c *Conn) setNeighbor(config NeighborConfig, flags netlink.Flags) error {
 	if err != nil {
 		return err
 	}
+
 	return c.execute(unix.RTM_NEWNEIGH, flags, data)
 }
 

@@ -15,6 +15,7 @@ func TestPerfOpenDenialSkipsOnlyOptionalVerification(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.RecordChildCoverage(t)
 	test.LockThread()
 	filter := test.SeccompErrnoFilter(t, test.PerfEventOpenSyscall, test.ErrPermissionDenied)

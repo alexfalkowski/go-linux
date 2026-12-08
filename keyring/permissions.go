@@ -55,6 +55,7 @@ func (key KeyID) SetPermissions(permissions Permissions) error {
 	if key <= 0 || rights&^AllRights != 0 {
 		return os.ErrInvalid
 	}
+
 	mask := uint32(permissions.Possessor)<<24 | uint32(permissions.Owner)<<16 |
 		uint32(permissions.Group)<<8 | uint32(permissions.Other)
 	err := unix.KeyctlSetperm(int(key), mask)
@@ -71,6 +72,7 @@ func (key KeyID) ChangeOwner(uid, gid uint32) error {
 	if key <= 0 {
 		return os.ErrInvalid
 	}
+
 	_, err := unix.KeyctlInt(unix.KEYCTL_CHOWN, int(key), int(uid), int(gid), 0)
 	return os.NewSyscallError("keyctl change owner", err)
 }

@@ -140,12 +140,21 @@ func TestUnknownResourcePreservesEINVAL(t *testing.T) {
 }
 
 func TestExplicitProcessIDRejectsInvalidTargets(t *testing.T) {
-	for _, process := range []rlimit.ProcessID{0, -1, math.MaxInt32 + 1} {
-		_, err := process.Get(rlimit.CoreSize)
-		require.ErrorIs(t, err, os.ErrInvalid, "PID %d", process)
+	for _, scenario := range []struct {
+		name    string
+		process rlimit.ProcessID
+	}{
+		{name: "zero"},
+		{name: "negative", process: -1},
+		{name: "outside native range", process: math.MaxInt32 + 1},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			_, err := scenario.process.Get(rlimit.CoreSize)
+			require.ErrorIs(t, err, os.ErrInvalid)
 
-		_, err = process.Swap(rlimit.CoreSize, rlimit.Limits{})
-		require.ErrorIs(t, err, os.ErrInvalid, "PID %d", process)
+			_, err = scenario.process.Swap(rlimit.CoreSize, rlimit.Limits{})
+			require.ErrorIs(t, err, os.ErrInvalid)
+		})
 	}
 }
 
@@ -191,6 +200,7 @@ func TestHardLimitCannotBeRaisedWithoutPrivilege(t *testing.T) {
 	if !test.LimitProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	require.NoError(t, capability.SetCurrent(capability.Sets{}))
 
@@ -210,6 +220,7 @@ func TestHardLimitAcceptsUnsignedValuesAndUnlimitedWithPrivilege(t *testing.T) {
 	if !test.LimitProcess(t) {
 		return
 	}
+
 	_, err := rlimit.Swap(rlimit.CoreSize, rlimit.Limits{})
 	require.NoError(t, err)
 

@@ -65,89 +65,26 @@ const lifecycleEvents = ForkEvents | RemapEvents | RemoveEvents | UnmapEvents
 // Operations is a Linux ioctl availability mask. Unnamed kernel bits are preserved.
 type Operations uint64
 
-// OpRegister and OpUnregister describe handler operations. OpWake, OpCopy,
-// and OpZero describe resolution operations reported for a registration.
-const (
-	OpRegister Operations = 1 << iota
-	OpUnregister
-	OpWake
-	OpCopy
-	OpZero
-)
+// OpRegister reports that the handler can register ranges for fault handling.
+const OpRegister Operations = 1 << 0
+
+// OpUnregister reports that the handler can remove registrations.
+const OpUnregister Operations = 1 << 1
+
+// OpWake reports that a registration can wake faulting threads.
+const OpWake Operations = 1 << 2
+
+// OpCopy reports that a registration can resolve a fault by copying a page.
+const OpCopy Operations = 1 << 3
+
+// OpZero reports that a registration can resolve a fault with a zero-filled page.
+const OpZero Operations = 1 << 4
 
 // OpWriteProtect reports that a registration can set and clear write protection.
 const OpWriteProtect Operations = 1 << 6
 
 // OpContinue reports that a registration can map existing backing pages.
 const OpContinue Operations = 1 << 7
-
-// Capabilities reports the kernel's available features and handler operations.
-// Available features include ones that were not requested or that New cannot enable.
-type Capabilities struct {
-	Features   Features
-	Operations Operations
-}
-
-// Handler owns a user-mode-only userfaultfd. Its methods are safe for
-// concurrent use. Readers compete for events. Do not copy a Handler after
-// first use. A zero Handler's error-returning methods match os.ErrInvalid.
-type Handler struct {
-	file          *os.File
-	registrations map[*Registration]struct{}
-	capabilities  Capabilities
-	features      Features
-	// controlMu serializes ioctls with registration changes and close.
-	controlMu sync.Mutex
-	// eventMu keeps each nonblocking read and lookup atomic with map updates.
-	// Map writers hold controlMu then eventMu. A reader needs either lock.
-	eventMu sync.Mutex
-}
-
-// New creates an owned handler and negotiates the Linux userfaultfd API.
-// Zero features requests page-aligned event offsets without thread IDs.
-// Unknown or unimplemented input bits match os.ErrInvalid. If any requested
-// feature is unavailable, New fails. Kernel errors retain errno identity.
-// The caller must close the handler on success. Creation sets close-on-exec
-// and requires Go poll support. Consume ForkEvents, RemapEvents, RemoveEvents,
-// and UnmapEvents with [Handler.ReadNotification].
-func New(features Features) (*Handler, error) {
-	const supported = ThreadID | ExactAddress | MissingHugetlb | MissingShmem |
-		WriteProtectFaults | WriteProtectShmemHugetlb | WriteProtectUnpopulated | MinorHugetlb | MinorShmem | lifecycleEvents
-	if features & ^supported != 0 {
-		return nil, os.ErrInvalid
-	}
-	flags := uintptr(unix.O_NONBLOCK | unix.O_CLOEXEC | userModeOnly)
-	fd, _, errno := unix.Syscall(unix.SYS_USERFAULTFD, flags, 0, 0)
-	if errno != 0 {
-		return nil, os.NewSyscallError("userfaultfd", errno)
-	}
-
-	api := apiRequest{version: apiVersion, features: features}
-	if err := ioctl(fd, ioctlAPI, unsafe.Pointer(&api)); err != nil {
-		_ = unix.Close(int(fd))
-		return nil, os.NewSyscallError("UFFDIO_API", err)
-	}
-	if api.version != apiVersion || api.features&features != features {
-		_ = unix.Close(int(fd))
-		return nil, os.NewSyscallError("UFFDIO_API", unix.EPROTO)
-	}
-
-	file, err := adoptFaultFile(fd)
-	if err != nil {
-		return nil, err
-	}
-	return &Handler{
-		file: file, registrations: make(map[*Registration]struct{}),
-		capabilities: Capabilities{Features: api.features, Operations: api.operations},
-		features:     features,
-	}, nil
-}
-
-// Capabilities returns the negotiation snapshot, which remains available after
-// Close. The zero handler returns a zero snapshot.
-func (h *Handler) Capabilities() Capabilities {
-	return h.capabilities
-}
 
 // FaultFlags is a native page-fault flag mask. Unnamed bits are preserved.
 type FaultFlags uint64
@@ -179,6 +116,78 @@ type Event struct {
 	ThreadID uint32
 }
 
+// Capabilities reports the kernel's available features and handler operations.
+// Available features include ones that were not requested or that New cannot enable.
+type Capabilities struct {
+	// Features is the kernel's mask of available features.
+	Features Features
+	// Operations is the kernel's mask of available handler operations.
+	Operations Operations
+}
+
+// New creates an owned handler and negotiates the Linux userfaultfd API.
+// Zero features requests page-aligned event offsets without thread IDs.
+// Unknown or unimplemented input bits match os.ErrInvalid. If any requested
+// feature is unavailable, New fails. Kernel errors retain errno identity.
+// The caller must close the handler on success. Creation sets close-on-exec
+// and requires Go poll support. Consume ForkEvents, RemapEvents, RemoveEvents,
+// and UnmapEvents with [Handler.ReadNotification].
+func New(features Features) (*Handler, error) {
+	const supported = ThreadID | ExactAddress | MissingHugetlb | MissingShmem |
+		WriteProtectFaults | WriteProtectShmemHugetlb | WriteProtectUnpopulated | MinorHugetlb | MinorShmem | lifecycleEvents
+	if features & ^supported != 0 {
+		return nil, os.ErrInvalid
+	}
+
+	flags := uintptr(unix.O_NONBLOCK | unix.O_CLOEXEC | userModeOnly)
+	fd, _, errno := unix.Syscall(unix.SYS_USERFAULTFD, flags, 0, 0)
+	if errno != 0 {
+		return nil, os.NewSyscallError("userfaultfd", errno)
+	}
+
+	api := apiRequest{version: apiVersion, features: features}
+	if err := ioctl(fd, ioctlAPI, unsafe.Pointer(&api)); err != nil {
+		_ = unix.Close(int(fd))
+		return nil, os.NewSyscallError("UFFDIO_API", err)
+	}
+	if api.version != apiVersion || api.features&features != features {
+		_ = unix.Close(int(fd))
+		return nil, os.NewSyscallError("UFFDIO_API", unix.EPROTO)
+	}
+
+	file, err := adoptFaultFile(fd)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Handler{
+		file: file, registrations: make(map[*Registration]struct{}),
+		capabilities: Capabilities{Features: api.features, Operations: api.operations},
+		features:     features,
+	}, nil
+}
+
+// Handler owns a user-mode-only userfaultfd. Its methods are safe for
+// concurrent use. Readers compete for events. Do not copy a Handler after
+// first use. A zero Handler's error-returning methods match os.ErrInvalid.
+type Handler struct {
+	file          *os.File
+	registrations map[*Registration]struct{}
+	capabilities  Capabilities
+	features      Features
+	// controlMu serializes ioctls with registration changes and close.
+	controlMu sync.Mutex
+	// eventMu keeps each nonblocking read and lookup atomic with map updates.
+	// Map writers hold controlMu then eventMu. A reader needs either lock.
+	eventMu sync.Mutex
+}
+
+// Capabilities returns the negotiation snapshot, which remains available after
+// Close. The zero handler returns a zero snapshot.
+func (h *Handler) Capabilities() Capabilities {
+	return h.capabilities
+}
+
 // ReadEvent consumes one fault record. It waits for a fault, a read deadline,
 // or Close. It does not reserve the page. Another reader can resolve it, and
 // an event's registration can be unregistered before resolution.
@@ -191,8 +200,10 @@ func (h *Handler) ReadEvent() (Event, error) {
 		if h.registrations == nil {
 			return Event{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: os.ErrClosed}
 		}
+
 		return Event{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: unix.EOPNOTSUPP}
 	}
+
 	notification, err := h.ReadNotification()
 	return notification.Fault, err
 }
@@ -207,13 +218,16 @@ func (h *Handler) ReadNotification() (Notification, error) {
 	if h.file == nil {
 		return Notification{}, os.ErrInvalid
 	}
+
 	conn, err := h.file.SyscallConn()
 	if err != nil {
 		return Notification{}, err
 	}
 
-	var notification Notification
-	var readErr error
+	var (
+		notification Notification
+		readErr      error
+	)
 	err = conn.Read(func(fd uintptr) bool {
 		h.eventMu.Lock()
 		defer h.eventMu.Unlock()
@@ -229,10 +243,38 @@ func (h *Handler) ReadNotification() (Notification, error) {
 	return notification, nil
 }
 
+// SetReadDeadline affects pending and future ReadEvent and ReadNotification calls.
+// Zero clears the deadline. Expiry matches os.ErrDeadlineExceeded. It does not
+// bound ioctls or mapping changes.
+func (h *Handler) SetReadDeadline(deadline time.Time) error {
+	return setFaultReadDeadline(h.file, deadline)
+}
+
+// Close releases this handler's descriptor and interrupts its event readers
+// with os.ErrClosed. Linux drops the registrations and releases fault waiters
+// when the last reference to the userfaultfd is closed. If a forked child
+// retains an inherited descriptor, unregister while the handler is open or
+// arrange for the child to close, exec, or exit before relying on that release.
+// The caller owns the mappings and must join their users before unmapping or
+// resizing them. Repeated Close matches os.ErrClosed.
+func (h *Handler) Close() error {
+	h.controlMu.Lock()
+	if err := h.stateError(); err != nil {
+		h.controlMu.Unlock()
+		return err
+	}
+
+	h.retireRegistrations()
+	h.controlMu.Unlock()
+
+	return h.file.Close()
+}
+
 func (h *Handler) readNotification(fd int) (Notification, error) {
 	if h.registrations == nil {
 		return Notification{}, os.ErrClosed
 	}
+
 	var record [eventSize]byte
 	if err := readFaultRecord(fd, &record); err != nil {
 		return Notification{}, err
@@ -245,37 +287,23 @@ func (h *Handler) readNotification(fd int) (Notification, error) {
 		if err != nil {
 			return Notification{}, err
 		}
+
 		return Notification{Kind: kind, Fault: fault}, nil
 	case Fork:
 		child, err := adoptChildHandler(&record)
 		if err != nil {
 			return Notification{}, err
 		}
+
 		return Notification{Kind: kind, Child: child}, nil
 	default:
 		mapping, err := decodeMappingEvent(kind, &record)
 		if err != nil {
 			return Notification{}, err
 		}
+
 		return Notification{Kind: kind, Mapping: mapping}, nil
 	}
-}
-
-func readFaultRecord(fd int, record *[eventSize]byte) error {
-	n, err := unix.Read(fd, record[:])
-	for err == unix.EINTR {
-		n, err = unix.Read(fd, record[:])
-	}
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return io.EOF
-	}
-	if n != len(record) {
-		return unix.EPROTO
-	}
-	return nil
 }
 
 func (h *Handler) pageFault(record *[eventSize]byte) (Event, error) {
@@ -294,42 +322,6 @@ func (h *Handler) pageFault(record *[eventSize]byte) (Event, error) {
 		}
 	}
 	return Event{}, unix.EPROTO
-}
-
-// SetReadDeadline affects pending and future ReadEvent and ReadNotification calls.
-// Zero clears the deadline. Expiry matches os.ErrDeadlineExceeded. It does not
-// bound ioctls or mapping changes.
-func (h *Handler) SetReadDeadline(deadline time.Time) error {
-	return setFaultReadDeadline(h.file, deadline)
-}
-
-func setFaultReadDeadline(file *os.File, deadline time.Time) error {
-	if file == nil {
-		return os.ErrInvalid
-	}
-	if err := file.SetReadDeadline(deadline); err != nil {
-		return &os.PathError{Op: "deadline", Path: "userfaultfd", Err: pollError(err)}
-	}
-	return nil
-}
-
-// Close releases this handler's descriptor and interrupts its event readers
-// with os.ErrClosed. Linux drops the registrations and releases fault waiters
-// when the last reference to the userfaultfd is closed. If a forked child
-// retains an inherited descriptor, unregister while the handler is open or
-// arrange for the child to close, exec, or exit before relying on that release.
-// The caller owns the mappings and must join their users before unmapping or
-// resizing them. Repeated Close matches os.ErrClosed.
-func (h *Handler) Close() error {
-	h.controlMu.Lock()
-	if err := h.stateError(); err != nil {
-		h.controlMu.Unlock()
-		return err
-	}
-	h.retireRegistrations()
-	h.controlMu.Unlock()
-
-	return h.file.Close()
 }
 
 // Caller holds controlMu. A nil map retires all tokens and marks a live
@@ -362,6 +354,34 @@ func (h *Handler) ioctl(request uintptr, data unsafe.Pointer) error {
 	return faultFileIoctl(h.file, request, data)
 }
 
+func readFaultRecord(fd int, record *[eventSize]byte) error {
+	n, err := unix.Read(fd, record[:])
+	for err == unix.EINTR {
+		n, err = unix.Read(fd, record[:])
+	}
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return io.EOF
+	}
+	if n != len(record) {
+		return unix.EPROTO
+	}
+	return nil
+}
+
+func setFaultReadDeadline(file *os.File, deadline time.Time) error {
+	if file == nil {
+		return os.ErrInvalid
+	}
+
+	if err := file.SetReadDeadline(deadline); err != nil {
+		return &os.PathError{Op: "deadline", Path: "userfaultfd", Err: pollError(err)}
+	}
+	return nil
+}
+
 func adoptFaultFile(fd uintptr) (*os.File, error) {
 	file := os.NewFile(fd, "userfaultfd")
 	if err := file.SetReadDeadline(time.Time{}); err != nil {
@@ -376,6 +396,7 @@ func faultFileIoctl(file *os.File, request uintptr, data unsafe.Pointer) error {
 	if err != nil {
 		return err
 	}
+
 	var callErr error
 	if err := conn.Control(func(fd uintptr) {
 		callErr = ioctl(fd, request, data)

@@ -18,6 +18,7 @@ func ExampleCurrent() {
 		fmt.Println(err)
 		return
 	}
+
 	fmt.Println(sets.Effective&^sets.Permitted == 0)
 	// Output: true
 }

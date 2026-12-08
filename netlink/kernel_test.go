@@ -97,6 +97,7 @@ func TestKernelRewritesCreateReplaceAcknowledgementForIPv6Multipath(t *testing.T
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	routes := test.Route(t)
 	first := test.RouteDummy(t, routes, "uplink0")
 	second := test.RouteDummy(t, routes, "uplink1")
@@ -124,6 +125,7 @@ func TestKernelSuccessAcknowledgementDoesNotCompleteADump(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	loopback, err := net.InterfaceByName("lo")
 	require.NoError(t, err)
 	conn := test.Netlink(t, socket.Route, netlink.Options{})
@@ -144,6 +146,7 @@ func TestKernelAcknowledgementBeforeDumpCompletion(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	loopback, err := net.InterfaceByName("lo")
 	require.NoError(t, err)
 	before := test.Descriptors(t)
@@ -180,6 +183,7 @@ func TestKernelInterruptedDumpDrainsAndKeepsConnectionUsable(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	loopback, err := net.InterfaceByName("lo")
 	require.NoError(t, err)
 	before := test.Descriptors(t)
@@ -216,6 +220,7 @@ func TestKernelMulticastQueueOverflowReportsLostNotifications(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	listener := test.NetlinkOverflowListener(t)
 
 	messages, err := listener.ReadMessages()
@@ -241,6 +246,7 @@ func TestKernelDumpInterruptionInPrivateNetworkNamespace(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	loopback, err := net.InterfaceByName("lo")
 	require.NoError(t, err)
 	mutator := test.Netlink(t, socket.Route, netlink.Options{})

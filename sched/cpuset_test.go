@@ -35,9 +35,18 @@ func TestCPUSetOwnsItsIDs(t *testing.T) {
 }
 
 func TestNewCPUSetRejectsOutOfRangeIDs(t *testing.T) {
-	for _, cpu := range []int{-1, 65536, math.MaxInt} {
-		set, err := sched.NewCPUSet(0, cpu)
-		require.ErrorIs(t, err, os.ErrInvalid, "CPU ID %d", cpu)
-		require.Zero(t, set)
+	for _, scenario := range []struct {
+		name string
+		cpu  int
+	}{
+		{name: "negative", cpu: -1},
+		{name: "above limit", cpu: 65536},
+		{name: "largest int", cpu: math.MaxInt},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			set, err := sched.NewCPUSet(0, scenario.cpu)
+			require.ErrorIs(t, err, os.ErrInvalid)
+			require.Zero(t, set)
+		})
 	}
 }

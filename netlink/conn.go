@@ -69,6 +69,7 @@ func Open(protocol socket.Protocol, options Options) (*Conn, error) {
 		transport.Close()
 		return nil, err
 	}
+
 	return &Conn{conn: transport, options: options, portID: address.(socket.NetlinkAddress).PortID, protocol: protocol}, nil
 }
 
@@ -138,15 +139,9 @@ func (c *Conn) SetDeadline(deadline time.Time) error {
 	if c.conn == nil {
 		return os.ErrInvalid
 	}
+
 	return c.conn.SetDeadline(deadline)
 }
-
-type exchangeKind uint8
-
-const (
-	executeExchange exchangeKind = iota
-	dumpExchange
-)
 
 func (c *Conn) exchange(request Message, kind exchangeKind) (Response, error) {
 	if err := validateRequest(request.Header, kind); err != nil {
@@ -202,6 +197,7 @@ func (c *Conn) readResponse(request Header, kind exchangeKind) (Response, error)
 		if n > remaining {
 			return state.result(ErrLimit)
 		}
+
 		received += n
 
 		for _, message := range messages {
@@ -226,6 +222,13 @@ type Response struct {
 	// imply success, consistency, or an atomic snapshot; always check the error.
 	Complete bool
 }
+
+type exchangeKind uint8
+
+const (
+	executeExchange exchangeKind = iota
+	dumpExchange
+)
 
 // responseState owns the protocol state that survives across datagrams. Keep
 // this separate from Response, which is only the caller's collected result.
@@ -265,6 +268,7 @@ func (s *responseState) consume(message Message) error {
 		if message.Header.Type < unix.NLMSG_MIN_TYPE {
 			return ErrUnexpectedReply
 		}
+
 		s.response.Messages = append(s.response.Messages, message)
 		return nil
 	}
@@ -333,6 +337,7 @@ func open(protocol socket.Protocol, options Options) (*socket.Conn, Options, err
 	if err != nil {
 		return nil, Options{}, err
 	}
+
 	conn, err := socket.OpenNetlink(protocol, socket.NetlinkAddress{})
 	if err != nil {
 		return nil, Options{}, err
@@ -370,6 +375,7 @@ func receive(conn *socket.Conn, size int) ([]Message, int, error) {
 	if message.N == 0 {
 		return nil, 0, ErrMalformed
 	}
+
 	messages, err := UnmarshalMessages(buffer[:message.N])
 	return messages, message.N, err
 }

@@ -41,8 +41,10 @@ func InvalidProcessFiles() []ProcessFileCase {
 			t.Helper()
 
 			original := pidfdFile(t, os.Getpid(), 0)
-			var fd int
-			var err error
+			var (
+				fd  int
+				err error
+			)
 			FileControl(t, original, func(raw uintptr) {
 				fd, err = unix.Open(fmt.Sprintf("/proc/self/fd/%d", raw), unix.O_PATH|unix.O_CLOEXEC, 0)
 			})

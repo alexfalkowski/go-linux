@@ -17,6 +17,7 @@ func TestRegistrationRejectsInvalidRanges(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -43,6 +44,7 @@ func TestRegistrationRejectsOverlap(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, 3*page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -58,6 +60,7 @@ func TestRegistrationRejectsInvalidModes(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -81,6 +84,7 @@ func TestPrivateAnonymousRegistrationRejectsMinorMode(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.MinorShmem) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, userfaultfd.MinorShmem)
@@ -97,6 +101,7 @@ func TestMissingRegistrationRejectsWriteProtection(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.WriteProtectFaults) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, userfaultfd.WriteProtectFaults)
@@ -113,6 +118,7 @@ func TestZeroRejectsWriteProtectedPopulation(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.WriteProtectFaults) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, userfaultfd.WriteProtectFaults)
@@ -128,6 +134,7 @@ func TestUnregisterWaitsForPendingCopy(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -150,6 +157,7 @@ func TestCopyReportsPartialProgress(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, 2*page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)

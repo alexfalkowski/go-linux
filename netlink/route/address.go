@@ -84,113 +84,11 @@ type Address struct {
 	Scope Scope
 }
 
-// AddressConfig describes an address mutation. Finite lifetimes and IPv6 address
-// generation policy are outside this operation set. Add/change request permanent
-// lifetime by omitting IFA_CACHEINFO; Linux controls family-specific semantics.
-type AddressConfig struct {
-	// Prefix contains the local host address and prefix length; it must be valid
-	// IPv4/IPv6 without a zone. Host bits are preserved, not masked away.
-	Prefix netip.Prefix
-	// Peer supplies a same-family peer address; invalid uses Prefix.Addr().
-	Peer netip.Addr
-	// Broadcast supplies an optional IPv4 broadcast address; invalid omits it.
-	Broadcast netip.Addr
-	// Label optionally supplies a NUL-free IPv4 label of at most 15 bytes.
-	Label string
-	// Index must be a positive interface index fitting a Linux signed s32.
-	Index int
-	// Flags accepts NoDAD and NoPrefixRoute; zero uses kernel defaults.
-	Flags AddressFlags
-	// Priority supplies IFA_RT_PRIORITY, the automatic prefix route's metric.
-	// Zero requests the kernel default on creation. On replacement, zero resets
-	// IPv4 priority to its default but preserves an existing IPv6 priority.
-	Priority uint32
-	// Scope supplies the Linux scope; zero means Universe.
-	Scope Scope
-}
-
-// Addresses lists one IP family's addresses using RTM_GETADDR. Family must be
-// IPv4 or IPv6. Errors return nil rather than partial or interrupted results.
-func (c *Conn) Addresses(family Family) ([]Address, error) {
-	if !family.valid() {
-		return nil, os.ErrInvalid
-	}
-
-	data := make([]byte, unix.SizeofIfAddrmsg)
-	data[0] = byte(family)
-
-	messages, err := c.dump(unix.RTM_GETADDR, data)
-	if err != nil {
-		return nil, err
-	}
-
-	return parseMessages(messages, func(message netlink.Message) (Address, error) {
-		matchesFamily := message.Header.Type == unix.RTM_NEWADDR && len(message.Data) > 0 && Family(message.Data[0]) == family
-		if !matchesFamily {
-			return Address{}, netlink.ErrUnexpectedReply
-		}
-		return ParseAddress(message)
-	})
-}
-
-// AddAddress requests RTM_NEWADDR with CREATE|EXCL, preserving EEXIST. Invalid
-// configuration matches os.ErrInvalid before I/O; kernel errors retain errno.
-func (c *Conn) AddAddress(config AddressConfig) error {
-	return c.address(unix.RTM_NEWADDR, netlink.Create|netlink.Exclusive, config)
-}
-
-// ChangeAddress requests RTM_NEWADDR with REPLACE. Linux can create an absent
-// address even without CREATE. IPv4 replacement updates lifetime and prefix-route
-// priority but retains existing flags, scope, label, broadcast, and peer; IPv6
-// has its own modification rules. No existence preflight or rollback is offered.
-func (c *Conn) ChangeAddress(config AddressConfig) error {
-	return c.address(unix.RTM_NEWADDR, netlink.Replace, config)
-}
-
-// DeleteAddress requests RTM_DELADDR using the supplied local/peer identity and
-// prefix. It does not remove the interface. Errors preserve kernel errno.
-func (c *Conn) DeleteAddress(config AddressConfig) error {
-	return c.address(unix.RTM_DELADDR, 0, config)
-}
-
-func (c *Conn) address(kind uint16, flags netlink.Flags, config AddressConfig) error {
-	if err := config.validate(); err != nil {
-		return err
-	}
-	local := config.Prefix.Addr()
-	family := ipFamily(local)
-	var peer netip.Addr
-	if config.Peer.IsValid() {
-		peer = config.Peer
-	} else {
-		peer = local
-	}
-	data := make([]byte, unix.SizeofIfAddrmsg)
-	data[0], data[1] = byte(family), byte(config.Prefix.Bits()) //nolint:gosec // A valid prefix has at most 128 bits.
-	data[2], data[3] = byte(config.Flags&0xff), byte(config.Scope)
-	binary.NativeEndian.PutUint32(data[4:], uint32(config.Index)) //nolint:gosec // Validated positive s32 index.
-	attributes := []netlink.Attribute{
-		{Type: unix.IFA_LOCAL, Data: local.AsSlice()},
-		{Type: unix.IFA_ADDRESS, Data: peer.AsSlice()},
-		scalar(unix.IFA_FLAGS, uint32(config.Flags)),
-		scalar(unix.IFA_RT_PRIORITY, config.Priority),
-	}
-	if config.Broadcast.IsValid() {
-		attributes = append(attributes, netlink.Attribute{Type: unix.IFA_BROADCAST, Data: config.Broadcast.AsSlice()})
-	}
-	if config.Label != "" {
-		attributes = append(attributes, netlink.Attribute{Type: unix.IFA_LABEL, Data: append([]byte(config.Label), 0)})
-	}
-	data, err := appendAttributes(data, attributes)
-	if err != nil {
-		return err
-	}
-	return c.execute(kind, flags, data)
-}
-
 func (a *Address) decodeAttributes(family Family, bits uint8) error {
-	var err error
-	var local, peer netip.Addr
+	var (
+		err         error
+		local, peer netip.Addr
+	)
 	for _, attribute := range a.Attributes {
 		switch attribute.ID() {
 		case unix.IFA_LOCAL:
@@ -234,6 +132,31 @@ func (a *Address) decodeAttribute(attribute netlink.Attribute, family Family) er
 	return err
 }
 
+// AddressConfig describes an address mutation. Finite lifetimes and IPv6 address
+// generation policy are outside this operation set. Add/change request permanent
+// lifetime by omitting IFA_CACHEINFO; Linux controls family-specific semantics.
+type AddressConfig struct {
+	// Prefix contains the local host address and prefix length; it must be valid
+	// IPv4/IPv6 without a zone. Host bits are preserved, not masked away.
+	Prefix netip.Prefix
+	// Peer supplies a same-family peer address; invalid uses Prefix.Addr().
+	Peer netip.Addr
+	// Broadcast supplies an optional IPv4 broadcast address; invalid omits it.
+	Broadcast netip.Addr
+	// Label optionally supplies a NUL-free IPv4 label of at most 15 bytes.
+	Label string
+	// Index must be a positive interface index fitting a Linux signed s32.
+	Index int
+	// Flags accepts NoDAD and NoPrefixRoute; zero uses kernel defaults.
+	Flags AddressFlags
+	// Priority supplies IFA_RT_PRIORITY, the automatic prefix route's metric.
+	// Zero requests the kernel default on creation. On replacement, zero resets
+	// IPv4 priority to its default but preserves an existing IPv6 priority.
+	Priority uint32
+	// Scope supplies the Linux scope; zero means Universe.
+	Scope Scope
+}
+
 func (c AddressConfig) validate() error {
 	invalidPrefix := !c.Prefix.IsValid()
 	invalidIndex := !validIndex(c.Index)
@@ -247,6 +170,7 @@ func (c AddressConfig) validate() error {
 	if !validIP(local, family) || !validOptionalIP(c.Peer, family) {
 		return os.ErrInvalid
 	}
+
 	return c.validateIPv4Attributes(family)
 }
 
@@ -255,9 +179,92 @@ func (c AddressConfig) validateIPv4Attributes(family Family) error {
 	if invalidBroadcast {
 		return os.ErrInvalid
 	}
+
 	invalidLabel := c.Label != "" && (family != IPv4 || len(c.Label) >= unix.IFNAMSIZ || strings.ContainsRune(c.Label, 0))
 	if invalidLabel {
 		return os.ErrInvalid
 	}
 	return nil
+}
+
+// Addresses lists one IP family's addresses using RTM_GETADDR. Family must be
+// IPv4 or IPv6. Errors return nil rather than partial or interrupted results.
+func (c *Conn) Addresses(family Family) ([]Address, error) {
+	if !family.valid() {
+		return nil, os.ErrInvalid
+	}
+
+	data := make([]byte, unix.SizeofIfAddrmsg)
+	data[0] = byte(family)
+
+	messages, err := c.dump(unix.RTM_GETADDR, data)
+	if err != nil {
+		return nil, err
+	}
+
+	return parseMessages(messages, func(message netlink.Message) (Address, error) {
+		matchesFamily := message.Header.Type == unix.RTM_NEWADDR && len(message.Data) > 0 && Family(message.Data[0]) == family
+		if !matchesFamily {
+			return Address{}, netlink.ErrUnexpectedReply
+		}
+
+		return ParseAddress(message)
+	})
+}
+
+// AddAddress requests RTM_NEWADDR with CREATE|EXCL, preserving EEXIST. Invalid
+// configuration matches os.ErrInvalid before I/O; kernel errors retain errno.
+func (c *Conn) AddAddress(config AddressConfig) error {
+	return c.address(unix.RTM_NEWADDR, netlink.Create|netlink.Exclusive, config)
+}
+
+// ChangeAddress requests RTM_NEWADDR with REPLACE. Linux can create an absent
+// address even without CREATE. IPv4 replacement updates lifetime and prefix-route
+// priority but retains existing flags, scope, label, broadcast, and peer; IPv6
+// has its own modification rules. No existence preflight or rollback is offered.
+func (c *Conn) ChangeAddress(config AddressConfig) error {
+	return c.address(unix.RTM_NEWADDR, netlink.Replace, config)
+}
+
+// DeleteAddress requests RTM_DELADDR using the supplied local/peer identity and
+// prefix. It does not remove the interface. Errors preserve kernel errno.
+func (c *Conn) DeleteAddress(config AddressConfig) error {
+	return c.address(unix.RTM_DELADDR, 0, config)
+}
+
+func (c *Conn) address(kind uint16, flags netlink.Flags, config AddressConfig) error {
+	if err := config.validate(); err != nil {
+		return err
+	}
+
+	local := config.Prefix.Addr()
+	family := ipFamily(local)
+	var peer netip.Addr
+	if config.Peer.IsValid() {
+		peer = config.Peer
+	} else {
+		peer = local
+	}
+	data := make([]byte, unix.SizeofIfAddrmsg)
+	data[0], data[1] = byte(family), byte(config.Prefix.Bits()) //nolint:gosec // A valid prefix has at most 128 bits.
+	data[2], data[3] = byte(config.Flags&0xff), byte(config.Scope)
+	binary.NativeEndian.PutUint32(data[4:], uint32(config.Index)) //nolint:gosec // Validated positive s32 index.
+	attributes := []netlink.Attribute{
+		{Type: unix.IFA_LOCAL, Data: local.AsSlice()},
+		{Type: unix.IFA_ADDRESS, Data: peer.AsSlice()},
+		scalar(unix.IFA_FLAGS, uint32(config.Flags)),
+		scalar(unix.IFA_RT_PRIORITY, config.Priority),
+	}
+	if config.Broadcast.IsValid() {
+		attributes = append(attributes, netlink.Attribute{Type: unix.IFA_BROADCAST, Data: config.Broadcast.AsSlice()})
+	}
+	if config.Label != "" {
+		attributes = append(attributes, netlink.Attribute{Type: unix.IFA_LABEL, Data: append([]byte(config.Label), 0)})
+	}
+	data, err := appendAttributes(data, attributes)
+	if err != nil {
+		return err
+	}
+
+	return c.execute(kind, flags, data)
 }

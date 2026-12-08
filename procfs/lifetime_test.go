@@ -50,6 +50,7 @@ func TestConcurrentSystemReadsOwnTheirResults(t *testing.T) {
 				results <- result{err: err}
 				return
 			}
+
 			user := stat.CPUs[0].User
 			stat.CPUs[0] = procfs.CPUTime{}
 			results <- result{user: user}

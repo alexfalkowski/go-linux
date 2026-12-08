@@ -147,7 +147,9 @@ func ExampleOutput(t *testing.T, example func()) string {
 
 	previous := os.Stdout
 	os.Stdout = writer
-	defer func() { os.Stdout = previous }()
+	defer func() {
+		os.Stdout = previous
+	}()
 	example()
 
 	require.NoError(t, writer.Close())

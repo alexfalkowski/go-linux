@@ -30,12 +30,6 @@ const NoARP LinkFlags = unix.IFF_NOARP
 // Multicast indicates multicast support (IFF_MULTICAST).
 const Multicast LinkFlags = unix.IFF_MULTICAST
 
-// NetworkInterface is a concurrent-safe class/net path view. It owns no
-// resources and requires no Close. Interface names and indexes can be reused.
-type NetworkInterface struct {
-	path string
-}
-
 // NetworkInfo contains basic interface identity, packet size, and flags.
 // Driver-specific and potentially unavailable link properties remain available
 // through explicit ReadAttribute calls, with their individual errors intact.
@@ -48,6 +42,12 @@ type NetworkInfo struct {
 	Flags LinkFlags
 	// HardwareType is the Linux ARPHRD_* type, including unknown values.
 	HardwareType uint16
+}
+
+// NetworkInterface is a concurrent-safe class/net path view. It owns no
+// resources and requires no Close. Interface names and indexes can be reused.
+type NetworkInterface struct {
+	path string
 }
 
 // Info reads ifindex, mtu, flags, and type as a non-atomic observation. All four
@@ -87,6 +87,7 @@ func (device *NetworkInterface) Info() (NetworkInfo, error) {
 	if err != nil {
 		return NetworkInfo{}, err
 	}
+
 	//nolint:gosec // Each value was parsed with the corresponding field's bit limit.
 	return NetworkInfo{Index: int(index), MTU: uint32(mtu), Flags: LinkFlags(flags), HardwareType: uint16(hardwareType)}, nil
 }
@@ -97,6 +98,7 @@ func (device *NetworkInterface) Attributes() ([]string, error) {
 	if device == nil {
 		return nil, os.ErrInvalid
 	}
+
 	return attributes(device.path)
 }
 
@@ -106,5 +108,6 @@ func (device *NetworkInterface) ReadAttribute(name string) ([]byte, error) {
 	if device == nil {
 		return nil, os.ErrInvalid
 	}
+
 	return readAttribute(device.path, name)
 }

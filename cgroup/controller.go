@@ -70,6 +70,7 @@ func (g *Group) SetControllers(enable, disable []Controller) error {
 			if !supported || duplicate {
 				return &os.PathError{Op: "write", Path: "cgroup.subtree_control", Err: os.ErrInvalid}
 			}
+
 			seen[controller] = true
 
 			var prefix string
@@ -84,6 +85,7 @@ func (g *Group) SetControllers(enable, disable []Controller) error {
 	if len(commands) == 0 {
 		return &os.PathError{Op: "write", Path: "cgroup.subtree_control", Err: os.ErrInvalid}
 	}
+
 	return g.write("cgroup.subtree_control", []byte(strings.Join(commands, " ")))
 }
 
@@ -99,6 +101,7 @@ func (g *Group) SetCPUWeight(weight uint64) error {
 	if weight < 1 || weight > 10000 {
 		return &os.PathError{Op: "write", Path: "cpu.weight", Err: os.ErrInvalid}
 	}
+
 	return g.write("cpu.weight", []byte(strconv.FormatUint(weight, 10)))
 }
 
@@ -122,6 +125,7 @@ func (g *Group) SetCPUMax(value CPUBandwidth) error {
 	if err != nil {
 		return &os.PathError{Op: "write", Path: "cpu.max", Err: err}
 	}
+
 	return g.write("cpu.max", data)
 }
 
@@ -223,6 +227,7 @@ func (g *Group) number(name string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
+
 	return decimal(strings.TrimSpace(string(data)))
 }
 
@@ -242,6 +247,7 @@ func (g *Group) setLimit(name string, value Limit) error {
 	if err != nil {
 		return &os.PathError{Op: "write", Path: name, Err: err}
 	}
+
 	return g.write(name, data)
 }
 
@@ -250,5 +256,6 @@ func (g *Group) counters(name string) (map[string]uint64, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseCounters(data)
 }

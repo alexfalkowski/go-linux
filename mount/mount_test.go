@@ -204,8 +204,10 @@ func TestCloningAClosedDirectoryReturnsNoHandle(t *testing.T) {
 }
 
 func TestInvalidMountAttributesAndEmptyTargetsAreRejected(t *testing.T) {
-	var config mount.Config
-	var handle mount.Handle
+	var (
+		config mount.Config
+		handle mount.Handle
+	)
 	for _, scenario := range []struct {
 		name       string
 		attributes mount.Attributes
@@ -536,6 +538,7 @@ func TestConfigurationCloseSafelyRacesWithParameterChanges(t *testing.T) {
 	if !test.MountNamespace(t) {
 		return
 	}
+
 	config := test.MountConfig(t)
 	results := make(chan error, 8)
 	var workers sync.WaitGroup

@@ -104,6 +104,7 @@ func TestBufferUpdatePreservesLockedMemoryLimitError(t *testing.T) {
 	if !test.MemoryLockLimitProcess(t, 0) {
 		return
 	}
+
 	test.RecordChildCoverage(t)
 	require.NoError(t, queue.RegisterBuffers([][]byte{nil}))
 
@@ -190,6 +191,7 @@ func TestDeniedFixedRegistrationLeavesTableAvailable(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.IncludeFixedIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.IncludeFixedIO)
 	file := test.TempFile(t, 0)
 	require.NoError(t, queue.RegisterFiles([]*os.File{file}))
@@ -207,6 +209,7 @@ func TestOrdinaryWriteCompletesWhenRegistrationIsDenied(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	file := test.TempFile(t, 0)
 	test.LockThread()
 	test.RefuseIOUringRegister(t)
@@ -231,6 +234,7 @@ func TestCloseDrainsFixedWrite(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.IncludeFixedIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.IncludeFixedIO)
 	file := test.TempFile(t, 0)
 	path := file.Name()

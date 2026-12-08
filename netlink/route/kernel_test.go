@@ -18,6 +18,7 @@ func TestLinkMutationsAndNotifications(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	listener := test.RouteListener(t, route.LinkGroup)
 
@@ -58,6 +59,7 @@ func TestLinkFlagChangesPreserveUnselectedFlags(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("fixture0", route.Dummy))
 	link := test.RouteLink(t, conn, "fixture0")
@@ -75,6 +77,7 @@ func TestAddressLifecycleAndNotifications(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("fixture0", route.Dummy))
 	link := test.RouteLink(t, conn, "fixture0")
@@ -128,6 +131,7 @@ func TestAddressReplacementChangesPriorityAndFlags(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("fixture0", route.Dummy))
 	link := test.RouteLink(t, conn, "fixture0")
@@ -166,6 +170,7 @@ func TestAddressReplacementRecreatesDeletedAddress(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("fixture0", route.Dummy))
 	link := test.RouteLink(t, conn, "fixture0")
@@ -201,6 +206,7 @@ func TestAddressZeroPriorityReplacement(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("fixture0", route.Dummy))
 	link := test.RouteLink(t, conn, "fixture0")
@@ -248,6 +254,7 @@ func TestRouteMutationsAndNotifications(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("fixture0", route.Dummy))
 	link := test.RouteLink(t, conn, "fixture0")
@@ -312,6 +319,7 @@ func TestRouteReplacementRemovesGatewayAndPreferredSource(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("fixture0", route.Dummy))
 	link := test.RouteLink(t, conn, "fixture0")
@@ -359,6 +367,7 @@ func TestRejectedKernelMutationKeepsConnectionUsable(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 
 	require.ErrorIs(t, conn.ChangeLink(1<<31-1, route.LinkChange{MTU: 1400}), test.ErrNoDevice)
@@ -372,6 +381,7 @@ func TestLocalAndRejectingRouteTypes(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	loopback := test.RouteLink(t, conn, "lo")
 	require.NoError(t, conn.ChangeLink(loopback.Index, route.LinkChange{Flags: route.Up, Change: route.Up}))
@@ -408,6 +418,7 @@ func TestTruncatedNotificationReturnsNoBatchAndLeavesListenerOpen(t *testing.T) 
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	listener, err := route.Listen(netlink.Options{DatagramSize: 16}, route.LinkGroup)
 	require.NoError(t, err)

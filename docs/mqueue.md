@@ -1,9 +1,17 @@
-# POSIX message queues
+# 📬 POSIX message queues
 
 Use `github.com/alexfalkowski/go-linux/v2/mqueue` to dispatch whole messages
-between a supervisor and workers in the same Linux IPC namespace. A worker can
-receive urgent work ahead of older routine messages. Messages at the same
-priority arrive in insertion order.
+between a supervisor and workers in the same Linux IPC namespace. Workers
+receive higher priorities first, in insertion order within each priority.
+
+```text
+Sent first to last          Received first to last
+routine A (1)               urgent B  (9)
+urgent B  (9)               urgent C  (9)
+urgent C  (9)               routine A (1)
+```
+
+This order assumes all three messages are queued before the worker receives.
 
 ## Create and share a queue
 

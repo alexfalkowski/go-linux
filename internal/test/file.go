@@ -70,8 +70,10 @@ func ShmemFile(t *testing.T) *os.File {
 // The file remains open and no offset or flags are changed.
 func FileStatx(t *testing.T, file *os.File, mask uint32) unix.Statx_t {
 	t.Helper()
-	var stat unix.Statx_t
-	var err error
+	var (
+		stat unix.Statx_t
+		err  error
+	)
 	FileControl(t, file, func(fd uintptr) {
 		err = unix.Statx(int(fd), "", unix.AT_EMPTY_PATH, int(mask), &stat)
 	})

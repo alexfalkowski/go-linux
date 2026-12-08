@@ -43,6 +43,7 @@ func Open(root string) (*FS, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
+
 	return &FS{root: path, fs: fs}, nil
 }
 
@@ -74,15 +75,8 @@ func (fs *FS) Process(pid int) (*Process, error) {
 	if err != nil {
 		return nil, readError(path, err)
 	}
-	return &Process{fs: fs, process: p}, nil
-}
 
-// Process wraps an upstream process without exposing its types or method set.
-// It is a concurrent-safe numeric-PID view, not an owned process handle; use
-// package pidfd for stable process operations. It requires no Close.
-type Process struct {
-	fs      *FS
-	process procfs.Proc
+	return &Process{fs: fs, process: p}, nil
 }
 
 // Self resolves the self symlink in the selected root, so it respects that
@@ -105,6 +99,7 @@ func (fs *FS) Self() (*Process, error) {
 	if pid <= 0 {
 		return nil, parseError(path)
 	}
+
 	return fs.Process(int(pid))
 }
 
@@ -131,6 +126,14 @@ func (fs *FS) Processes() ([]int, error) {
 	return pids, nil
 }
 
+// Process wraps an upstream process without exposing its types or method set.
+// It is a concurrent-safe numeric-PID view, not an owned process handle; use
+// package pidfd for stable process operations. It requires no Close.
+type Process struct {
+	fs      *FS
+	process procfs.Proc
+}
+
 // PID returns the number selected at construction, or zero for a nil or zero
 // Process. It does not check whether that number still names the same process.
 func (p *Process) PID() int {
@@ -144,6 +147,7 @@ func (p *Process) path(entry string) (string, error) {
 	if p == nil || p.fs == nil {
 		return "", os.ErrInvalid
 	}
+
 	return filepath.Join(p.fs.root, strconv.Itoa(p.process.PID), entry), nil
 }
 
@@ -171,6 +175,7 @@ func readError(path string, err error) error {
 	if pathErr, ok := errors.AsType[*os.PathError](err); ok {
 		return pathErr
 	}
+
 	return parseError(path)
 }
 

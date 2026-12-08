@@ -26,6 +26,7 @@ func TestDeviceIOCTLAllowanceIsDeterminedWhenOpened(t *testing.T) {
 			if !test.LandlockProcess(t) {
 				return
 			}
+
 			test.LockThread()
 			before := test.LandlockTerminal(t)
 			_, err := test.TerminalNumber(t, before)
@@ -55,6 +56,7 @@ func TestFIFOCreationRequiresMakeFIFO(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.MakeFIFO | landlock.MakeSock})
@@ -77,6 +79,7 @@ func TestSocketCreationRequiresMakeSock(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.MakeFIFO | landlock.MakeSock})
@@ -107,6 +110,7 @@ func TestDeviceCreationRequiresMatchingRights(t *testing.T) {
 			if !test.LandlockDeviceNamespace(t) {
 				return
 			}
+
 			root := t.TempDir()
 			test.AttachMount(t, test.Mount(t), nil, root, root)
 			allowed := filepath.Join(root, "allowed")

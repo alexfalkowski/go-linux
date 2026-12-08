@@ -102,13 +102,16 @@ func TestNetlinkBackpressureReturnsEAGAINAndAllowsRetry(t *testing.T) {
 	destination := test.Value(t, receiver.LocalAddress)
 	require.NoError(t, producer.SetWriteDeadline(time.Now().Add(time.Second)))
 
-	var sendErr error
-	var queued int
+	var (
+		sendErr error
+		queued  int
+	)
 	for range 128 {
 		_, sendErr = producer.Send([]byte("queued"), destination)
 		if sendErr != nil {
 			break
 		}
+
 		queued++
 	}
 	require.ErrorIs(t, sendErr, test.ErrTryAgain, "destination backpressure must remain visible without a false deadline timeout")

@@ -170,6 +170,7 @@ func TestOpenWithoutAvailableDescriptors(t *testing.T) {
 		require.NoError(t, err, "%s", output)
 		return
 	}
+
 	release := test.ExhaustDescriptors(t)
 
 	group, err := cgroup.Open("/sys/fs/cgroup")

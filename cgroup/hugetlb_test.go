@@ -52,6 +52,7 @@ func TestHugeTLBLimitsRoundDownAndReset(t *testing.T) {
 			require.FailNow(t, "HugeTLB fixture size cannot be represented as a finite limit")
 			return
 		}
+
 		pageLimit := cgroup.Limit(size)
 		require.NoError(t, leaf.SetHugeTLBMax(size, cgroup.HugePageFault, pageLimit+1))
 		require.NoError(t, leaf.SetHugeTLBMax(size, cgroup.HugePageReservation, 0))

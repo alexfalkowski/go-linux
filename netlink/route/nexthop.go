@@ -122,6 +122,7 @@ func (n *Nexthop) decode(attribute netlink.Attribute) error {
 		if !validIndex(int(index)) {
 			return netlink.ErrMalformed
 		}
+
 		n.Index = int(index)
 	case unix.NHA_GATEWAY:
 		n.Gateway, err = parseIP(attribute.Data, n.Family)
@@ -129,6 +130,7 @@ func (n *Nexthop) decode(attribute netlink.Attribute) error {
 		if len(attribute.Data) != 0 {
 			return netlink.ErrMalformed
 		}
+
 		n.Kind = BlackholeNexthop
 	case unix.NHA_GROUP:
 		n.Members, err = parseNexthopMembers(attribute.Data)
@@ -144,30 +146,12 @@ func (n *Nexthop) valid() bool {
 	if n.ID == 0 {
 		return false
 	}
+
 	hasForwardingPath := n.Index != 0 || n.Gateway.IsValid()
 	if len(n.Members) != 0 {
 		return n.Family == 0 && n.Kind != BlackholeNexthop && !hasForwardingPath
 	}
 	return n.Kind != BlackholeNexthop || !hasForwardingPath
-}
-
-func parseNexthopMembers(data []byte) ([]NexthopMember, error) {
-	if len(data) == 0 || len(data)%unix.SizeofNexthopGrp != 0 {
-		return nil, netlink.ErrMalformed
-	}
-
-	members := make([]NexthopMember, 0, len(data)/unix.SizeofNexthopGrp)
-	for offset := 0; offset < len(data); offset += unix.SizeofNexthopGrp {
-		entry := data[offset : offset+unix.SizeofNexthopGrp]
-		id := NexthopID(binary.NativeEndian.Uint32(entry))
-		// The two weight bytes are separately defined fields, low then high.
-		encodedWeight := uint16(entry[4]) | uint16(entry[5])<<8
-		if id == 0 || encodedWeight == math.MaxUint16 {
-			return nil, netlink.ErrMalformed
-		}
-		members = append(members, NexthopMember{ID: id, Weight: encodedWeight + 1})
-	}
-	return members, nil
 }
 
 // NexthopConfig configures a single forwarding or blackhole object, or a
@@ -191,6 +175,30 @@ type NexthopConfig struct {
 	Kind NexthopKind
 }
 
+func (c NexthopConfig) valid() bool {
+	if c.Kind == ForwardNexthop {
+		return c.validForwarding()
+	}
+	if c.Index != 0 || c.Gateway.IsValid() || c.Flags != 0 {
+		return false
+	}
+
+	switch c.Kind {
+	case BlackholeNexthop:
+		return c.Family.valid() && len(c.Members) == 0
+	case GroupNexthop:
+		return c.Family == 0 && len(c.Members) != 0
+	default:
+		return false
+	}
+}
+
+func (c NexthopConfig) validForwarding() bool {
+	validFlags := c.Flags == 0 || (c.Flags == OnLink && c.Gateway.IsValid())
+	validGateway := validOptionalIP(c.Gateway, c.Family)
+	return c.Family.valid() && validIndex(c.Index) && len(c.Members) == 0 && validFlags && validGateway
+}
+
 // Nexthop gets one nexthop object by ID. A completed missing-object reply
 // preserves ENOENT. A zero ID matches os.ErrInvalid before I/O.
 func (c *Conn) Nexthop(id NexthopID) (Nexthop, error) {
@@ -203,6 +211,7 @@ func (c *Conn) Nexthop(id NexthopID) (Nexthop, error) {
 	if err != nil {
 		return Nexthop{}, err
 	}
+
 	record, err := ParseNexthop(reply)
 	if err != nil {
 		return Nexthop{}, err
@@ -225,6 +234,7 @@ func (c *Conn) Nexthops() ([]Nexthop, error) {
 		if message.Header.Type != unix.RTM_NEWNEXTHOP {
 			return Nexthop{}, netlink.ErrUnexpectedReply
 		}
+
 		return ParseNexthop(message)
 	})
 }
@@ -249,6 +259,7 @@ func (c *Conn) DeleteNexthop(id NexthopID) error {
 	if err != nil {
 		return err
 	}
+
 	return c.execute(unix.RTM_DELNEXTHOP, 0, data)
 }
 
@@ -275,6 +286,7 @@ func (c *Conn) setNexthop(flags netlink.Flags, config NexthopConfig) error {
 		if err != nil {
 			return err
 		}
+
 		attributes = append(attributes, group)
 	}
 
@@ -282,30 +294,28 @@ func (c *Conn) setNexthop(flags netlink.Flags, config NexthopConfig) error {
 	if err != nil {
 		return err
 	}
+
 	return c.execute(unix.RTM_NEWNEXTHOP, flags, data)
 }
 
-func (c NexthopConfig) valid() bool {
-	if c.Kind == ForwardNexthop {
-		return c.validForwarding()
+func parseNexthopMembers(data []byte) ([]NexthopMember, error) {
+	if len(data) == 0 || len(data)%unix.SizeofNexthopGrp != 0 {
+		return nil, netlink.ErrMalformed
 	}
-	if c.Index != 0 || c.Gateway.IsValid() || c.Flags != 0 {
-		return false
-	}
-	switch c.Kind {
-	case BlackholeNexthop:
-		return c.Family.valid() && len(c.Members) == 0
-	case GroupNexthop:
-		return c.Family == 0 && len(c.Members) != 0
-	default:
-		return false
-	}
-}
 
-func (c NexthopConfig) validForwarding() bool {
-	validFlags := c.Flags == 0 || (c.Flags == OnLink && c.Gateway.IsValid())
-	validGateway := validOptionalIP(c.Gateway, c.Family)
-	return c.Family.valid() && validIndex(c.Index) && len(c.Members) == 0 && validFlags && validGateway
+	members := make([]NexthopMember, 0, len(data)/unix.SizeofNexthopGrp)
+	for offset := 0; offset < len(data); offset += unix.SizeofNexthopGrp {
+		entry := data[offset : offset+unix.SizeofNexthopGrp]
+		id := NexthopID(binary.NativeEndian.Uint32(entry))
+		// The two weight bytes are separately defined fields, low then high.
+		encodedWeight := uint16(entry[4]) | uint16(entry[5])<<8
+		if id == 0 || encodedWeight == math.MaxUint16 {
+			return nil, netlink.ErrMalformed
+		}
+
+		members = append(members, NexthopMember{ID: id, Weight: encodedWeight + 1})
+	}
+	return members, nil
 }
 
 func nexthopGroupAttribute(members []NexthopMember, groupID NexthopID) (netlink.Attribute, error) {
@@ -319,6 +329,7 @@ func nexthopGroupAttribute(members []NexthopMember, groupID NexthopID) (netlink.
 		if member.ID == 0 || member.ID == groupID || member.Weight == 0 || seen[member.ID] {
 			return netlink.Attribute{}, os.ErrInvalid
 		}
+
 		seen[member.ID] = true
 
 		entry := data[i*unix.SizeofNexthopGrp:]
@@ -333,5 +344,6 @@ func nexthopIDRequest(id NexthopID) ([]byte, error) {
 	if id == 0 {
 		return nil, os.ErrInvalid
 	}
+
 	return appendAttributes(make([]byte, unix.SizeofNhmsg), []netlink.Attribute{scalar(unix.NHA_ID, uint32(id))})
 }

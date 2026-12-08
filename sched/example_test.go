@@ -36,12 +36,14 @@ func ExampleSetAffinity() {
 			fmt.Println(err)
 			return
 		}
+
 		cpu := allowed.CPUs()[0]
 		set, err := sched.NewCPUSet(cpu)
 		if err != nil {
 			fmt.Println(err)
 			return
 		}
+
 		if err := sched.SetAffinity(set); err != nil {
 			fmt.Println(err)
 			return
@@ -53,6 +55,7 @@ func ExampleSetAffinity() {
 			fmt.Println(err)
 			return
 		}
+
 		fmt.Println(effective.Count() == 1 && effective.Contains(cpu))
 	}()
 	<-done
@@ -75,6 +78,7 @@ func ExampleSetScheduling() {
 			fmt.Println(err)
 			return
 		}
+
 		priority := sched.IOPriority{Class: sched.IOBestEffort, Level: 6}
 		if err := sched.SetIOPriority(priority); err != nil {
 			fmt.Println(err)
@@ -87,6 +91,7 @@ func ExampleSetScheduling() {
 			fmt.Println(err)
 			return
 		}
+
 		fmt.Println(observed == priority)
 	}()
 	<-done

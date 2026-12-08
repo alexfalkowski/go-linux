@@ -139,6 +139,7 @@ func ListAt(dir *os.File, path string, options PathOptions) ([]string, error) {
 		if end <= 0 {
 			return nil, &os.PathError{Op: "listxattrat", Path: path, Err: unix.EIO}
 		}
+
 		names = append(names, string(value[:end]))
 		value = value[end+1:]
 	}
@@ -170,15 +171,17 @@ func control(file *os.File, options PathOptions, operation func(int) error) erro
 	if options.Symlinks > NoFollowFinalSymlink {
 		return os.ErrInvalid
 	}
+
 	conn, err := file.SyscallConn()
 	if err != nil {
 		return err
 	}
 
 	var callErr error
-	if err := conn.Control(func(fd uintptr) {
+	call := func(fd uintptr) {
 		callErr = operation(int(fd))
-	}); err != nil {
+	}
+	if err := conn.Control(call); err != nil {
 		// Match os.File even when RawConn returns its private closing error.
 		return os.ErrClosed
 	}
@@ -186,14 +189,17 @@ func control(file *os.File, options PathOptions, operation func(int) error) erro
 }
 
 func readValue(read func([]byte) (int, error)) ([]byte, error) {
-	const maximum = 65536
+	const (
+		maxValueSize = 64 * 1024
+		readAttempts = 4
+	)
 
-	for range 4 {
+	for range readAttempts {
 		size, err := read(nil)
 		if err != nil {
 			return nil, err
 		}
-		if size > maximum {
+		if size > maxValueSize {
 			return nil, unix.E2BIG
 		}
 

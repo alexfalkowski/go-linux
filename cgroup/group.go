@@ -21,6 +21,7 @@ func Open(path string) (*Group, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
+
 	return checkedGroup(os.NewFile(uintptr(fd), path))
 }
 
@@ -73,6 +74,7 @@ func (g *Group) Open(name string) (*Group, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return checkedGroup(file)
 }
 
@@ -84,6 +86,7 @@ func (g *Group) Remove(name string) error {
 	if !validName(name) {
 		return &os.PathError{Op: "rmdir", Path: name, Err: os.ErrInvalid}
 	}
+
 	return g.control("rmdir", name, func(fd int) error {
 		return unix.Unlinkat(fd, name, unix.AT_REMOVEDIR)
 	})
@@ -122,6 +125,7 @@ func (g *Group) AddProcess(pid int) error {
 	if pid <= 0 || int64(pid) > 1<<31-1 {
 		return &os.PathError{Op: "write", Path: "cgroup.procs", Err: os.ErrInvalid}
 	}
+
 	return g.write("cgroup.procs", []byte(strconv.Itoa(pid)))
 }
 
@@ -207,6 +211,7 @@ func (g *Group) openFile(name string, flags int) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return os.NewFile(uintptr(opened), name), nil
 }
 

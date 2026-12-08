@@ -13,15 +13,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ChildHandler owns the userfaultfd delivered for a forked address space.
-// Resolution uses addresses reported by that handler. The kernel checks the
-// child's registrations and backing. Methods are safe for concurrent use.
-// Use one notification reader when processing order matters. Do not copy a
-// ChildHandler after use. Its zero value owns nothing and returns os.ErrInvalid.
-type ChildHandler struct {
-	file *os.File
-}
-
 // ChildNotification carries one record from a ChildHandler.
 type ChildNotification struct {
 	// Child is populated for Fork. The reader owns it and must close it.
@@ -54,13 +45,24 @@ func adoptChildHandler(record *[eventSize]byte) (*ChildHandler, error) {
 	if fd > math.MaxInt32 {
 		return nil, unix.EPROTO
 	}
+
 	// Linux installs the descriptor during read, carrying over O_NONBLOCK
 	// and O_CLOEXEC from the original context.
 	file, err := adoptFaultFile(uintptr(fd))
 	if err != nil {
 		return nil, err
 	}
+
 	return &ChildHandler{file: file}, nil
+}
+
+// ChildHandler owns the userfaultfd delivered for a forked address space.
+// Resolution uses addresses reported by that handler. The kernel checks the
+// child's registrations and backing. Methods are safe for concurrent use.
+// Use one notification reader when processing order matters. Do not copy a
+// ChildHandler after use. Its zero value owns nothing and returns os.ErrInvalid.
+type ChildHandler struct {
+	file *os.File
 }
 
 // ReadNotification consumes one record in kernel delivery order and waits for
@@ -72,6 +74,7 @@ func (c *ChildHandler) ReadNotification() (ChildNotification, error) {
 	if c.file == nil {
 		return ChildNotification{}, os.ErrInvalid
 	}
+
 	var record [eventSize]byte
 	n, err := c.file.Read(record[:])
 	if err != nil {
@@ -97,12 +100,14 @@ func (c *ChildHandler) ReadNotification() (ChildNotification, error) {
 		if err != nil {
 			return ChildNotification{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: err}
 		}
+
 		return ChildNotification{Kind: kind, Child: child}, nil
 	default:
 		mapping, err := decodeMappingEvent(kind, &record)
 		if err != nil {
 			return ChildNotification{}, &os.PathError{Op: "read", Path: "userfaultfd", Err: err}
 		}
+
 		return ChildNotification{Kind: kind, Mapping: mapping}, nil
 	}
 }
@@ -121,6 +126,7 @@ func (c *ChildHandler) Close() error {
 	if c.file == nil {
 		return os.ErrInvalid
 	}
+
 	return c.file.Close()
 }
 
@@ -133,6 +139,7 @@ func (c *ChildHandler) Copy(address uint64, src []byte, flags ResolutionFlags) (
 	if err != nil {
 		return 0, err
 	}
+
 	var pin runtime.Pinner
 	pin.Pin(unsafe.SliceData(src))
 	defer pin.Unpin()
@@ -147,6 +154,7 @@ func (c *ChildHandler) Zero(address uint64, length int, flags ResolutionFlags) (
 	if err != nil {
 		return 0, err
 	}
+
 	return zeroPages(c.file, span, flags)
 }
 
@@ -157,6 +165,7 @@ func (c *ChildHandler) Continue(address uint64, length int, flags ResolutionFlag
 	if err != nil {
 		return 0, err
 	}
+
 	return continuePages(c.file, span, flags)
 }
 
@@ -167,6 +176,7 @@ func (c *ChildHandler) WriteProtect(address uint64, length int) error {
 	if err != nil {
 		return err
 	}
+
 	return protectPages(c.file, span, writeProtectModeSet)
 }
 
@@ -177,6 +187,7 @@ func (c *ChildHandler) ClearWriteProtection(address uint64, length int, flags Re
 	if err != nil {
 		return err
 	}
+
 	var mode uint64
 	if flags&DontWake != 0 {
 		mode = writeProtectModeDontWake
@@ -191,6 +202,7 @@ func (c *ChildHandler) Wake(address uint64, length int) error {
 	if err != nil {
 		return err
 	}
+
 	return wakePages(c.file, span)
 }
 
@@ -201,11 +213,13 @@ func (c *ChildHandler) resolutionRange(address uint64, length int, invalidFlags 
 	if length <= 0 || invalidFlags != 0 {
 		return addressRange{}, os.ErrInvalid
 	}
+
 	page := uint64(os.Getpagesize()) //nolint:gosec // The system page size is positive.
 	lengthBytes := uint64(length)
 	aligned := address%page == 0 && lengthBytes%page == 0
 	if !aligned || address > math.MaxUint64-lengthBytes {
 		return addressRange{}, os.ErrInvalid
 	}
+
 	return addressRange{start: address, length: lengthBytes}, nil
 }

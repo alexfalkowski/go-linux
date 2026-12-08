@@ -34,13 +34,6 @@ const ReadHangup PollEvents = unix.POLLRDHUP
 // PollInvalid reports an invalid file (POLLNVAL) when returned in the event mask.
 const PollInvalid PollEvents = unix.POLLNVAL
 
-// PollEvents interprets the result of a poll request as an event mask. Match
-// the completion to its request ID before using this method. A kernel poll
-// failure has a zero mask. Readiness can include a file error or hangup.
-func (c Completion) PollEvents() PollEvents {
-	return PollEvents(c.N)
-}
-
 // Poll describes a one-shot readiness request with the contract of
 // [Queue.SubmitPoll]. Use it with [LinkTimeout] to bound the request itself.
 func Poll(file *os.File, interests PollEvents) Operation {
@@ -49,6 +42,7 @@ func Poll(file *os.File, interests PollEvents) Operation {
 		if file == nil || interests&^known != 0 {
 			return submission{}, os.ErrInvalid
 		}
+
 		if err := q.checkCapacity(1); err != nil {
 			return submission{}, err
 		}
@@ -65,6 +59,13 @@ func Poll(file *os.File, interests PollEvents) Operation {
 		entry := submissionEntry{opcode: opPollAdd, flags: sqeAsync, opFlags: binary.NativeEndian.Uint32(mask[:])}
 		return fileSubmission(entry, &request{fd: fd}), nil
 	}}
+}
+
+// PollEvents interprets the result of a poll request as an event mask. Match
+// the completion to its request ID before using this method. A kernel poll
+// failure has a zero mask. Readiness can include a file error or hangup.
+func (c Completion) PollEvents() PollEvents {
+	return PollEvents(c.N)
 }
 
 // SubmitPoll submits a one-shot readiness request without reading or writing file.

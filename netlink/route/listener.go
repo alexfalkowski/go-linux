@@ -98,6 +98,7 @@ func ParseEvent(message netlink.Message) (Event, error) {
 		if bridgeNeighborMessage(message) {
 			return Event{}, netlink.ErrUnexpectedReply
 		}
+
 		event.Neighbor, err = parseEventRecord(message, ParseNeighbor)
 	case NewRule, DelRule:
 		event.Rule, err = parseEventRecord(message, ParseRule)
@@ -110,14 +111,6 @@ func ParseEvent(message netlink.Message) (Event, error) {
 		return Event{}, err
 	}
 	return event, nil
-}
-
-func parseEventRecord[T any](message netlink.Message, parse func(netlink.Message) (T, error)) (*T, error) {
-	record, err := parse(message)
-	if err != nil {
-		return nil, err
-	}
-	return &record, nil
 }
 
 // Event is one notification, not a transaction boundary or a complete history.
@@ -162,6 +155,7 @@ func Listen(options netlink.Options, groups ...Group) (*Listener, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &Listener{listener: listener}, nil
 }
 
@@ -196,18 +190,13 @@ func (l *Listener) ReadEvents() ([]Event, error) {
 	return parseMessages(messages, ParseEvent)
 }
 
-func bridgeNeighborMessage(message netlink.Message) bool {
-	kind := EventType(message.Header.Type)
-	isNeighbor := kind == NewNeighbor || kind == DelNeighbor
-	return isNeighbor && len(message.Data) >= unix.SizeofNdMsg && message.Data[0] == unix.AF_BRIDGE
-}
-
 // SetReadDeadline bounds pending/future reads; zero clears it. Expiry matches
 // os.ErrDeadlineExceeded and leaves the listener usable.
 func (l *Listener) SetReadDeadline(deadline time.Time) error {
 	if l.listener == nil {
 		return os.ErrInvalid
 	}
+
 	return l.listener.SetReadDeadline(deadline)
 }
 
@@ -217,5 +206,20 @@ func (l *Listener) Close() error {
 	if l.listener == nil {
 		return os.ErrInvalid
 	}
+
 	return l.listener.Close()
+}
+
+func parseEventRecord[T any](message netlink.Message, parse func(netlink.Message) (T, error)) (*T, error) {
+	record, err := parse(message)
+	if err != nil {
+		return nil, err
+	}
+	return &record, nil
+}
+
+func bridgeNeighborMessage(message netlink.Message) bool {
+	kind := EventType(message.Header.Type)
+	isNeighbor := kind == NewNeighbor || kind == DelNeighbor
+	return isNeighbor && len(message.Data) >= unix.SizeofNdMsg && message.Data[0] == unix.AF_BRIDGE
 }

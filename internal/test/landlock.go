@@ -55,6 +55,7 @@ func LandlockProcess(t *testing.T) bool {
 	if os.Args[len(os.Args)-1] == marker {
 		return true
 	}
+
 	arguments := []string{"-test.v"}
 	if testing.CoverMode() != "" {
 		arguments = append(arguments, "-test.gocoverdir="+t.TempDir())
@@ -113,8 +114,10 @@ func LandlockTerminal(t *testing.T) *os.File {
 // read-only ioctl. It preserves Landlock's denial errno for the caller.
 func TerminalNumber(t *testing.T, file *os.File) (int, error) {
 	t.Helper()
-	var number int
-	var operationErr error
+	var (
+		number       int
+		operationErr error
+	)
 	FileControl(t, file, func(fd uintptr) {
 		number, operationErr = unix.IoctlGetInt(int(fd), unix.TIOCGPTN)
 	})
@@ -139,6 +142,7 @@ func LandlockDeviceNamespace(t *testing.T) bool {
 		require.NoError(t, unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""))
 		return true
 	}
+
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
 	if options.Profile != "namespaces" {
@@ -209,6 +213,7 @@ func LandlockReadThread(t *testing.T, path string, initial *landlock.Ruleset) fu
 					result <- err
 					continue
 				}
+
 				result <- file.Close()
 			case <-release:
 				return

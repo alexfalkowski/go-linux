@@ -9,10 +9,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// RingID identifies a Linux keyring. Zero is invalid. Converting a RingID to
-// [KeyID] gives access to the same object's metadata and lifecycle operations.
-type RingID int32
-
 // MoveMode controls how [RingID.Move] handles a matching destination link.
 type MoveMode uint32
 
@@ -55,6 +51,7 @@ func (scope Scope) resolve(create bool) (RingID, error) {
 		if err != nil {
 			return 0, os.NewSyscallError("keyctl get keyring ID", err)
 		}
+
 		return RingID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
 	default:
 		return 0, os.ErrInvalid
@@ -71,8 +68,13 @@ func NewSession() (RingID, error) {
 	if err != nil {
 		return 0, os.NewSyscallError("keyctl join session keyring", err)
 	}
+
 	return RingID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
 }
+
+// RingID identifies a Linux keyring. Zero is invalid. Converting a RingID to
+// [KeyID] gives access to the same object's metadata and lifecycle operations.
+type RingID int32
 
 // New creates a named keyring linked into ring. Linux can replace an existing
 // link with the same type and description. The description must be nonempty
@@ -90,19 +92,8 @@ func (ring RingID) Add(kind Type, description string, payload []byte) (KeyID, er
 	if kind == Ring {
 		return 0, os.ErrInvalid
 	}
-	return ring.add(kind, description, payload)
-}
 
-func (ring RingID) add(kind Type, description string, payload []byte) (KeyID, error) {
-	unnamedRing := kind == Ring && description == ""
-	if ring <= 0 || !validKeyName(kind, description) || unnamedRing {
-		return 0, os.ErrInvalid
-	}
-	id, err := unix.AddKey(string(kind), description, payload, int(ring))
-	if err != nil {
-		return 0, os.NewSyscallError("add_key", err)
-	}
-	return KeyID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
+	return ring.add(kind, description, payload)
 }
 
 // Search looks for a key or ring of the given type and description in ring
@@ -113,15 +104,13 @@ func (ring RingID) Search(kind Type, description string) (KeyID, error) {
 	if ring <= 0 || !validKeyName(kind, description) {
 		return 0, os.ErrInvalid
 	}
+
 	id, err := unix.KeyctlSearch(int(ring), string(kind), description, 0)
 	if err != nil {
 		return 0, os.NewSyscallError("keyctl search", err)
 	}
-	return KeyID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
-}
 
-func validKeyName(kind Type, description string) bool {
-	return kind != "" && !strings.ContainsRune(string(kind), '\x00') && !strings.ContainsRune(description, '\x00')
+	return KeyID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
 }
 
 // Link links key into ring, replacing a matching link when required by
@@ -130,6 +119,7 @@ func (ring RingID) Link(key KeyID) error {
 	if ring <= 0 || key <= 0 {
 		return os.ErrInvalid
 	}
+
 	_, err := unix.KeyctlInt(unix.KEYCTL_LINK, int(key), int(ring), 0, 0)
 	return os.NewSyscallError("keyctl link", err)
 }
@@ -140,6 +130,7 @@ func (ring RingID) Unlink(key KeyID) error {
 	if ring <= 0 || key <= 0 {
 		return os.ErrInvalid
 	}
+
 	_, err := unix.KeyctlInt(unix.KEYCTL_UNLINK, int(key), int(ring), 0, 0)
 	return os.NewSyscallError("keyctl unlink", err)
 }
@@ -159,6 +150,7 @@ func (ring RingID) Move(key KeyID, destination RingID, mode MoveMode) error {
 	if ring <= 0 || key <= 0 || destination <= 0 || invalidMode {
 		return os.ErrInvalid
 	}
+
 	_, err := unix.KeyctlInt(unix.KEYCTL_MOVE, int(key), int(ring), int(destination), int(mode))
 	return os.NewSyscallError("keyctl move", err)
 }
@@ -169,6 +161,7 @@ func (ring RingID) Clear() error {
 	if ring <= 0 {
 		return os.ErrInvalid
 	}
+
 	_, err := unix.KeyctlInt(unix.KEYCTL_CLEAR, int(ring), 0, 0, 0)
 	return os.NewSyscallError("keyctl clear", err)
 }
@@ -183,6 +176,25 @@ func (ring RingID) RestrictLinks() error {
 	if ring <= 0 {
 		return os.ErrInvalid
 	}
+
 	err := unix.KeyctlRestrictKeyring(int(ring), "", "")
 	return os.NewSyscallError("keyctl restrict keyring", err)
+}
+
+func (ring RingID) add(kind Type, description string, payload []byte) (KeyID, error) {
+	unnamedRing := kind == Ring && description == ""
+	if ring <= 0 || !validKeyName(kind, description) || unnamedRing {
+		return 0, os.ErrInvalid
+	}
+
+	id, err := unix.AddKey(string(kind), description, payload, int(ring))
+	if err != nil {
+		return 0, os.NewSyscallError("add_key", err)
+	}
+
+	return KeyID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
+}
+
+func validKeyName(kind Type, description string) bool {
+	return kind != "" && !strings.ContainsRune(string(kind), '\x00') && !strings.ContainsRune(description, '\x00')
 }

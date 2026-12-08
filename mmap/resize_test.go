@@ -103,6 +103,7 @@ func TestResizeFailureRetainsTheLockedMappingAndItsViews(t *testing.T) {
 	if !test.MemoryLockLimitProcess(t, pageSize) {
 		return
 	}
+
 	region := test.Anonymous(t, pageSize, mmap.Options{Protection: mmap.Read | mmap.Write})
 	oldView := region.Bytes()
 	oldView[pageSize-1] = 43
@@ -135,8 +136,10 @@ func TestResizeRejectsNonpositiveLength(t *testing.T) {
 
 func TestResizeSafelyRacesWithClose(t *testing.T) {
 	region := test.Anonymous(t, 1, mmap.Options{})
-	var group sync.WaitGroup
-	var resizeErr error
+	var (
+		group     sync.WaitGroup
+		resizeErr error
+	)
 
 	group.Go(func() {
 		resizeErr = region.Resize(os.Getpagesize() + 1)

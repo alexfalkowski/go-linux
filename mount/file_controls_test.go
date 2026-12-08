@@ -17,6 +17,7 @@ func TestDirectIOOnXFS(t *testing.T) {
 	if path == "" {
 		return
 	}
+
 	dir := test.OpenFile(t, path)
 	segment, err := file.Open(dir, "segment", file.OpenOptions{
 		Flags: file.Direct | file.ReadWrite | file.Create,
@@ -69,6 +70,7 @@ func TestRenameCreatesXFSWhiteout(t *testing.T) {
 	if path == "" {
 		return
 	}
+
 	for _, scenario := range []struct {
 		name         string
 		mode         file.RenameMode
@@ -109,6 +111,7 @@ func TestRenameXFSWhiteoutNoReplacePreservesExistingNames(t *testing.T) {
 	if path == "" {
 		return
 	}
+
 	dir := test.OpenFile(t, path)
 	oldPath, newPath := filepath.Join(path, "source"), filepath.Join(path, "target")
 	require.NoError(t, os.WriteFile(oldPath, []byte("source contents"), 0o600))

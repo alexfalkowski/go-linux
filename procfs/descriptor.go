@@ -133,6 +133,7 @@ func (p *Process) Descriptor(number int) (DescriptorInfo, error) {
 	if err != nil {
 		return DescriptorInfo{}, err
 	}
+
 	return DescriptorInfo{
 		Number: number, Target: target, Position: position, Flags: OpenFlags(flags), MountID: mountID, Inode: inode,
 	}, nil

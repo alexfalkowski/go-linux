@@ -18,6 +18,7 @@ func TestClearingWriteProtectionCanDeferWake(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.WriteProtectFaults) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, 2*page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	data := region.Bytes()
@@ -27,7 +28,7 @@ func TestClearingWriteProtectionCanDeferWake(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, registration.WriteProtect(page, page))
 
-	write := test.StartFault(t, handler, func() error { return faultaccess.WriteByte(&data[page], 'b') })
+	write := test.StartFaultWrite(t, handler, &data[page], 'b')
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 	require.Same(t, registration, event.Registration)
@@ -47,6 +48,7 @@ func TestUnregisterReleasesWriteProtectionFault(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.WriteProtectFaults) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	data := region.Bytes()
@@ -56,7 +58,7 @@ func TestUnregisterReleasesWriteProtectionFault(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, registration.WriteProtect(0, page))
 
-	write := test.StartFault(t, handler, func() error { return faultaccess.WriteByte(&data[0], 'w') })
+	write := test.StartFaultWrite(t, handler, &data[0], 'w')
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 	require.Equal(t, userfaultfd.FaultWrite|userfaultfd.FaultWriteProtected, event.Flags)
@@ -70,6 +72,7 @@ func TestUnregisterWakeDenialClosesHandler(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.WriteProtectFaults) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, 2*page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	data := region.Bytes()
@@ -80,7 +83,7 @@ func TestUnregisterWakeDenialClosesHandler(t *testing.T) {
 	other, err := handler.Register(region, page, page)
 	require.NoError(t, err)
 	require.NoError(t, registration.WriteProtect(0, page))
-	write := test.StartFault(t, handler, func() error { return faultaccess.WriteByte(&data[0], 'w') })
+	write := test.StartFaultWrite(t, handler, &data[0], 'w')
 
 	test.LockThread()
 	test.RefuseFaultWake(t)
@@ -103,6 +106,7 @@ func TestUnpopulatedPrivatePageStaysWritableByDefault(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.WriteProtectFaults) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, userfaultfd.WriteProtectFaults)
@@ -130,6 +134,7 @@ func TestWriteProtectionFaultsOnUnpopulatedPages(t *testing.T) {
 			if !test.UserfaultFDProcess(t, features) {
 				return
 			}
+
 			region := test.Anonymous(t, page, mmap.Options{Mode: scenario.mode, Protection: mmap.Read | mmap.Write})
 			handler := test.FaultHandler(t, features)
 			registration, err := handler.RegisterWithModes(region, 0, page, userfaultfd.WriteProtect)
@@ -137,7 +142,7 @@ func TestWriteProtectionFaultsOnUnpopulatedPages(t *testing.T) {
 			require.NoError(t, registration.WriteProtect(0, page))
 
 			data := region.Bytes()
-			write := test.StartFault(t, handler, func() error { return faultaccess.WriteByte(&data[0], 'w') })
+			write := test.StartFaultWrite(t, handler, &data[0], 'w')
 			event, err := handler.ReadEvent()
 			require.NoError(t, err)
 			require.Equal(t, userfaultfd.FaultWrite|userfaultfd.FaultWriteProtected, event.Flags)
@@ -154,6 +159,7 @@ func TestCopyResolvesMissingFaultAndKeepsWriteProtection(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, features)
@@ -163,7 +169,7 @@ func TestCopyResolvesMissingFaultAndKeepsWriteProtection(t *testing.T) {
 	source := bytes.Repeat([]byte{'s'}, page)
 
 	data := region.Bytes()
-	write := test.StartFault(t, handler, func() error { return faultaccess.WriteByte(&data[0], 'n') })
+	write := test.StartFaultWrite(t, handler, &data[0], 'n')
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 	require.Equal(t, userfaultfd.FaultWrite, event.Flags, "anonymous missing fault precedes the write-protect fault")

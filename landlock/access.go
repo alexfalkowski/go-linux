@@ -63,9 +63,6 @@ const IOCTLDev FilesystemAccess = unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
 // domain remain accessible. It is optional beyond the Linux 7.0 baseline.
 const ResolveUnix FilesystemAccess = unix.LANDLOCK_ACCESS_FS_RESOLVE_UNIX
 
-const supportedFilesystem = Execute | WriteFile | ReadFile | ReadDir | RemoveDir | RemoveFile |
-	MakeChar | MakeDir | MakeReg | MakeSock | MakeFIFO | MakeBlock | MakeSym | Refer | Truncate | IOCTLDev | ResolveUnix
-
 // NetworkAccess is a mask of LANDLOCK_ACCESS_NET rights on port numbers.
 // Rules apply to every address using the port; they do not filter IP addresses.
 type NetworkAccess uint64
@@ -85,8 +82,6 @@ const BindUDP NetworkAccess = unix.LANDLOCK_ACCESS_NET_BIND_UDP
 // needs BindUDP on port zero or an already-bound socket.
 const ConnectSendUDP NetworkAccess = unix.LANDLOCK_ACCESS_NET_CONNECT_SEND_UDP
 
-const supportedNetwork = BindTCP | ConnectTCP | BindUDP | ConnectSendUDP
-
 // Scope restricts IPC to the resulting Landlock domain and its descendants.
 // These ABI 6 restrictions have no per-object exception rules.
 type Scope uint64
@@ -99,7 +94,12 @@ const AbstractUnixSocket Scope = unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET
 // prevent signaling threads in the same thread group.
 const Signal Scope = unix.LANDLOCK_SCOPE_SIGNAL
 
-const supportedScopes = AbstractUnixSocket | Signal
+const (
+	supportedFilesystem = Execute | WriteFile | ReadFile | ReadDir | RemoveDir | RemoveFile |
+		MakeChar | MakeDir | MakeReg | MakeSock | MakeFIFO | MakeBlock | MakeSym | Refer | Truncate | IOCTLDev | ResolveUnix
+	supportedNetwork = BindTCP | ConnectTCP | BindUDP | ConnectSendUDP
+	supportedScopes  = AbstractUnixSocket | Signal
+)
 
 // Config selects denied-by-default access rights and IPC scopes. The zero
 // configuration is invalid. Config never adds implicit rights or removes bits

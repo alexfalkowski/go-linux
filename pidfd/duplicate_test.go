@@ -200,6 +200,7 @@ func TestDuplicateFileCanRaceWithClosingProcessHandle(t *testing.T) {
 			test.NoResource(t, result.Value, result.Err, os.ErrClosed)
 			continue
 		}
+
 		test.Cleanup(t, result.Value)
 		info, err := result.Value.Stat()
 		require.NoError(t, err)

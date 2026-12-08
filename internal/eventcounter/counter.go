@@ -6,14 +6,14 @@ package eventcounter
 
 import "os"
 
-// Counter holds the file owned by the public eventfd counter.
-type Counter struct {
-	file *os.File
-}
-
 // New takes ownership of file.
 func New(file *os.File) *Counter {
 	return &Counter{file: file}
+}
+
+// Counter holds the file owned by the public eventfd counter.
+type Counter struct {
+	file *os.File
 }
 
 // File borrows the file for an operation that protects its lifetime.

@@ -32,6 +32,7 @@ func DmemWorkloadChild(t *testing.T) {
 	if os.Args[len(os.Args)-1] != "dmem-workload" {
 		return
 	}
+
 	input := bufio.NewReader(os.Stdin)
 	_, err := os.Stdout.Write([]byte{1})
 	require.NoError(t, err)

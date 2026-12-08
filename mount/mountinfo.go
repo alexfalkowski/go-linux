@@ -62,10 +62,12 @@ func decodeInfoText(info *Info, record mountinfo.Record) error {
 		if info.Mask&field.mask == 0 {
 			continue
 		}
+
 		value, err := record.String(field.offset)
 		if err != nil {
 			return err
 		}
+
 		*field.destination = value
 	}
 
@@ -83,10 +85,12 @@ func decodeInfoText(info *Info, record mountinfo.Record) error {
 		if info.Mask&field.mask == 0 {
 			continue
 		}
+
 		values, err := record.Strings(field.offset, field.count)
 		if err != nil {
 			return err
 		}
+
 		*field.destination = values
 	}
 

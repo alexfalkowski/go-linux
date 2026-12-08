@@ -34,28 +34,6 @@ func RequestKeyProcess(t *testing.T) bool {
 	return keyringProcess(t, "request-key")
 }
 
-func keyringProcess(t *testing.T, profile string) bool {
-	t.Helper()
-	const marker = "private-keyring-child"
-	if os.Args[len(os.Args)-1] == marker {
-		RecordChildCoverage(t)
-		LockThread()
-		return true
-	}
-	options, err := testenv.FromEnvironment()
-	require.NoError(t, err)
-	if options.Profile != profile && options.Profile != "request-key" {
-		t.Skipf("live key operations require profile=%s", profile)
-	}
-	report, err := testenv.Check(options)
-	require.NoError(t, err)
-	if report.Skip != "" {
-		t.Skip(report.Skip)
-	}
-	RunKeyringChild(t, marker)
-	return false
-}
-
 // RunKeyringChild runs the current test in a bounded child and propagates its
 // top-level skip. A failing cleanup or a timeout takes precedence over a skip.
 func RunKeyringChild(t *testing.T, arguments ...string) {
@@ -89,6 +67,7 @@ func SkipKeyQuota(t *testing.T, err error) {
 	if !errors.Is(err, unix.EDQUOT) {
 		return
 	}
+
 	options, settingsErr := testenv.FromEnvironment()
 	require.NoError(t, settingsErr)
 	if !options.Required() {
@@ -139,4 +118,27 @@ func NativeKeySecurityLabel(t *testing.T, key keyring.KeyID) string {
 	require.LessOrEqual(t, length, len(buffer))
 	require.Zero(t, buffer[length-1])
 	return string(buffer[:length-1])
+}
+
+func keyringProcess(t *testing.T, profile string) bool {
+	t.Helper()
+	const marker = "private-keyring-child"
+	if os.Args[len(os.Args)-1] == marker {
+		RecordChildCoverage(t)
+		LockThread()
+		return true
+	}
+
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	if options.Profile != profile && options.Profile != "request-key" {
+		t.Skipf("live key operations require profile=%s", profile)
+	}
+	report, err := testenv.Check(options)
+	require.NoError(t, err)
+	if report.Skip != "" {
+		t.Skip(report.Skip)
+	}
+	RunKeyringChild(t, marker)
+	return false
 }

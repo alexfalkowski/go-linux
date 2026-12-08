@@ -9,9 +9,17 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ProcessGroupID is a positive Linux process-group ID in the caller's PID
-// namespace. It can be reused after the group exits.
-type ProcessGroupID int
+// GetIOPriority reports the calling thread's configured I/O priority.
+func GetIOPriority() (IOPriority, error) {
+	return getIOPriority(ioThread, 0)
+}
+
+// SetIOPriority sets the calling thread's configured I/O priority. Keep a
+// thread-affine worker on a dedicated locked goroutine until it exits. Other
+// threads sharing the same Linux I/O context also observe the change.
+func SetIOPriority(priority IOPriority) error {
+	return setIOPriority(ioThread, 0, priority)
+}
 
 // IOClass is a Linux block I/O priority class. Reads preserve unknown classes.
 type IOClass uint8
@@ -43,18 +51,6 @@ type IOPriority struct {
 	Level uint8
 }
 
-// GetIOPriority reports the calling thread's configured I/O priority.
-func GetIOPriority() (IOPriority, error) {
-	return getIOPriority(ioThread, 0)
-}
-
-// SetIOPriority sets the calling thread's configured I/O priority. Keep a
-// thread-affine worker on a dedicated locked goroutine until it exits. Other
-// threads sharing the same Linux I/O context also observe the change.
-func SetIOPriority(priority IOPriority) error {
-	return setIOPriority(ioThread, 0, priority)
-}
-
 // GetIOPriority reports thread's configured I/O priority. An invalid ID
 // matches [os.ErrInvalid].
 func (thread ThreadID) GetIOPriority() (IOPriority, error) {
@@ -74,6 +70,10 @@ func (thread ThreadID) SetIOPriority(priority IOPriority) error {
 
 	return setIOPriority(ioThread, int(thread), priority)
 }
+
+// ProcessGroupID is a positive Linux process-group ID in the caller's PID
+// namespace. It can be reused after the group exits.
+type ProcessGroupID int
 
 // GetIOPriority returns the smallest packed effective I/O priority among
 // accessible threads in group. Linux compares class, then hint, then level.
@@ -112,6 +112,7 @@ func getIOPriority(scope, id int) (IOPriority, error) {
 	if errno != 0 {
 		return IOPriority{}, os.NewSyscallError("ioprio_get", errno)
 	}
+
 	return IOPriority{
 		Class: IOClass((value >> ioClassShift) & ioClassMask),
 		Level: uint8(value & ioLevelMask),

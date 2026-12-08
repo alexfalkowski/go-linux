@@ -31,6 +31,7 @@ func TestDefaultSyncRequestsSynchronousWritebackForEntireRegion(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	length := os.Getpagesize() + 1
 	file := test.TempFile(t, int64(length))

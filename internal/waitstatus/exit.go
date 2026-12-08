@@ -17,18 +17,6 @@ const (
 	childDumped = 3 // CLD_DUMPED
 )
 
-// Exit holds the child PID and status from a WEXITED record.
-type Exit struct {
-	// PID identifies the reaped child. Zero means no exit was ready.
-	PID int
-	// Code is the normal exit code or -1 for a signal termination.
-	Code int
-	// Signal is the terminating signal or zero for normal exit.
-	Signal syscall.Signal
-	// CoreDump preserves Linux's CLD_DUMPED distinction.
-	CoreDump bool
-}
-
 // IsTerminal reports whether the Linux SIGCHLD code represents a child exit.
 func IsTerminal(code int32) bool {
 	switch code {
@@ -55,5 +43,18 @@ func Decode(info *unix.Siginfo) Exit {
 	if info.Code == childExited {
 		return Exit{PID: pid, Code: status}
 	}
+
 	return Exit{PID: pid, Code: -1, Signal: syscall.Signal(status), CoreDump: info.Code == childDumped}
+}
+
+// Exit holds the child PID and status from a WEXITED record.
+type Exit struct {
+	// PID identifies the reaped child. Zero means no exit was ready.
+	PID int
+	// Code is the normal exit code or -1 for a signal termination.
+	Code int
+	// Signal is the terminating signal or zero for normal exit.
+	Signal syscall.Signal
+	// CoreDump preserves Linux's CLD_DUMPED distinction.
+	CoreDump bool
 }

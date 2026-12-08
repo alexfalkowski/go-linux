@@ -182,14 +182,20 @@ func TestStartKeepsGroupDuringConcurrentClose(t *testing.T) {
 	if observer == nil {
 		return
 	}
+
 	before := test.Descriptors(t)
 	group := test.InheritedCgroup(t)
 	command := exec.CommandContext(t.Context(), "/bin/true")
 	test.CleanupCommand(t, command)
 
-	resume := test.PauseAtClone3(t, func() error { return group.Start(command) })
+	resume := test.PauseAtClone3(t, func() error {
+		return group.Start(command)
+	})
 	closed := make(chan error, 1)
-	go func() { closed <- group.Close() }()
+	go func() {
+		closed <- group.Close()
+	}()
+
 	require.Eventually(t, func() bool {
 		_, err := group.Processes()
 		return errors.Is(err, os.ErrClosed)

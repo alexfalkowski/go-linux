@@ -1,4 +1,4 @@
-# capability
+# 🔑 capability
 
 `github.com/alexfalkowski/go-linux/v2/capability` inspects and changes the calling Linux thread's capability sets. It requires Linux 7.0+ and permitted [capget/capset](https://man7.org/linux/man-pages/man2/capget.2.html) and capability [prctl](https://man7.org/linux/man-pages/man2/prctl.2.html) operations. Capabilities grant authority in applicable user namespaces; a successful query does not establish permission for a particular facility operation. These mechanisms do not form a complete sandbox.
 

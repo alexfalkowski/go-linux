@@ -253,17 +253,26 @@ func TestStatRejectsClosedNamespaceHandles(t *testing.T) {
 }
 
 func TestListRejectsInvalidOptions(t *testing.T) {
-	for _, options := range []mount.ListOptions{
-		{Limit: -1},
-		{Limit: 4097},
-		{Parent: 42},
-		{After: 42},
-		{Order: 2},
-		{Namespace: mount.NamespaceSelector{ID: 1, Handle: new(namespace.Handle)}},
+	for _, scenario := range []struct {
+		name    string
+		options mount.ListOptions
+	}{
+		{name: "negative limit", options: mount.ListOptions{Limit: -1}},
+		{name: "limit exceeds maximum", options: mount.ListOptions{Limit: 4097}},
+		{name: "legacy parent ID", options: mount.ListOptions{Parent: 42}},
+		{name: "legacy cursor ID", options: mount.ListOptions{After: 42}},
+		{name: "unknown order", options: mount.ListOptions{Order: 2}},
+		{
+			name: "both namespace selectors",
+			options: mount.ListOptions{
+				Namespace: mount.NamespaceSelector{ID: 1, Handle: new(namespace.Handle)},
+			},
+		},
 	} {
-		ids, err := mount.List(options)
-		require.ErrorIs(t, err, os.ErrInvalid)
-		require.Nil(t, ids)
+		t.Run(scenario.name, func(t *testing.T) {
+			ids, err := mount.List(scenario.options)
+			test.NoResource(t, ids, err, os.ErrInvalid)
+		})
 	}
 }
 

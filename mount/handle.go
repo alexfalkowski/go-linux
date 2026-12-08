@@ -70,6 +70,7 @@ func Unmount(path string, flags UnmountFlags) error {
 	if flags & ^Detach != 0 {
 		return &os.PathError{Op: "umount2", Path: path, Err: os.ErrInvalid}
 	}
+
 	if err := unix.Unmount(path, int(flags)); err != nil {
 		return &os.PathError{Op: "umount2", Path: path, Err: err}
 	}
@@ -104,6 +105,7 @@ func Clone(dir *os.File, path string, flags CloneFlags) (*Handle, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &Handle{file: os.NewFile(uintptr(result), "mount")}, nil
 }
 
@@ -162,6 +164,7 @@ func (h *Handle) SetAttributes(change AttributeChange) error {
 	if unknownAttributes || conflictingAttributes {
 		return &os.PathError{Op: "mount_setattr", Path: "mount", Err: os.ErrInvalid}
 	}
+
 	return h.setAttributes(change.Scope, &unix.MountAttr{
 		Attr_set: uint64(change.Set), Attr_clr: uint64(change.Clear),
 	})
@@ -176,6 +179,7 @@ func (h *Handle) Attach(dir *os.File, path string) error {
 	if path == "" && dir == nil {
 		return &os.PathError{Op: "move_mount", Path: path, Err: os.ErrInvalid}
 	}
+
 	flags := unix.MOVE_MOUNT_F_EMPTY_PATH
 	if path == "" {
 		flags |= unix.MOVE_MOUNT_T_EMPTY_PATH
@@ -226,6 +230,7 @@ func directoryControl(dir *os.File, op, path string, operation func(int) error) 
 	if dir != nil {
 		return fileControl(dir, op, path, operation)
 	}
+
 	if err := operation(unix.AT_FDCWD); err != nil {
 		return &os.PathError{Op: op, Path: path, Err: err}
 	}

@@ -160,7 +160,10 @@ func TestSegmentReadOnlyAttachmentEnforcesPermissions(t *testing.T) {
 	reader := attachSegment(t, segment, sysvipc.ReadOnly)
 	view := reader.Bytes()
 	require.Equal(t, byte('s'), view[0])
-	requireSegmentFault(t, view, func() { view[0] = 'x' })
+
+	requireSegmentFault(t, view, func() {
+		view[0] = 'x'
+	})
 	require.Equal(t, byte('s'), writable.Bytes()[0])
 
 	settings.Permissions = 0
@@ -187,7 +190,9 @@ func TestSegmentDetachInvalidatesOnlyItsOwnView(t *testing.T) {
 	view[0] = 42
 
 	require.NoError(t, writer.Close())
-	requireSegmentFault(t, view, func() { t.Logf("unexpectedly read %d", view[0]) })
+	requireSegmentFault(t, view, func() {
+		t.Logf("unexpectedly read %d", view[0])
+	})
 	require.Nil(t, writer.Bytes())
 	require.ErrorIs(t, writer.Close(), os.ErrClosed)
 	require.EqualValues(t, 42, reader.Bytes()[0])

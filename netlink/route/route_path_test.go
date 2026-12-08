@@ -16,6 +16,7 @@ func TestInlineMultipathLifecycle(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	first := test.RouteDummy(t, conn, "uplink0")
 	second := test.RouteDummy(t, conn, "uplink1")
@@ -93,6 +94,7 @@ func TestIPv4InlinePathsPreserveIPv6Gateway(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	index := test.RouteDummy(t, conn, "uplink0")
 	require.NoError(t, conn.AddAddress(route.AddressConfig{Index: index, Prefix: netip.MustParsePrefix("192.0.2.1/32")}))
@@ -113,6 +115,7 @@ func TestIPv6MultipathDeletionCanRemoveOnePathBeforeError(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	first := test.RouteDummy(t, conn, "uplink0")
 	second := test.RouteDummy(t, conn, "uplink1")
@@ -138,6 +141,7 @@ func TestIPv6InlineDeletionCanRemoveObjectBackedRoute(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	first := test.RouteDummy(t, conn, "uplink0")
 	second := test.RouteDummy(t, conn, "uplink1")

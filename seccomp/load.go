@@ -12,6 +12,28 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ActionAvailable probes SECCOMP_GET_ACTION_AVAIL without changing state.
+// Pass one named action without data; invalid input matches os.ErrInvalid.
+// An unsupported kernel action returns false, nil. Other kernel failures,
+// including policy denials and ENOSYS, remain distinguishable errors.
+func ActionAvailable(action Action) (bool, error) {
+	hasData := uint32(action)&unix.SECCOMP_RET_DATA != 0
+	supportedAction := validReturn(uint32(action))
+	if hasData || !supportedAction {
+		return false, os.NewSyscallError("seccomp action", os.ErrInvalid)
+	}
+
+	_, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_GET_ACTION_AVAIL, 0, uintptr(unsafe.Pointer(&action)))
+	if errno != 0 {
+		if errors.Is(errno, unix.EOPNOTSUPP) {
+			return false, nil
+		}
+
+		return false, os.NewSyscallError("seccomp(SECCOMP_GET_ACTION_AVAIL)", errno)
+	}
+	return true, nil
+}
+
 // Synchronization selects the threads to receive a filter. Zero is invalid;
 // callers must explicitly choose the enforcement scope.
 type Synchronization uint8
@@ -54,6 +76,12 @@ type Options struct {
 	Flags LoadFlags
 }
 
+func (options Options) validPolicy() bool {
+	knownFlags := options.Flags & ^LogNonAllow == 0
+	validPrivileges := options.Privileges <= SetNoNewPrivileges
+	return knownFlags && validPrivileges
+}
+
 // Load attaches this filter using seccomp(SECCOMP_SET_MODE_FILTER). Lock the
 // goroutine before calling and never unlock it, even after failure. Nil/zero
 // filters, invalid options, and filters containing Notify match os.ErrInvalid
@@ -83,6 +111,7 @@ func (filter *Filter) Load(options Options) error {
 	if !options.validPolicy() {
 		return os.NewSyscallError("seccomp load", os.ErrInvalid)
 	}
+
 	flags |= uintptr(options.Flags)
 
 	result, err := filter.attach(flags, options.Privileges)
@@ -93,12 +122,6 @@ func (filter *Filter) Load(options Options) error {
 		return &SynchronizationError{ThreadID: int(result)}
 	}
 	return nil
-}
-
-func (options Options) validPolicy() bool {
-	knownFlags := options.Flags & ^LogNonAllow == 0
-	validPrivileges := options.Privileges <= SetNoNewPrivileges
-	return knownFlags && validPrivileges
 }
 
 func (filter *Filter) attach(flags uintptr, privileges PrivilegePolicy) (uintptr, error) {
@@ -129,25 +152,4 @@ type SynchronizationError struct {
 // Error describes the refusing thread without implying an errno value.
 func (err *SynchronizationError) Error() string {
 	return fmt.Sprintf("seccomp thread synchronization: thread %d has an incompatible filter tree", err.ThreadID)
-}
-
-// ActionAvailable probes SECCOMP_GET_ACTION_AVAIL without changing state.
-// Pass one named action without data; invalid input matches os.ErrInvalid.
-// An unsupported kernel action returns false, nil. Other kernel failures,
-// including policy denials and ENOSYS, remain distinguishable errors.
-func ActionAvailable(action Action) (bool, error) {
-	hasData := uint32(action)&unix.SECCOMP_RET_DATA != 0
-	supportedAction := validReturn(uint32(action))
-	if hasData || !supportedAction {
-		return false, os.NewSyscallError("seccomp action", os.ErrInvalid)
-	}
-
-	_, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_GET_ACTION_AVAIL, 0, uintptr(unsafe.Pointer(&action)))
-	if errno != 0 {
-		if errors.Is(errno, unix.EOPNOTSUPP) {
-			return false, nil
-		}
-		return false, os.NewSyscallError("seccomp(SECCOMP_GET_ACTION_AVAIL)", errno)
-	}
-	return true, nil
 }

@@ -9,6 +9,24 @@ import (
 	"unicode"
 )
 
+// ParseDmemCapacity decodes dmem.capacity, retaining all region keys and the
+// full unsigned byte counts. It accepts an empty snapshot. Malformed and
+// duplicate records match os.ErrInvalid and return no partial result.
+func ParseDmemCapacity(data []byte) (map[DmemRegion]uint64, error) {
+	return parseFlatRecords[DmemRegion](data, decimal)
+}
+
+// ParseDmemValues decodes dmem.current, dmem.peak, dmem.max, dmem.min, or
+// dmem.low. It retains every region key and the native "max" marker. It
+// applies the same record validation as ParseDmemCapacity.
+func ParseDmemValues(data []byte) (map[DmemRegion]Limit, error) {
+	return parseFlatRecords[DmemRegion](data, func(text string) (Limit, error) {
+		var value Limit
+		err := value.UnmarshalText([]byte(text))
+		return value, err
+	})
+}
+
 // DmemRegion is a driver-registered device-memory key, such as
 // "drm/0000:03:00.0/vram0". Its slashes are part of the key. A key can be
 // reused from a snapshot while its region remains registered.
@@ -22,6 +40,7 @@ func (g *Group) DmemCapacity() (map[DmemRegion]uint64, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseDmemCapacity(data)
 }
 
@@ -82,29 +101,12 @@ func (g *Group) SetDmemLow(region DmemRegion, limit Limit) error {
 	return g.setDmemValue("dmem.low", region, limit)
 }
 
-// ParseDmemCapacity decodes dmem.capacity, retaining all region keys and the
-// full unsigned byte counts. It accepts an empty snapshot. Malformed and
-// duplicate records match os.ErrInvalid and return no partial result.
-func ParseDmemCapacity(data []byte) (map[DmemRegion]uint64, error) {
-	return parseFlatRecords[DmemRegion](data, decimal)
-}
-
-// ParseDmemValues decodes dmem.current, dmem.peak, dmem.max, dmem.min, or
-// dmem.low. It retains every region key and the native "max" marker. It
-// applies the same record validation as ParseDmemCapacity.
-func ParseDmemValues(data []byte) (map[DmemRegion]Limit, error) {
-	return parseFlatRecords[DmemRegion](data, func(text string) (Limit, error) {
-		var value Limit
-		err := value.UnmarshalText([]byte(text))
-		return value, err
-	})
-}
-
 func (g *Group) dmemValues(name string) (map[DmemRegion]Limit, error) {
 	data, err := g.read(name)
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseDmemValues(data)
 }
 
@@ -116,9 +118,11 @@ func (g *Group) setDmemValue(name string, region DmemRegion, limit Limit) error 
 	if !fs.ValidPath(key) || key == "." || invalidToken {
 		return &os.PathError{Op: "write", Path: name, Err: os.ErrInvalid}
 	}
+
 	value, err := limit.MarshalText()
 	if err != nil {
 		return &os.PathError{Op: "write", Path: name, Err: err}
 	}
+
 	return g.write(name, []byte(key+" "+string(value)))
 }

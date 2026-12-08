@@ -15,15 +15,6 @@ import (
 // can identify a live segment. A negative value is invalid.
 type SegmentID int32
 
-// Segment addresses a System V shared memory segment by ID in the calling
-// thread's IPC namespace. Its methods can be called concurrently. The address
-// holds no kernel reference. The owner calls Remove and each caller closes
-// its own attachments. Operations on a zero or nil Segment return os.ErrInvalid.
-type Segment struct {
-	id    SegmentID
-	valid bool
-}
-
 // SegmentSettings contains the fields replaced together by [Segment.Set].
 type SegmentSettings struct {
 	// OwnerUID is the owner's UID in the caller's user namespace.
@@ -40,12 +31,11 @@ type SegmentSettings struct {
 // permission bits. Stat also preserves status bits unknown to this package.
 type SegmentFlags uint32
 
-const (
-	// SegmentMarkedForRemoval indicates that Linux destroys the segment at the last detach.
-	SegmentMarkedForRemoval SegmentFlags = 0o1000 // SHM_DEST
-	// SegmentLocked indicates that the segment was locked against swapping.
-	SegmentLocked SegmentFlags = 0o2000 // SHM_LOCKED
-)
+// SegmentMarkedForRemoval indicates that Linux destroys the segment at the last detach.
+const SegmentMarkedForRemoval SegmentFlags = 0o1000 // SHM_DEST
+
+// SegmentLocked indicates that the segment was locked against swapping.
+const SegmentLocked SegmentFlags = 0o2000 // SHM_LOCKED
 
 // SegmentStat describes one kernel snapshot. Times have whole-second resolution.
 type SegmentStat struct {
@@ -87,6 +77,7 @@ func NewSegment(key Key, size int, permissions fs.FileMode) (*Segment, error) {
 	if invalidSize || invalidPermissions {
 		return nil, os.ErrInvalid
 	}
+
 	return getSegment(key, size, ipcCreate|ipcExclusive|int(permissions))
 }
 
@@ -96,6 +87,7 @@ func OpenSegment(key Key) (*Segment, error) {
 	if key == Private {
 		return nil, os.ErrInvalid
 	}
+
 	return getSegment(key, 0, 0)
 }
 
@@ -106,7 +98,17 @@ func SegmentFromID(id SegmentID) (*Segment, error) {
 	if id < 0 {
 		return nil, os.ErrInvalid
 	}
+
 	return &Segment{id: id, valid: true}, nil
+}
+
+// Segment addresses a System V shared memory segment by ID in the calling
+// thread's IPC namespace. Its methods can be called concurrently. The address
+// holds no kernel reference. The owner calls Remove and each caller closes
+// its own attachments. Operations on a zero or nil Segment return os.ErrInvalid.
+type Segment struct {
+	id    SegmentID
+	valid bool
 }
 
 // ID returns the segment's numeric address, or -1 for a zero or nil Segment.
@@ -144,6 +146,7 @@ func (s *Segment) Attach(mode AttachmentMode) (*Attachment, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &Attachment{data: data}, nil
 }
 
@@ -186,6 +189,7 @@ func (s *Segment) Set(settings SegmentSettings) error {
 	if settings.Permissions != settings.Permissions.Perm() {
 		return os.ErrInvalid
 	}
+
 	descriptor := unix.SysvShmDesc{
 		Perm: unix.SysvIpcPerm{Uid: settings.OwnerUID, Gid: settings.OwnerGID, Mode: uint32(settings.Permissions)},
 	}
@@ -205,6 +209,7 @@ func (s *Segment) control(command int, descriptor *unix.SysvShmDesc) error {
 	if id < 0 {
 		return os.ErrInvalid
 	}
+
 	_, err := unix.SysvShmCtl(int(id), command, descriptor)
 	return err
 }
@@ -214,5 +219,6 @@ func getSegment(key Key, size, flags int) (*Segment, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &Segment{id: SegmentID(id), valid: true}, nil //nolint:gosec // shmget returns a nonnegative kernel int.
 }

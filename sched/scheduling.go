@@ -11,6 +11,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Scheduling observes the calling OS thread's CPU policy. For sequences
+// involving the same thread, lock the goroutine to its OS thread.
+func Scheduling() (Attributes, error) {
+	return getScheduling(0)
+}
+
+// SetScheduling sets the calling OS thread's CPU policy and parameters.
+// Perform thread-affine mutations on a dedicated locked goroutine and keep
+// it locked until it exits. Linux owns permission and admission decisions.
+func SetScheduling(attributes Attributes) error {
+	return setScheduling(0, attributes)
+}
+
 // Policy identifies a Linux CPU scheduling policy. Reads preserve policies
 // added by newer kernels.
 type Policy uint32
@@ -71,6 +84,26 @@ const AttributesV1 AttributeSize = 56
 // ResetUtilization restores the kernel default for a selected clamp.
 const ResetUtilization = -1
 
+// Scheduling observes thread's CPU policy. An invalid ID matches [os.ErrInvalid].
+func (thread ThreadID) Scheduling() (Attributes, error) {
+	if !thread.valid() {
+		return Attributes{}, os.NewSyscallError("sched_getattr", os.ErrInvalid)
+	}
+
+	return getScheduling(thread)
+}
+
+// SetScheduling sets thread's CPU policy and parameters. An invalid ID or
+// out-of-domain attributes match [os.ErrInvalid]. Keep the target thread alive
+// through the operation. Linux errors, including EPERM and EBUSY, are preserved.
+func (thread ThreadID) SetScheduling(attributes Attributes) error {
+	if !thread.valid() {
+		return os.NewSyscallError("sched_setattr", os.ErrInvalid)
+	}
+
+	return setScheduling(thread, attributes)
+}
+
 // Attributes contains CPU policy and its parameters. Zero requests Normal
 // scheduling with nice zero and the default time slice.
 type Attributes struct {
@@ -114,103 +147,6 @@ type Attributes struct {
 	// through 1024. With [SetUtilMax], supply a value in that range or
 	// [ResetUtilization] to restore the default.
 	UtilMax int32
-}
-
-// Scheduling observes the calling OS thread's CPU policy. For sequences
-// involving the same thread, lock the goroutine to its OS thread.
-func Scheduling() (Attributes, error) {
-	return getScheduling(0)
-}
-
-// SetScheduling sets the calling OS thread's CPU policy and parameters.
-// Perform thread-affine mutations on a dedicated locked goroutine and keep
-// it locked until it exits. Linux owns permission and admission decisions.
-func SetScheduling(attributes Attributes) error {
-	return setScheduling(0, attributes)
-}
-
-// Scheduling observes thread's CPU policy. An invalid ID matches [os.ErrInvalid].
-func (thread ThreadID) Scheduling() (Attributes, error) {
-	if !thread.valid() {
-		return Attributes{}, os.NewSyscallError("sched_getattr", os.ErrInvalid)
-	}
-
-	return getScheduling(thread)
-}
-
-// SetScheduling sets thread's CPU policy and parameters. An invalid ID or
-// out-of-domain attributes match [os.ErrInvalid]. Keep the target thread alive
-// through the operation. Linux errors, including EPERM and EBUSY, are preserved.
-func (thread ThreadID) SetScheduling(attributes Attributes) error {
-	if !thread.valid() {
-		return os.NewSyscallError("sched_setattr", os.ErrInvalid)
-	}
-
-	return setScheduling(thread, attributes)
-}
-
-//nolint:gosec // Bounds checks ensure the kernel values fit the public types.
-func getScheduling(thread ThreadID) (Attributes, error) {
-	attr, err := unix.SchedGetAttr(int(thread), 0)
-	if err != nil {
-		return Attributes{}, os.NewSyscallError("sched_getattr", err)
-	}
-	durationOverflow := attr.Runtime > math.MaxInt64 || attr.Deadline > math.MaxInt64 || attr.Period > math.MaxInt64
-	clampOverflow := attr.Util_min > math.MaxInt32 || attr.Util_max > math.MaxInt32
-	if durationOverflow || clampOverflow {
-		return Attributes{}, os.NewSyscallError("sched_getattr", unix.EOVERFLOW)
-	}
-
-	return Attributes{
-		Size:     AttributeSize(attr.Size),
-		Policy:   Policy(attr.Policy),
-		Flags:    SchedulingFlags(attr.Flags),
-		Nice:     attr.Nice,
-		Priority: attr.Priority,
-		Runtime:  time.Duration(attr.Runtime),
-		Deadline: time.Duration(attr.Deadline),
-		Period:   time.Duration(attr.Period),
-		UtilMin:  int32(attr.Util_min),
-		UtilMax:  int32(attr.Util_max),
-	}, nil
-}
-
-//nolint:gosec // Validation excludes negative durations and clamp encoding handles the reset sentinel.
-func setScheduling(thread ThreadID, attributes Attributes) error {
-	if !attributes.valid() {
-		return os.NewSyscallError("sched_setattr", os.ErrInvalid)
-	}
-	size := attributes.Size
-	if size == 0 {
-		size = AttributesV1
-	}
-
-	attr := unix.SchedAttr{
-		Size:     uint32(size),
-		Policy:   uint32(attributes.Policy),
-		Flags:    uint64(attributes.Flags),
-		Nice:     attributes.Nice,
-		Priority: attributes.Priority,
-		Runtime:  uint64(attributes.Runtime),
-		Deadline: uint64(attributes.Deadline),
-		Period:   uint64(attributes.Period),
-	}
-	if attributes.Flags&SetUtilMin != 0 {
-		attr.Util_min = encodeUtilization(attributes.UtilMin)
-	}
-	if attributes.Flags&SetUtilMax != 0 {
-		attr.Util_max = encodeUtilization(attributes.UtilMax)
-	}
-	if attr.Size != unix.SizeofSchedAttr {
-		// x/sys sets Size to the full structure size for every call.
-		_, _, errno := unix.Syscall(unix.SYS_SCHED_SETATTR, uintptr(thread), uintptr(unsafe.Pointer(&attr)), 0)
-		if errno != 0 {
-			return os.NewSyscallError("sched_setattr", errno)
-		}
-		return nil
-	}
-
-	return os.NewSyscallError("sched_setattr", unix.SchedSetAttr(int(thread), &attr, 0))
 }
 
 func (a Attributes) valid() bool {
@@ -274,6 +210,72 @@ func (a Attributes) validUtilization() bool {
 	return validMin && validMax && (!setsClampRange || a.UtilMin <= a.UtilMax)
 }
 
+//nolint:gosec // Bounds checks ensure the kernel values fit the public types.
+func getScheduling(thread ThreadID) (Attributes, error) {
+	attr, err := unix.SchedGetAttr(int(thread), 0)
+	if err != nil {
+		return Attributes{}, os.NewSyscallError("sched_getattr", err)
+	}
+
+	durationOverflow := attr.Runtime > math.MaxInt64 || attr.Deadline > math.MaxInt64 || attr.Period > math.MaxInt64
+	clampOverflow := attr.Util_min > math.MaxInt32 || attr.Util_max > math.MaxInt32
+	if durationOverflow || clampOverflow {
+		return Attributes{}, os.NewSyscallError("sched_getattr", unix.EOVERFLOW)
+	}
+
+	return Attributes{
+		Size:     AttributeSize(attr.Size),
+		Policy:   Policy(attr.Policy),
+		Flags:    SchedulingFlags(attr.Flags),
+		Nice:     attr.Nice,
+		Priority: attr.Priority,
+		Runtime:  time.Duration(attr.Runtime),
+		Deadline: time.Duration(attr.Deadline),
+		Period:   time.Duration(attr.Period),
+		UtilMin:  int32(attr.Util_min),
+		UtilMax:  int32(attr.Util_max),
+	}, nil
+}
+
+//nolint:gosec // Validation excludes negative durations and clamp encoding handles the reset sentinel.
+func setScheduling(thread ThreadID, attributes Attributes) error {
+	if !attributes.valid() {
+		return os.NewSyscallError("sched_setattr", os.ErrInvalid)
+	}
+
+	size := attributes.Size
+	if size == 0 {
+		size = AttributesV1
+	}
+
+	attr := unix.SchedAttr{
+		Size:     uint32(size),
+		Policy:   uint32(attributes.Policy),
+		Flags:    uint64(attributes.Flags),
+		Nice:     attributes.Nice,
+		Priority: attributes.Priority,
+		Runtime:  uint64(attributes.Runtime),
+		Deadline: uint64(attributes.Deadline),
+		Period:   uint64(attributes.Period),
+	}
+	if attributes.Flags&SetUtilMin != 0 {
+		attr.Util_min = encodeUtilization(attributes.UtilMin)
+	}
+	if attributes.Flags&SetUtilMax != 0 {
+		attr.Util_max = encodeUtilization(attributes.UtilMax)
+	}
+	if attr.Size != unix.SizeofSchedAttr {
+		// x/sys sets Size to the full structure size for every call.
+		_, _, errno := unix.Syscall(unix.SYS_SCHED_SETATTR, uintptr(thread), uintptr(unsafe.Pointer(&attr)), 0)
+		if errno != 0 {
+			return os.NewSyscallError("sched_setattr", errno)
+		}
+		return nil
+	}
+
+	return os.NewSyscallError("sched_setattr", unix.SchedSetAttr(int(thread), &attr, 0))
+}
+
 func validUtilization(value int32) bool {
 	return value >= ResetUtilization && value <= 1024
 }
@@ -282,5 +284,6 @@ func encodeUtilization(value int32) uint32 {
 	if value == ResetUtilization {
 		return math.MaxUint32
 	}
+
 	return uint32(value) //nolint:gosec // Validated clamp values other than the reset sentinel range from 0 to 1024.
 }

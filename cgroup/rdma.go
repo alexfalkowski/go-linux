@@ -13,12 +13,45 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ParseRDMAMax decodes rdma.max, preserving device and resource names. An empty
+// file yields an empty map. Malformed records match os.ErrInvalid and return
+// no partial snapshot.
+func ParseRDMAMax(data []byte) (map[RDMADevice]map[RDMAResource]Limit, error) {
+	return parseRDMARecords(data, parseRDMALimit)
+}
+
+// ParseRDMACurrent decodes rdma.current and preserves unknown counters. Linux
+// prints max for a saturated HCA counter, which is decoded as 2³¹−1. An empty
+// file yields an empty map. Malformed records match os.ErrInvalid and return
+// no partial snapshot.
+func ParseRDMACurrent(data []byte) (map[RDMADevice]map[RDMAResource]uint64, error) {
+	return parseRDMARecords(data, parseRDMAUsage)
+}
+
 // RDMADevice is the device key in rdma.max and rdma.current. A unique name
 // forms its own key, such as "rxe0". Linux 7.3 and later disambiguate names
 // shared across network namespaces with an unsigned 32-bit decimal index, as
 // in "rxe0 index=5". Use one space and no leading zeroes in the index. Keys
 // from either snapshot can be passed to SetRDMAMax.
 type RDMADevice string
+
+func (device RDMADevice) valid() bool {
+	// IB_DEVICE_NAME_MAX includes the terminating NUL.
+	const maxNameBytes = 63
+
+	name, index, indexed := strings.Cut(string(device), " index=")
+	validName := len(name) <= maxNameBytes && rdmaToken(name) && !strings.ContainsRune(name, '/')
+	if !validName || !indexed {
+		return validName
+	}
+
+	value, err := strconv.ParseUint(index, 10, 32)
+	if err != nil {
+		return false
+	}
+
+	return strconv.FormatUint(value, 10) == index
+}
 
 // RDMAResource is an RDMA controller resource name. Reads retain unknown names.
 type RDMAResource string
@@ -37,6 +70,7 @@ func (g *Group) RDMAMax() (map[RDMADevice]map[RDMAResource]Limit, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseRDMAMax(data)
 }
 
@@ -59,14 +93,17 @@ func (g *Group) SetRDMAMax(device RDMADevice, limits map[RDMAResource]Limit) err
 		if !knownRDMAResource(resource) {
 			return &os.PathError{Op: "write", Path: name, Err: unix.EOPNOTSUPP}
 		}
+
 		limit := limits[resource]
 		if limit >= math.MaxInt32 {
 			return &os.PathError{Op: "write", Path: name, Err: os.ErrInvalid}
 		}
+
 		value, err := limit.MarshalText()
 		if err != nil {
 			return &os.PathError{Op: "write", Path: name, Err: err}
 		}
+
 		command.WriteByte(' ')
 		command.WriteString(string(resource))
 		command.WriteByte('=')
@@ -84,39 +121,8 @@ func (g *Group) RDMACurrent() (map[RDMADevice]map[RDMAResource]uint64, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseRDMACurrent(data)
-}
-
-// ParseRDMAMax decodes rdma.max, preserving device and resource names. An empty
-// file yields an empty map. Malformed records match os.ErrInvalid and return
-// no partial snapshot.
-func ParseRDMAMax(data []byte) (map[RDMADevice]map[RDMAResource]Limit, error) {
-	return parseRDMARecords(data, parseRDMALimit)
-}
-
-// ParseRDMACurrent decodes rdma.current and preserves unknown counters. Linux
-// prints max for a saturated HCA counter, which is decoded as 2³¹−1. An empty
-// file yields an empty map. Malformed records match os.ErrInvalid and return
-// no partial snapshot.
-func ParseRDMACurrent(data []byte) (map[RDMADevice]map[RDMAResource]uint64, error) {
-	return parseRDMARecords(data, parseRDMAUsage)
-}
-
-func (device RDMADevice) valid() bool {
-	// IB_DEVICE_NAME_MAX includes the terminating NUL.
-	const maxNameBytes = 63
-
-	name, index, indexed := strings.Cut(string(device), " index=")
-	validName := len(name) <= maxNameBytes && rdmaToken(name) && !strings.ContainsRune(name, '/')
-	if !validName || !indexed {
-		return validName
-	}
-
-	value, err := strconv.ParseUint(index, 10, 32)
-	if err != nil {
-		return false
-	}
-	return strconv.FormatUint(value, 10) == index
 }
 
 func parseRDMARecords[T any](data []byte, parse func(RDMAResource, string) (T, error)) (map[RDMADevice]map[RDMAResource]T, error) {
@@ -126,6 +132,7 @@ func parseRDMARecords[T any](data []byte, parse func(RDMAResource, string) (T, e
 		if len(fields) == 0 {
 			continue
 		}
+
 		device := RDMADevice(fields[0])
 		fields = fields[1:]
 		if len(fields) > 0 && strings.HasPrefix(fields[0], "index=") {
@@ -141,6 +148,7 @@ func parseRDMARecords[T any](data []byte, parse func(RDMAResource, string) (T, e
 		if err != nil {
 			return nil, err
 		}
+
 		devices[device] = resources
 	}
 	return devices, nil
@@ -155,10 +163,12 @@ func parseRDMAResources[T any](fields []string, parse func(RDMAResource, string)
 		if !found || !rdmaToken(key) || key == "index" || duplicate {
 			return nil, os.ErrInvalid
 		}
+
 		quantity, err := parse(resource, value)
 		if err != nil {
 			return nil, err
 		}
+
 		resources[resource] = quantity
 	}
 	return resources, nil
@@ -180,6 +190,7 @@ func parseRDMAUsage(resource RDMAResource, value string) (uint64, error) {
 	if known && value == "max" {
 		return math.MaxInt32, nil
 	}
+
 	usage, err := decimal(value)
 	if err != nil {
 		return 0, err

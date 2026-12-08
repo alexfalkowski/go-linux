@@ -425,6 +425,7 @@ func semaphorePeer(t *testing.T, role string) *sysvipc.SemaphoreSet {
 	if !peer {
 		return nil
 	}
+
 	set, err := sysvipc.SemaphoreSetFromID(sysvipc.SemaphoreSetID(id))
 	require.NoError(t, err)
 	return set

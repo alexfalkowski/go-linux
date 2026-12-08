@@ -1,4 +1,4 @@
-# Verification limits
+# 📋 Verification limits
 
 These are known limits of the library's execution evidence. Source review and parser fixtures do not establish live-kernel execution, and passing required CI lanes does not exercise every defensive path. [Verification](verification.md) owns supported commands, isolation prerequisites, reports, and observed environments.
 

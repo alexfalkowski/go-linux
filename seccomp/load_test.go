@@ -15,6 +15,7 @@ func TestErrnoDeniesOnlySelectedSyscall(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	group, err := test.ProcessGroup(0)
 	require.NoError(t, err)
@@ -38,6 +39,7 @@ func TestArgumentFilterDistinguishesEquivalentProcessGroupQueries(t *testing.T) 
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompFilter(t, []seccomp.Instruction{
 		{Code: seccomp.LoadWord, K: seccomp.SyscallOffset},
@@ -64,6 +66,7 @@ func TestStackedAllowCannotRelaxDenial(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	deny := test.SeccompErrnoFilter(t, test.ProcessGroupSyscall, test.ErrPermissionDenied)
 	allow := test.SeccompFilter(t, []seccomp.Instruction{{Code: seccomp.Return, K: uint32(seccomp.Allow)}})
@@ -83,6 +86,7 @@ func TestLoadPreservesKernelDenialsAndPriorNoNewPrivileges(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	blocker := test.SeccompErrnoFilter(t, test.SeccompSyscall, test.ErrPermissionDenied)
 	require.NoError(t, blocker.Load(seccomp.Options{
@@ -106,6 +110,7 @@ func TestActionAvailabilityPreservesPolicyDenial(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	blocker := test.SeccompErrnoFilter(t, test.SeccompSyscall, test.ErrPermissionDenied)
 	require.NoError(t, blocker.Load(seccomp.Options{
@@ -123,6 +128,7 @@ func TestLoadUsesExistingNoNewPrivilegesWhenPrctlDenied(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	blocker := test.SeccompErrnoFilter(t, test.PrctlSyscall, test.ErrPermissionDenied)
 	require.NoError(t, blocker.Load(seccomp.Options{
@@ -141,6 +147,7 @@ func TestNoNewPrivilegesFailurePreventsLoading(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	blocker := test.SeccompErrnoFilter(t, test.PrctlSyscall, test.ErrPermissionDenied)
 	require.NoError(t, blocker.Load(seccomp.Options{

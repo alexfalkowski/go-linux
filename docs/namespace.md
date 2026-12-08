@@ -1,4 +1,4 @@
-# namespace
+# 🧭 namespace
 
 `github.com/alexfalkowski/go-linux/v2/namespace` provides owned Linux namespace handles, inspection, identity comparison, and explicit [setns](https://man7.org/linux/man-pages/man2/setns.2.html)/[unshare](https://man7.org/linux/man-pages/man2/unshare.2.html) operations. It requires Linux 7.0+, the relevant namespace kernel configuration, and permitted procfs/ioctl/syscall access. Capabilities in the applicable user namespaces, namespace quotas, and container security policy remain kernel prerequisites. These mechanisms do not form a complete container runtime or sandbox.
 

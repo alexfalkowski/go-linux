@@ -77,6 +77,7 @@ func ListenUnix(address UnixAddress) (*Conn, error) {
 	if !validUnixAddress(address) {
 		return nil, socketError("bind", os.ErrInvalid)
 	}
+
 	return openBound(unix.AF_UNIX, 0, address)
 }
 
@@ -90,7 +91,25 @@ func OpenNetlink(protocol Protocol, address NetlinkAddress) (*Conn, error) {
 	if protocol < 0 || uint64(protocol) > 1<<31-1 {
 		return nil, socketError("socket", os.ErrInvalid)
 	}
+
 	return openBound(unix.AF_NETLINK, int(protocol), address)
+}
+
+func newConn(fd, family int) (*Conn, error) {
+	file := os.NewFile(uintptr(fd), "socket")
+	// NewFile may retain a descriptor after failed poll registration.
+	if err := file.SetDeadline(time.Time{}); err != nil {
+		file.Close()
+		return nil, err
+	}
+
+	raw, err := file.SyscallConn()
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+
+	return &Conn{file: file, raw: raw, family: family}, nil
 }
 
 // Conn owns a nonblocking, close-on-exec message socket with Go polling.
@@ -158,6 +177,7 @@ func (c *Conn) control(op string, call func(int) error) error {
 	if err != nil {
 		return c.pollError(op, err)
 	}
+
 	return socketError(op, callErr)
 }
 
@@ -199,26 +219,11 @@ func openBound(family, protocol int, address Address) (*Conn, error) {
 	return c, nil
 }
 
-func newConn(fd, family int) (*Conn, error) {
-	file := os.NewFile(uintptr(fd), "socket")
-	// NewFile may retain a descriptor after failed poll registration.
-	if err := file.SetDeadline(time.Time{}); err != nil {
-		file.Close()
-		return nil, err
-	}
-
-	raw, err := file.SyscallConn()
-	if err != nil {
-		file.Close()
-		return nil, err
-	}
-	return &Conn{file: file, raw: raw, family: family}, nil
-}
-
 func socketError(op string, err error) error {
 	if err == nil {
 		return nil
 	}
+
 	return &os.PathError{Op: op, Path: "socket", Err: err}
 }
 
@@ -233,6 +238,7 @@ func validUnixAddress(address UnixAddress) bool {
 	if empty || tooLong || fullLengthImplicit || invalidInterpretation {
 		return false
 	}
+
 	abstract := !literalPath && (name[0] == '@' || name[0] == 0)
 	return abstract || strings.IndexByte(name, 0) < 0
 }

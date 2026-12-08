@@ -13,9 +13,15 @@ import (
 )
 
 func TestOpenRejectsInvalidRoots(t *testing.T) {
-	for _, root := range []string{"", test.TempFile(t, 0).Name()} {
-		t.Run(root, func(t *testing.T) {
-			fs, err := sysfs.Open(root)
+	for _, scenario := range []struct {
+		name string
+		root string
+	}{
+		{name: "empty"},
+		{name: "regular file", root: test.TempFile(t, 0).Name()},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			fs, err := sysfs.Open(scenario.root)
 			test.NoResource(t, fs, err, os.ErrInvalid)
 		})
 	}

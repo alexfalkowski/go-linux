@@ -14,6 +14,7 @@ func TestPolicyDenialsPreserveErrorsWithoutChangingCredentials(t *testing.T) {
 	if !test.CapabilityProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	before := test.CapabilityStatus(t)
 	test.RefuseCapabilityCalls(t)

@@ -16,6 +16,7 @@ func checkUserfaultFD(report Report, options Options) (Report, error) {
 	if options.Profile == "userfaultfd-fork" {
 		return checkUserfaultFDFork(report, options)
 	}
+
 	missing, err := probeUserfaultFD(options)
 	if err != nil {
 		report.UserfaultFDProbe = err.Error()
@@ -23,6 +24,7 @@ func checkUserfaultFD(report Report, options Options) (Report, error) {
 			report.Skip = "profile=userfaultfd prerequisite unavailable: " + err.Error()
 			return report, nil
 		}
+
 		return report, fmt.Errorf("profile=userfaultfd prerequisite: %w", err)
 	}
 	if missing != 0 {
@@ -30,6 +32,7 @@ func checkUserfaultFD(report Report, options Options) (Report, error) {
 		report.Skip = "profile=userfaultfd prerequisite unavailable: " + report.UserfaultFDProbe
 		return report, nil
 	}
+
 	report.UserfaultFDProbe = "available"
 	return report, nil
 }
@@ -45,11 +48,14 @@ func checkUserfaultFDFork(report Report, options Options) (Report, error) {
 			report.Skip = reason + ": " + err.Error()
 			return report, nil
 		}
+
 		return report, fmt.Errorf("%s: %w", reason, err)
 	}
+
 	if err := handler.Close(); err != nil {
 		return report, err
 	}
+
 	report.UserfaultFDProbe = "fork events available"
 	return report, nil
 }
@@ -59,6 +65,7 @@ func userfaultFDOpenUnavailable(err error) bool {
 	if !errors.As(err, &call) || call.Syscall != "userfaultfd" {
 		return false
 	}
+
 	return errors.Is(call.Err, unix.EPERM) || errors.Is(call.Err, unix.EACCES) || errors.Is(call.Err, unix.ENOSYS)
 }
 
@@ -70,9 +77,11 @@ func probeUserfaultFD(options Options) (userfaultfd.Features, error) {
 		if err != nil {
 			return 0, err
 		}
+
 		missing := *options.UserfaultFDFeatures &^ handler.Capabilities().Features
 		return missing, handler.Close()
 	}
+
 	return 0, probeUserfaultFDRanges()
 }
 
@@ -85,26 +94,32 @@ func probeUserfaultFDRanges() (err error) {
 	if err != nil {
 		return err
 	}
+
 	page := os.Getpagesize()
 	region, err := mmap.Anonymous(page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	if err != nil {
 		return errors.Join(err, handler.Close())
 	}
+
 	shared, err := mmap.Anonymous(page, mmap.Options{Mode: mmap.Shared, Protection: mmap.Read | mmap.Write})
 	if err != nil {
 		return errors.Join(err, handler.Close(), region.Close())
 	}
-	defer func() { err = errors.Join(err, handler.Close(), shared.Close(), region.Close()) }()
+	defer func() {
+		err = errors.Join(err, handler.Close(), shared.Close(), region.Close())
+	}()
 
 	registration, err := handler.RegisterWithModes(region, 0, page, userfaultfd.Missing|userfaultfd.WriteProtect)
 	if err != nil {
 		return err
 	}
+
 	const required = userfaultfd.OpCopy | userfaultfd.OpZero | userfaultfd.OpWake | userfaultfd.OpWriteProtect
 	operations := registration.Operations()
 	if operations&required != required {
 		return fmt.Errorf("anonymous registration reports operation mask %#x, need %#x", operations, required)
 	}
+
 	if err := registration.Unregister(); err != nil {
 		return err
 	}
@@ -113,10 +128,12 @@ func probeUserfaultFDRanges() (err error) {
 	if err != nil {
 		return err
 	}
+
 	const requiredShared = userfaultfd.OpContinue | userfaultfd.OpWake | userfaultfd.OpWriteProtect
 	operations = registration.Operations()
 	if operations&requiredShared != requiredShared {
 		return fmt.Errorf("shmem registration reports operation mask %#x, need %#x", operations, requiredShared)
 	}
+
 	return registration.Unregister()
 }

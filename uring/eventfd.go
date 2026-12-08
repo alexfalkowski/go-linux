@@ -29,6 +29,7 @@ func (q *Queue) RegisterEventFD(counter *eventfd.Counter) error {
 	if counter == nil {
 		return os.ErrInvalid
 	}
+
 	file := (*eventcounter.Counter)(counter).File()
 	if file == nil {
 		return os.ErrInvalid
@@ -38,6 +39,7 @@ func (q *Queue) RegisterEventFD(counter *eventfd.Counter) error {
 	if err != nil {
 		return err
 	}
+
 	var registerErr error
 	err = conn.Control(func(fd uintptr) {
 		descriptor := int32(fd) //nolint:gosec // Linux file descriptors are signed 32-bit integers.
@@ -60,6 +62,7 @@ func (q *Queue) UnregisterEventFD() error {
 	if err := q.checkOpen(); err != nil {
 		return err
 	}
+
 	_, err := q.ring.register(unregisterEventFD, nil, 0)
 	return err
 }

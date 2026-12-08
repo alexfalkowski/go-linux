@@ -39,10 +39,12 @@ func CheckDmemFixture() (uint64, error) {
 	if stat.Mode&unix.S_IFMT != unix.S_IFCHR {
 		return 0, errors.New("dmem-fixture device must be a character device")
 	}
+
 	number, err := os.ReadFile("/sys/class/misc/go-linux-dmem/dev")
 	if err != nil {
 		return 0, fmt.Errorf("read dmem-fixture device identity: %w", err)
 	}
+
 	device := fmt.Sprintf("%d:%d", unix.Major(stat.Rdev), unix.Minor(stat.Rdev))
 	if strings.TrimSpace(string(number)) != device {
 		return 0, errors.New("dmem-fixture device must match the registered test provider")
@@ -61,12 +63,14 @@ func dmemFixtureCapacity() (map[cgroup.DmemRegion]uint64, error) {
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
+
 		// A private cgroup namespace lacks the root-only control. The container
 		// launcher exposes that single host file through a read-only bind mount.
 		data, err := os.ReadFile("/run/go-linux-dmem.capacity")
 		if err != nil {
 			return nil, err
 		}
+
 		return cgroup.ParseDmemCapacity(data)
 	}
 	return capacity, nil

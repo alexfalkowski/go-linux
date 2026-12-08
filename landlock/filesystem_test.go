@@ -18,6 +18,7 @@ func TestFilesystemRulesAllowOnlySelectedHierarchy(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile | landlock.WriteFile})
@@ -40,6 +41,7 @@ func TestAddFileRetainsObjectAfterBorrowerCloseAndRename(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -70,6 +72,7 @@ func TestAlreadyOpenFileRemainsReadable(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	opened := test.OpenFile(t, denied)
@@ -90,6 +93,7 @@ func TestUnhandledMetadataRemainsAvailable(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -106,6 +110,7 @@ func TestTruncateIsIndependentOfWritePermission(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.WriteFile | landlock.Truncate})
@@ -139,6 +144,7 @@ func TestCrossDirectoryRenameRequiresRefer(t *testing.T) {
 			if !test.LandlockProcess(t) {
 				return
 			}
+
 			test.LockThread()
 			allowed, denied := test.LandlockFiles(t)
 			ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: scenario.access})
@@ -158,6 +164,7 @@ func TestLaterRulesDoNotRelaxAppliedDomain(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -179,6 +186,7 @@ func TestDirectoryReadRulesEnforceSelectedHierarchy(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	allowed, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadDir})
 	require.NoError(t, ruleset.AddPath(filepath.Dir(allowed), landlock.ReadDir))

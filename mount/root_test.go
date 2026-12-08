@@ -16,6 +16,7 @@ func TestPivotRootReturnsBothPathsAndPreservesLookupError(t *testing.T) {
 	if !test.MountNamespace(t) {
 		return
 	}
+
 	newRoot := t.TempDir()
 	putOld := filepath.Join(newRoot, "old-root")
 
