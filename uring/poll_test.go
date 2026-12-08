@@ -119,26 +119,52 @@ func TestLinkedTimeoutStopsPendingPoll(t *testing.T) {
 }
 
 func TestCancelStopsPendingPollBeforeQueueClose(t *testing.T) {
+	if !test.IOUringProcess(t, testenv.CancellationIO) {
+		return
+	}
+	reader, _ := test.Pipe(t)
 	before := test.Descriptors(t)
 	queue := test.IOUringQueue(t, 1, testenv.CancellationIO)
 	ring := test.NewDescriptor(t, before)
-	reader, _ := test.Pipe(t)
 
-	pollID, err := queue.SubmitPoll(reader, uring.Readable)
-	require.NoError(t, err)
-	test.WaitForIOUringPoll(t, ring)
-
-	cancelID, err := queue.SubmitCancel(pollID)
-	require.NoError(t, err)
-	results := make(map[uring.RequestID]uring.Completion)
-	for range 2 {
-		result, err := queue.WaitTimeout(time.Second)
-		require.NoError(t, err)
-		results[result.ID] = result
-	}
-	require.ErrorIs(t, results[pollID].Err, test.ErrCanceled)
-	require.Equal(t, uring.Completion{ID: cancelID}, results[cancelID])
+	submitAndCancelPoll(t, queue, reader, ring)
 	require.NoError(t, queue.Close())
+	require.Equal(t, before, test.Descriptors(t))
+}
+
+func TestCancelStopsPendingPollBeforeWorkerCleanup(t *testing.T) {
+	test.RequireIOUring(t, testenv.IncludeFixedIO)
+	if !test.IOUringProcess(t, testenv.CancellationIO) {
+		return
+	}
+	reader, _ := test.Pipe(t)
+	file := test.TempFile(t, 0)
+	before := test.Descriptors(t)
+	queue, err := uring.New(1)
+	require.NoError(t, err)
+	test.Cleanup(t, queue)
+	ring := test.NewDescriptor(t, before)
+	page := []byte("page")
+	require.NoError(t, queue.RegisterFiles([]*os.File{file}))
+	require.NoError(t, queue.RegisterBuffers([][]byte{page}))
+	test.RequireIOUringRegistrations(t, ring, 1, 1)
+
+	writeID, err := queue.SubmitWriteFixedAt(0, 0, len(page), 0)
+	require.NoError(t, err)
+	written, err := queue.WaitTimeout(time.Second)
+	require.NoError(t, err)
+	require.Equal(t, uring.Completion{ID: writeID, N: len(page)}, written)
+
+	submitAndCancelPoll(t, queue, reader, ring)
+
+	require.NoError(t, queue.UnregisterBuffers())
+	require.NoError(t, queue.UnregisterFiles())
+	test.RequireIOUringRegistrations(t, ring, 0, 0)
+	require.NoError(t, queue.Close())
+	require.Equal(t, before, test.Descriptors(t))
+	contents, err := os.ReadFile(file.Name())
+	require.NoError(t, err)
+	require.Equal(t, page, contents)
 }
 
 func TestPollRejectsInvalidInputs(t *testing.T) {
@@ -180,4 +206,22 @@ func TestRefusedPollReleasesItsDuplicate(t *testing.T) {
 	_, err = io.ReadFull(reader, data[:])
 	require.NoError(t, err)
 	require.Equal(t, "x", string(data[:]))
+}
+
+func submitAndCancelPoll(t *testing.T, queue *uring.Queue, reader *os.File, ring int) {
+	t.Helper()
+	pollID, err := queue.SubmitPoll(reader, uring.Readable)
+	require.NoError(t, err)
+	test.WaitForIOUringPoll(t, ring)
+
+	cancelID, err := queue.SubmitCancel(pollID)
+	require.NoError(t, err)
+	results := make(map[uring.RequestID]uring.Completion)
+	for range 2 {
+		result, err := queue.WaitTimeout(time.Second)
+		require.NoError(t, err)
+		results[result.ID] = result
+	}
+	require.ErrorIs(t, results[pollID].Err, test.ErrCanceled)
+	require.Equal(t, uring.Completion{ID: cancelID}, results[cancelID])
 }

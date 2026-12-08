@@ -104,6 +104,14 @@ func WaitForIOUringPoll(t *testing.T, ring int) {
 	}, 5*time.Second, time.Millisecond, "poll request must be armed")
 }
 
+// RequireIOUringRegistrations checks the kernel's fixed file and buffer table sizes.
+func RequireIOUringRegistrations(t *testing.T, ring, files, buffers int) {
+	t.Helper()
+	info := FDInfo(t, ring)
+	require.Contains(t, info, "UserFiles:\t"+strconv.Itoa(files)+"\n")
+	require.Contains(t, info, "UserBufs:\t"+strconv.Itoa(buffers)+"\n")
+}
+
 // RequireIOUring checks the selected profile, runner, and I/O prerequisites.
 func RequireIOUring(t *testing.T, coverage testenv.IOUringCoverage) {
 	t.Helper()

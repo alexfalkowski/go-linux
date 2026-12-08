@@ -314,7 +314,7 @@ The real hierarchy root has neither `cgroup.freeze` nor `cgroup.kill`. The kerne
 
 The named mutation controllers are CPU, cpuset, dmem, HugeTLB, I/O, memory, misc, PIDs, and RDMA. The I/O surface covers `io.max`, `io.weight`, `io.stat`, and `io.pressure`. Device policy setup and I/O latency and priority controls belong to callers. [Linux 7.0 cgroup v2](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html).
 
-Memory NUMA breakdown, OOM group policy, memory peak reset, and zswap controls are outside the current set.
+Memory NUMA breakdown, OOM group policy, memory and swap peak reset, and zswap controls are outside the current set. Hierarchy depth and descendant-count limits, subsystem counts, and freezer-time accounting are outside the API for delegated groups. [Linux 7.0 core interface files](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#core-interface-files).
 
 The package targets delegated v2 domain groups. Mounting, managing ancestors or systemd, delegating permissions, configuring threaded hierarchies, and BPF device-access policy belong to callers and their host tools. Closing a group releases its local handle.
 

@@ -127,6 +127,8 @@ After writing a record to an existing write-ahead log, use `file.Fdatasync(log)`
 
 Use `file.SyncFS(dir)` for an explicit filesystem-wide checkpoint. A regular file or directory handle identifies the containing filesystem. The operation can synchronize other files and report writeback errors unrelated to the supplied file. Both synchronization calls preserve the input's offset and can block. Coordinate transaction ordering and recovery in the application. [Linux 7.0 synchronization implementation](https://github.com/torvalds/linux/blob/v7.0/fs/sync.c)
 
+For a mapped database segment, grow and allocate the file with `Fallocate` before opening a writable shared mapping. `KeepSize` alone leaves the logical end of the file where it was. After writing, use `Region.Sync` for the mapped range and `Fdatasync` for file data and metadata needed to retrieve it, including the new length. The example closes the mapping and reopens the file to check the stored header. [Mapped segment example](../file/example_test.go), [mmap synchronization](mmap.md#synchronize-a-region).
+
 ## Whole-file advisory locking
 
 Have each cooperating writer open the shared log segment with `os.O_APPEND` so writes start at the end of the file. Call `file.Flock(segment, file.LockExclusive|file.LockNonblock)` before appending. Handle `EWOULDBLOCK` through `errors.Is` if another worker holds an incompatible lock. Readers can acquire `LockShared` while other readers hold shared locks. Call `file.Flock(segment, file.Unlock)` to release the lock and keep using the file. Pass exactly one operation, with `LockNonblock` optional. See the [executable example](../file/example_test.go).

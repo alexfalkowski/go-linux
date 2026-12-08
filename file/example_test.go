@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/alexfalkowski/go-linux/v2/file"
+	"github.com/alexfalkowski/go-linux/v2/mmap"
 )
 
 func ExampleOpen() {
@@ -223,6 +224,57 @@ func ExampleFallocate() {
 	fmt.Println(info.Size())
 
 	// Output: 7
+}
+
+func ExampleFallocate_mappedSegment() {
+	segment, err := os.CreateTemp("", "mapped-segment-*.db")
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(segment.Name())
+	defer segment.Close()
+
+	if err := file.Fallocate(segment, file.Allocate, 0, int64(os.Getpagesize())); err != nil {
+		panic(err)
+	}
+	info, err := segment.Stat()
+	if err != nil {
+		panic(err)
+	}
+	region, err := mmap.Map(segment, 0, int(info.Size()), mmap.Options{
+		Mode:       mmap.Shared,
+		Protection: mmap.Read | mmap.Write,
+	})
+	if err != nil {
+		panic(err)
+	}
+	defer region.Close()
+
+	const header = "index-v1"
+	copy(region.Bytes(), header)
+	if err := region.Sync(mmap.SyncOptions{}); err != nil {
+		panic(err)
+	}
+	if err := file.Fdatasync(segment); err != nil {
+		panic(err)
+	}
+	if err := region.Close(); err != nil {
+		panic(err)
+	}
+
+	reader, err := os.Open(segment.Name())
+	if err != nil {
+		panic(err)
+	}
+	defer reader.Close()
+
+	var reopened [len(header)]byte
+	if _, err := io.ReadFull(reader, reopened[:]); err != nil {
+		panic(err)
+	}
+	fmt.Println(string(reopened[:]))
+
+	// Output: index-v1
 }
 
 func ExampleReadahead() {

@@ -273,3 +273,10 @@ completion each. The remaining opcodes are outside the current queue API.
 `SubmitCancel` handles cancellation by request ID. Fixed file updates use
 the registration syscall. Poll updates, multishot requests, and async-only
 eventfd notifications remain outside the current API.
+
+`New` configures the ring for this queue's submission and completion model.
+Caller-selected setup flags, including kernel submission polling and I/O
+polling, lie outside that contract. The registered-resource API covers fixed
+file and buffer tables and completion eventfd registration. Provided buffer
+rings, resource tags, ring restrictions, and registered-ring descriptors need
+different lifetime and submission contracts. [Linux 7.0 setup and registration UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/io_uring.h).
