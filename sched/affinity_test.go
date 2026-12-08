@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/sched"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/sched"
 	"github.com/stretchr/testify/require"
 )
 

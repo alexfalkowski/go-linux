@@ -57,6 +57,20 @@ Run `make specs package=netlink profile=namespaces required=true` for kernel mul
 
 Select `package=netlink/route` for typed routing coverage. The rootless suite performs read-only listing, public decoder fixtures/fuzz seeds, validation, deadlines, and lifetime checks. Its selected namespace fixtures use the same bounded child harness for dummy-link lifecycle, IPv4/IPv6 addresses, extended routing tables and gateway replacement, and multicast changes. Only those private network namespaces receive mutations. Native constants, wire construction, errno aliases, and independent kernel observations live in `internal/test`; assertions remain in the package scenarios.
 
+## Verify the v7 release
+
+Build the [README example](../README.md#-first-use) in a separate Go module
+using a local replacement for `github.com/alexfalkowski/go-linux/v7 v7.0.0`
+that points to the release checkout. Run the example on Linux and check that
+it prints `13`.
+
+After the PR is squash-merged, record the resulting commit SHA on `master`.
+Wait for that commit's required native Linux 7.0 jobs on amd64 and arm64 and
+its coverage merge to pass. Once publication is authorized, tag that SHA as
+`v7.0.0`, push the tag, and run `goreleaser release` from a clean checkout of
+the tag with GitHub release credentials. CircleCI resumes automatic
+versioning when `v7.0.0` is in the release job's `master` history.
+
 ## Profiles and prerequisites
 
 | Setting | Meaning |
@@ -852,7 +866,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `sysvipc` System V shared memory baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required Docker IPC profile with private scenario namespaces | Each job on `544a543` passed all 34 System V IPC and 32 POSIX message queue cases with race detection. Seven prerequisite cases belonged to other profiles. The coverage merge passed. [amd64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/6241), [arm64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/6255), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/6272). |
 | Storage and worker lifecycle composition | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required `file` package suite on ext4, nonroot io_uring and perf Docker suites, and private IPC Docker suite | The mapped segment example allocates, writes, synchronizes, detaches, and reopens the file. The io_uring worker observes cancellation and verifies kernel registration and descriptor cleanup. The perf example measures task time and page faults for a bounded workload. The System V worker exercises a marked segment across processes and verifies destruction on final detach. The selected scenarios pass with race detection. Reports use `test/reports/e45-file-amd64-*`, `e45-uring-amd64-*`, `e45-perf-amd64-*`, and `e45-ipc-amd64-*`. |
 | Storage and worker lifecycle baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless, io_uring, perf, and IPC container profiles | On `a97aee6`, both architectures passed the mapped segment example, io_uring worker cleanup, perf group example, and cross-process shared memory removal case with race detection. The coverage merge passed. [CircleCI pipeline 414](https://app.circleci.com/workflow/7111ab94-13a5-4554-949b-1b129e176ff0). |
-| Combined container lifecycle | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Privileged rootless Docker with a private cgroup namespace and `cpu`, `memory`, and `pids` delegated to the fixture | `TestContainerLifecycle` passed three times with race detection. The full local cgroup launcher stopped because the daemon did not delegate `cpuset`. The exact Linux 7.0 cgroup lanes and coverage merge for this change are pending. Reports use `test/reports/e45a-cgroup-amd64-*`. |
+| Combined container lifecycle baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required cgroup container profile | `TestContainerLifecycle` passed with race detection on both architectures for `dbfb61b`. The coverage merge and `wait-all` passed. [amd64 cgroup](https://circleci.com/gh/alexfalkowski/go-linux/6446), [arm64 cgroup](https://circleci.com/gh/alexfalkowski/go-linux/6447), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/6451). |
+| Combined container lifecycle local run | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Privileged rootless Docker with a private cgroup namespace and `cpu`, `memory`, and `pids` delegated to the fixture | `TestContainerLifecycle` passed three times with race detection. The full local cgroup launcher stopped because the daemon did not delegate `cpuset`. Reports use `test/reports/e45a-cgroup-amd64-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

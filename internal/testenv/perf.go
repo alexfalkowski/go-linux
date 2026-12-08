@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/perf"
+	"github.com/alexfalkowski/go-linux/v7/perf"
 	"golang.org/x/sys/unix"
 )
 

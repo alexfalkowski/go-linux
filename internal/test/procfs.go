@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/procfs"
+	"github.com/alexfalkowski/go-linux/v7/procfs"
 	"github.com/stretchr/testify/require"
 )
 

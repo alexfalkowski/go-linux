@@ -7,7 +7,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/mapping"
+	"github.com/alexfalkowski/go-linux/v7/internal/mapping"
 	"golang.org/x/sys/unix"
 )
 

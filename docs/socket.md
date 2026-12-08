@@ -1,6 +1,6 @@
 # 🔌 Message sockets
 
-`socket` provides Unix message sockets and Netlink transport on Linux 7.0+. Use the standard `net` package for TCP, UDP, Unix streams, listeners, and dialing. This package keeps message truncation and received-file ownership visible and requires no public descriptor access. Import `github.com/alexfalkowski/go-linux/v2/socket`.
+`socket` provides Unix message sockets and Netlink transport on Linux 7.0+. Use the standard `net` package for TCP, UDP, Unix streams, listeners, and dialing. This package keeps message truncation and received-file ownership visible and requires no public descriptor access. Import `github.com/alexfalkowski/go-linux/v7/socket`.
 
 ## Good for
 

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/mount"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/mount"
 	"github.com/stretchr/testify/require"
 )
 

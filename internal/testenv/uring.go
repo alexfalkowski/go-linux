@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/eventfd"
-	"github.com/alexfalkowski/go-linux/v2/uring"
+	"github.com/alexfalkowski/go-linux/v7/eventfd"
+	"github.com/alexfalkowski/go-linux/v7/uring"
 	"golang.org/x/sys/unix"
 )
 

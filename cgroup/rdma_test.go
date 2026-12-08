@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/cgroup"
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/cgroup"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
 	"github.com/stretchr/testify/require"
 )
 

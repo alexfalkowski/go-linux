@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/nsfd"
+	"github.com/alexfalkowski/go-linux/v7/internal/nsfd"
 	"golang.org/x/sys/unix"
 )
 

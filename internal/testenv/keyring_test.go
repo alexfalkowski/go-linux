@@ -6,10 +6,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
-	"github.com/alexfalkowski/go-linux/v2/keyring"
-	"github.com/alexfalkowski/go-linux/v2/seccomp"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v7/keyring"
+	"github.com/alexfalkowski/go-linux/v7/seccomp"
 	"github.com/stretchr/testify/require"
 )
 

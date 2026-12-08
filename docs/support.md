@@ -6,7 +6,7 @@ The library exposes Linux mechanisms through typed Go operations. The [package i
 
 | Dimension | Support boundary |
 | --- | --- |
-| Operating system | Linux 7.0 or newer; repository Go files use the `linux` build constraint |
+| Operating system | Linux 7.0 minimum throughout v7, including later Linux 7.x releases and their patch updates. Repository Go files use the `linux` build constraint. |
 | Native architectures | amd64 and arm64 |
 | Go | Minimum Go 1.27.0, declared in [go.mod](../go.mod); CI uses the configured image's single toolchain |
 | Implementation | Pure Go with maintained `golang.org/x/sys/unix` bindings and public runtime integration; no cgo or private runtime hooks |
@@ -159,9 +159,30 @@ The Linux floor and supported native architectures are part of the support contr
 
 Internal packages and implementation dependencies are outside the stable library API; callers must not depend on upstream procfs types leaking through project packages.
 
+### Migrate from v2 to v7
+
+Check that your target hosts run Linux 7.0 or a later Linux 7.x release and
+that your toolchain meets the Go version in [go.mod](../go.mod). Add the v7
+module to your application.
+
+```sh
+go get github.com/alexfalkowski/go-linux/v7@v7.0.0
+```
+
+Replace `github.com/alexfalkowski/go-linux/v2` with
+`github.com/alexfalkowski/go-linux/v7` in your Go imports, keeping each
+package's suffix. For example, use `github.com/alexfalkowski/go-linux/v7/memfd`
+and continue calling `memfd.New`. Update packages that pass go-linux types
+across their boundaries together. Go treats types defined by different major
+import paths as distinct. Run `go mod tidy` to remove the v2 requirement if
+it is unused, then run your application's tests on Linux.
+
 ### Migrate boolean selectors
 
-To migrate from v1, add the v2 module with `go get github.com/alexfalkowski/go-linux/v2`, then insert `/v2` after `go-linux` in each import path. Update calls that used the boolean selectors below and run `go mod tidy`. Zero options continue to select the previous defaults.
+To migrate directly from v1 to v7, add the v7 module using the command above
+and insert `/v7` after `go-linux` in each import path. Update calls that used the
+boolean selectors below and run `go mod tidy`. Zero options continue to select
+the previous defaults.
 
 | Previous selector | Replacement |
 | --- | --- |

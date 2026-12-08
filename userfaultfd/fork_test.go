@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/mmap"
-	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/mmap"
+	"github.com/alexfalkowski/go-linux/v7/userfaultfd"
 	"github.com/stretchr/testify/require"
 )
 

@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/capability"
+	"github.com/alexfalkowski/go-linux/v7/capability"
 )
 
 // IPCNamespaceSysProcAttr configures a child in a private IPC namespace. If

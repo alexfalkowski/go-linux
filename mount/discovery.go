@@ -6,8 +6,8 @@ import (
 	"os"
 	"unsafe"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/nsfd"
-	"github.com/alexfalkowski/go-linux/v2/namespace"
+	"github.com/alexfalkowski/go-linux/v7/internal/nsfd"
+	"github.com/alexfalkowski/go-linux/v7/namespace"
 	"golang.org/x/sys/unix"
 )
 

@@ -5,9 +5,9 @@ package route
 import (
 	"os"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/nsfd"
-	"github.com/alexfalkowski/go-linux/v2/namespace"
-	"github.com/alexfalkowski/go-linux/v2/netlink"
+	"github.com/alexfalkowski/go-linux/v7/internal/nsfd"
+	"github.com/alexfalkowski/go-linux/v7/namespace"
+	"github.com/alexfalkowski/go-linux/v7/netlink"
 	"golang.org/x/sys/unix"
 )
 

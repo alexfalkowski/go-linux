@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/pidfd"
+	"github.com/alexfalkowski/go-linux/v7/pidfd"
 )
 
 func ExampleProcess() {

@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/alexfalkowski/go-linux/v2/memfd"
-	"github.com/alexfalkowski/go-linux/v2/mmap"
+	"github.com/alexfalkowski/go-linux/v7/memfd"
+	"github.com/alexfalkowski/go-linux/v7/mmap"
 )
 
 func ExampleFile_AddSeals() {

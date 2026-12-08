@@ -1,6 +1,6 @@
 # 🤝 System V IPC
 
-Use `github.com/alexfalkowski/go-linux/v2/sysvipc` for Linux System V message
+Use `github.com/alexfalkowski/go-linux/v7/sysvipc` for Linux System V message
 queues, semaphore sets, and shared memory. A supervisor can dispatch typed
 jobs, let workers reserve resources in one atomic operation, and share
 mapped bytes with them.

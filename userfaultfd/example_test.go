@@ -8,10 +8,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/memfd"
-	"github.com/alexfalkowski/go-linux/v2/mmap"
-	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/memfd"
+	"github.com/alexfalkowski/go-linux/v7/mmap"
+	"github.com/alexfalkowski/go-linux/v7/userfaultfd"
 )
 
 // Populate a registered page from a checkpoint before reading it in Go.

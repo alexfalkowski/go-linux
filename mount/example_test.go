@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alexfalkowski/go-linux/v2/mount"
+	"github.com/alexfalkowski/go-linux/v7/mount"
 )
 
 // Each line gives the mount ID, filesystem type, and mount point. A tmpfs mounted at /work could appear as follows.

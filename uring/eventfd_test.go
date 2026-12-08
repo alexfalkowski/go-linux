@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/epoll"
-	"github.com/alexfalkowski/go-linux/v2/eventfd"
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/internal/testenv"
-	"github.com/alexfalkowski/go-linux/v2/uring"
+	"github.com/alexfalkowski/go-linux/v7/epoll"
+	"github.com/alexfalkowski/go-linux/v7/eventfd"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
+	"github.com/alexfalkowski/go-linux/v7/uring"
 	"github.com/stretchr/testify/require"
 )
 

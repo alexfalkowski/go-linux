@@ -16,10 +16,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/capability"
-	"github.com/alexfalkowski/go-linux/v2/cgroup"
-	"github.com/alexfalkowski/go-linux/v2/seccomp"
-	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
+	"github.com/alexfalkowski/go-linux/v7/capability"
+	"github.com/alexfalkowski/go-linux/v7/cgroup"
+	"github.com/alexfalkowski/go-linux/v7/seccomp"
+	"github.com/alexfalkowski/go-linux/v7/userfaultfd"
 	"golang.org/x/sys/unix"
 )
 

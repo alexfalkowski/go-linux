@@ -6,9 +6,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/epoll"
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/mqueue"
+	"github.com/alexfalkowski/go-linux/v7/epoll"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/mqueue"
 	"github.com/stretchr/testify/require"
 )
 

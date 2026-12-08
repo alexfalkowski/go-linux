@@ -16,14 +16,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/capability"
-	"github.com/alexfalkowski/go-linux/v2/cgroup"
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/landlock"
-	"github.com/alexfalkowski/go-linux/v2/mount"
-	"github.com/alexfalkowski/go-linux/v2/namespace"
-	"github.com/alexfalkowski/go-linux/v2/netlink/route"
-	"github.com/alexfalkowski/go-linux/v2/process"
+	"github.com/alexfalkowski/go-linux/v7/capability"
+	"github.com/alexfalkowski/go-linux/v7/cgroup"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/landlock"
+	"github.com/alexfalkowski/go-linux/v7/mount"
+	"github.com/alexfalkowski/go-linux/v7/namespace"
+	"github.com/alexfalkowski/go-linux/v7/netlink/route"
+	"github.com/alexfalkowski/go-linux/v7/process"
 	"github.com/stretchr/testify/require"
 )
 

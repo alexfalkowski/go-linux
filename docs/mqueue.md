@@ -1,6 +1,6 @@
 # 📬 POSIX message queues
 
-Use `github.com/alexfalkowski/go-linux/v2/mqueue` to dispatch whole messages
+Use `github.com/alexfalkowski/go-linux/v7/mqueue` to dispatch whole messages
 between a supervisor and workers in the same Linux IPC namespace. Workers
 receive higher priorities first, in insertion order within each priority.
 

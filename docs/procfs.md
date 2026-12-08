@@ -1,6 +1,6 @@
 # 🔎 procfs
 
-`github.com/alexfalkowski/go-linux/v2/procfs` provides a bounded, read-only process and system API on Linux 7.0+. Callers use this package; `github.com/prometheus/procfs` is an implementation dependency. No upstream types or embedded method sets are exported.
+`github.com/alexfalkowski/go-linux/v7/procfs` provides a bounded, read-only process and system API on Linux 7.0+. Callers use this package; `github.com/prometheus/procfs` is an implementation dependency. No upstream types or embedded method sets are exported.
 
 ## Good for
 

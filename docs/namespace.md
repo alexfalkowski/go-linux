@@ -1,6 +1,6 @@
 # 🧭 namespace
 
-`github.com/alexfalkowski/go-linux/v2/namespace` provides owned Linux namespace handles, inspection, identity comparison, and explicit [setns](https://man7.org/linux/man-pages/man2/setns.2.html)/[unshare](https://man7.org/linux/man-pages/man2/unshare.2.html) operations. It requires Linux 7.0+, the relevant namespace kernel configuration, and permitted procfs/ioctl/syscall access. Capabilities in the applicable user namespaces, namespace quotas, and container security policy remain kernel prerequisites. These mechanisms do not form a complete container runtime or sandbox.
+`github.com/alexfalkowski/go-linux/v7/namespace` provides owned Linux namespace handles, inspection, identity comparison, and explicit [setns](https://man7.org/linux/man-pages/man2/setns.2.html)/[unshare](https://man7.org/linux/man-pages/man2/unshare.2.html) operations. It requires Linux 7.0+, the relevant namespace kernel configuration, and permitted procfs/ioctl/syscall access. Capabilities in the applicable user namespaces, namespace quotas, and container security policy remain kernel prerequisites. These mechanisms do not form a complete container runtime or sandbox.
 
 ## Good for
 
@@ -22,7 +22,7 @@ if err != nil {
 fmt.Println(kind == namespace.Network)
 ```
 
-Imports are `fmt` and `github.com/alexfalkowski/go-linux/v2/namespace`. [Executable examples](../namespace/example_test.go) also demonstrate comparing independent handles.
+Imports are `fmt` and `github.com/alexfalkowski/go-linux/v7/namespace`. [Executable examples](../namespace/example_test.go) also demonstrate comparing independent handles.
 
 `Current` selects the calling thread through `/proc/thread-self/ns`, taking exactly one of `Mount`, `Cgroup`, `IPC`, `Network`, `PID`, `Time`, `User`, or `UTS`. Lock the goroutine to its OS thread before a sequence that depends on membership. `Open` follows a procfs namespace link or a bind-mounted namespace path; PID-based paths can race with exit or PID reuse. Neither operation requires a descriptor from the caller. After acquisition the handle pins that namespace independently of the original process and path.
 
@@ -32,7 +32,7 @@ Imports are `fmt` and `github.com/alexfalkowski/go-linux/v2/namespace`. [Executa
 
 Namespace operations act on the calling OS thread. They do not move every thread in a Go process, and starting another goroutine does not give it the caller's membership. Use a dedicated goroutine with `runtime.LockOSThread`, perform the operations synchronously there, and leave it locked until it exits. Go retires that OS thread on goroutine exit; its startup thread can remain permanently parked instead of disappearing from procfs, retaining namespace references until process exit. Do this after errors and recovered panics too; do not defer `runtime.UnlockOSThread`. Closing handles releases references without restoring membership. The package provides no automatic restoration or scoped callback API.
 
-For example, this application function opens a routing connection in a target network namespace. Imports are `runtime`, `github.com/alexfalkowski/go-linux/v2/namespace`, `github.com/alexfalkowski/go-linux/v2/netlink`, and `github.com/alexfalkowski/go-linux/v2/netlink/route`:
+For example, this application function opens a routing connection in a target network namespace. Imports are `runtime`, `github.com/alexfalkowski/go-linux/v7/namespace`, `github.com/alexfalkowski/go-linux/v7/netlink`, and `github.com/alexfalkowski/go-linux/v7/netlink/route`:
 
 ```go
 func openRoute(target *namespace.Handle) (*route.Conn, error) {

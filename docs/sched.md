@@ -1,6 +1,6 @@
 # ⏱️ sched
 
-`github.com/alexfalkowski/go-linux/v2/sched` controls CPU placement, CPU
+`github.com/alexfalkowski/go-linux/v7/sched` controls CPU placement, CPU
 scheduling, and block I/O priority for Linux workers. Use it to pin a polling
 loop to eligible CPUs or tune the scheduling of a background storage worker.
 The package requires Linux 7.0+ and permission to use the selected syscalls.
@@ -31,7 +31,7 @@ if err := sched.SetAffinity(set); err != nil {
 // Run the work synchronously on this goroutine.
 ```
 
-The imports are `runtime` and `github.com/alexfalkowski/go-linux/v2/sched`.
+The imports are `runtime` and `github.com/alexfalkowski/go-linux/v7/sched`.
 [Executable examples](../sched/example_test.go).
 
 Affinity is per OS thread. Existing sibling threads retain their own masks.

@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"unsafe"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/mapping"
-	"github.com/alexfalkowski/go-linux/v2/mmap"
+	"github.com/alexfalkowski/go-linux/v7/internal/mapping"
+	"github.com/alexfalkowski/go-linux/v7/mmap"
 	"golang.org/x/sys/unix"
 )
 

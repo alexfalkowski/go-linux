@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/keyring"
+	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/keyring"
 	"github.com/stretchr/testify/require"
 )
 

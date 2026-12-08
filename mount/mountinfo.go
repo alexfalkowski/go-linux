@@ -2,7 +2,7 @@
 
 package mount
 
-import "github.com/alexfalkowski/go-linux/v2/internal/mountinfo"
+import "github.com/alexfalkowski/go-linux/v7/internal/mountinfo"
 
 func decodeInfo(buffer []byte) (Info, error) {
 	record, err := mountinfo.Decode(buffer)

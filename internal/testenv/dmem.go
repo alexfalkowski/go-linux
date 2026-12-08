@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/alexfalkowski/go-linux/v2/cgroup"
+	"github.com/alexfalkowski/go-linux/v7/cgroup"
 	"golang.org/x/sys/unix"
 )
 

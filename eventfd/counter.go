@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/alexfalkowski/go-linux/v2/epoll"
-	"github.com/alexfalkowski/go-linux/v2/internal/eventcounter"
+	"github.com/alexfalkowski/go-linux/v7/epoll"
+	"github.com/alexfalkowski/go-linux/v7/internal/eventcounter"
 	"golang.org/x/sys/unix"
 )
 

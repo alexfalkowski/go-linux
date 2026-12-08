@@ -1,6 +1,6 @@
 # 💽 mount
 
-`github.com/alexfalkowski/go-linux/v2/mount` provides filesystem configuration contexts, owned mount handles, and structured mount discovery through the modern Linux mount API. It requires Linux 7.0+ and the Go version in `go.mod`. The [verification guide](verification.md) describes the required isolation environment, commands, and [verified runners](verification.md#verified-environments).
+`github.com/alexfalkowski/go-linux/v7/mount` provides filesystem configuration contexts, owned mount handles, and structured mount discovery through the modern Linux mount API. It requires Linux 7.0+ and the Go version in `go.mod`. The [verification guide](verification.md) describes the required isolation environment, commands, and [verified runners](verification.md#verified-environments).
 
 ## Good for
 

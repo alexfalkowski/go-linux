@@ -1,6 +1,6 @@
 # 🧭 Routing Netlink
 
-`netlink/route` provides typed operations for interfaces, IPv4 and IPv6 addresses, neighbors, routes, nexthop objects, and policy rules over [netlink](netlink.md). It owns request and notification sockets internally. Use standard `net` for ordinary network I/O; use this package for Linux interface configuration, routing identifiers, and multicast changes. See the [package reference](https://pkg.go.dev/github.com/alexfalkowski/go-linux/v2/netlink/route) and [rtnetlink(7)](https://man7.org/linux/man-pages/man7/rtnetlink.7.html).
+`netlink/route` provides typed operations for interfaces, IPv4 and IPv6 addresses, neighbors, routes, nexthop objects, and policy rules over [netlink](netlink.md). It owns request and notification sockets internally. Use standard `net` for ordinary network I/O; use this package for Linux interface configuration, routing identifiers, and multicast changes. See the [package reference](https://pkg.go.dev/github.com/alexfalkowski/go-linux/v7/netlink/route) and [rtnetlink(7)](https://man7.org/linux/man-pages/man7/rtnetlink.7.html).
 
 ## Good for
 
@@ -27,7 +27,7 @@ for _, link := range links {
 }
 ```
 
-Import `github.com/alexfalkowski/go-linux/v2/netlink/route` and `github.com/alexfalkowski/go-linux/v2/netlink`, plus the standard packages used above. `Addresses`, `Routes`, `Neighbors`, and `Rules` each select one IP family. Use `route.IPv4` or `route.IPv6`. `Links` lists interfaces independently of IP configuration. The executable examples cover interface and route listing.
+Import `github.com/alexfalkowski/go-linux/v7/netlink/route` and `github.com/alexfalkowski/go-linux/v7/netlink`, plus the standard packages used above. `Addresses`, `Routes`, `Neighbors`, and `Rules` each select one IP family. Use `route.IPv4` or `route.IPv6`. `Links` lists interfaces independently of IP configuration. The executable examples cover interface and route listing.
 
 Each list is a separate kernel dump, not an atomic snapshot or transaction. A failed, interrupted, oversized, or malformed dump returns a nil list. An empty successful dump returns an empty slice. Results remain valid after subsequent calls and Close. Interface indices and other identifiers can be reused after removal.
 

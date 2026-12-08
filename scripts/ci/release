@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Start automatic releases after the first v7 tag enters the release history.
+
+set -eo pipefail
+
+git fetch --tags --no-recurse-submodules origin
+v7_baseline="$(git tag --merged HEAD --list v7.0.0)"
+if [[ -z "$v7_baseline" ]]; then
+  printf 'Skipping automatic release until v7.0.0 is in the release history.\n'
+  exit 0
+fi
+
+version
+package
