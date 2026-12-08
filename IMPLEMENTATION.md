@@ -1,9 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E39 — Add key requests, expiry, and remaining key controls**.
+Next: **E39a — Complete requests through a controlled key helper**.
 
-Resume E38 verification before starting E39. Observe both required native
-Linux 7.0 keyring jobs and the coverage merge on the keyring lifecycle revision.
+Resume E39 verification before starting E39a. Observe both required native
+Linux 7.0 keyring jobs and the coverage merge on the revision adding existing-key
+requests, expiry, and private keyring controls.
 
 ## Objective and scope
 
@@ -36,7 +37,7 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E39 | Extend `keyring` for requests, expiry, and selected key controls. | Existing required keyring/native lane with private session rings and controlled request helpers when selected. |
+| E39a | Extend `keyring` with helper-backed requests and authorization. | Required keyring/native lane with a controlled request helper on a disposable runner. |
 | E40–E41 | Proposed `mqueue`: cross-process priority messages, timing, and readiness. | New required IPC/native lane inside private IPC namespaces. |
 | E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
 | E45 | Compose storage/worker/container lifecycles; retain standard Go startup, external NAT/firewall policy, and optional CRIU composition. | Combined explicitly isolated lifecycle scenario, then all applicable native baseline CI lanes and coverage merge. |
@@ -116,12 +117,12 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 
 ### New key management and IPC facilities
 
-#### E39 — Add key requests, expiry, and remaining key controls
+#### E39a — Complete requests through a controlled key helper
 
-- **Implement:** Add typed `request_key` operations, timeout/expiry control, supported request authorization/destination choices, ring clearing, atomic key moves, link restrictions, capability discovery, and security-label inspection. Account explicitly for instantiate/reject/negate and authority-assumption controls when implementing the controlled request-helper workflow. Distinguish key types the kernel handles from cryptographic algorithms the library implements.
-- **Boundary:** Keep shared user-persistent rings and session-to-parent credential replacement outside private workload-ring management. Cryptographic DH/public-key operations and watch-queue notifications require separate algorithm/transport contracts and are excluded from this sequence; do not expose a generic keyctl escape hatch for them. Record these omissions in the first keyring usage guide.
-- **Contracts:** Document possible external request-key helper execution, credential/thread scope, interruption, negative keys, and asynchronous expiry. Notifications or specialized key types need explicit safe contracts and configuration coverage; retain technical exclusions rather than accepting arbitrary untyped `keyctl` commands.
-- **Evidence:** Verify requests satisfied from the private ring without invoking uncontrolled host helpers, bounded expiry and negative/error behavior, and delegated controls on test-owned keys. Helper-backed success requires a dedicated controlled fixture, not assumptions about the developer's host configuration.
+- **Implement:** Add opt-in request callouts, supported request destination and authorization choices, authority assumption and release, and instantiate, reject, and negate operations for authorized helpers.
+- **Boundary:** Keep shared persistent rings and session-to-parent replacement outside private workload-ring management. Cryptographic operations and watch-queue notifications remain outside this sequence.
+- **Contracts:** Document external helper execution, credential/thread scope, interruption, request destination rules, and negative-key caching and expiry.
+- **Evidence:** Verify helper-backed success, authorization and destination behavior, and bounded negative-key behavior using a dedicated controlled helper fixture on disposable native Linux 7.0 runners. The developer's host helper configuration cannot supply this evidence.
 
 #### E40 — Add POSIX message-queue resources
 

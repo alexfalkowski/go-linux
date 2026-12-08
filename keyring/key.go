@@ -3,9 +3,11 @@
 package keyring
 
 import (
+	"math"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -109,6 +111,7 @@ func (key KeyID) Read() ([]byte, error) {
 // Update replaces the payload using the key type's native update operation.
 // It requires Write permission. The kernel copies the supplied bytes during
 // the call. The caller can reuse the slice after the call returns.
+// A successful update of a [User] or [Logon] key clears its timeout.
 func (key KeyID) Update(payload []byte) error {
 	if key <= 0 {
 		return os.ErrInvalid
@@ -135,4 +138,36 @@ func (key KeyID) Invalidate() error {
 	}
 	_, err := unix.KeyctlInt(unix.KEYCTL_INVALIDATE, int(key), 0, 0, 0)
 	return os.NewSyscallError("keyctl invalidate", err)
+}
+
+// SetTimeout sets the key's lifetime relative to the kernel's current wall
+// time, with one-second precision. Supply whole seconds in the uint32 range.
+// Zero clears the expiry. The operation requires SetAttr permission or
+// authority to instantiate the key. Expiry affects all links. Linux can
+// report EKEYEXPIRED before it asynchronously collects the key and links.
+//
+// A payload update on a [User] or [Logon] key clears its timeout. To enforce
+// a deadline, finish payload updates and remove untrusted callers' effective
+// Write and SetAttr permissions on the key before setting the timeout.
+func (key KeyID) SetTimeout(timeout time.Duration) error {
+	invalidTimeout := timeout < 0 || timeout%time.Second != 0 || timeout/time.Second > math.MaxUint32
+	if key <= 0 || invalidTimeout {
+		return os.ErrInvalid
+	}
+	_, err := unix.KeyctlInt(unix.KEYCTL_SET_TIMEOUT, int(key), int(timeout/time.Second), 0, 0)
+	return os.NewSyscallError("keyctl set timeout", err)
+}
+
+// SecurityLabel reads the key's label from the Linux Security Module. An
+// empty result with no error means the kernel returned no label. The
+// operation requires View permission or authority to instantiate the key.
+func (key KeyID) SecurityLabel() (string, error) {
+	if key <= 0 {
+		return "", os.ErrInvalid
+	}
+	label, err := unix.KeyctlString(unix.KEYCTL_GET_SECURITY, int(key))
+	if err != nil {
+		return "", os.NewSyscallError("keyctl get security", err)
+	}
+	return label, nil
 }

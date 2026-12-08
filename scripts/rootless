@@ -68,13 +68,17 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
   facility_profile=$(mktemp "${TMPDIR:-/tmp}/go-linux-${rootless_suite}-seccomp.XXXXXX")
   trap 'rm -f -- "$rootless_profile" "$facility_profile"' EXIT
   if [[ $rootless_suite == keyring ]]; then
-    # Allow the lifecycle commands from linux/keyctl.h. Limit session joins
-    # to a null name so no named session ring can be joined by the suite.
+    # Allow the selected commands from linux/keyctl.h. Session joins use a
+    # null name, requests use a null callout and nonnegative ring IDs, and
+    # restrictions reject all links.
     jq '
       def equal($index; $value): {index: $index, value: $value, op: "SCMP_CMP_EQ"};
       def allow($name; $args): {names: [$name], action: "SCMP_ACT_ALLOW", args: $args};
-      .syscalls += [allow("add_key"; []), allow("keyctl"; [equal(0; 1), equal(1; 0)])]
-      | .syscalls += ([0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 21] | map(allow("keyctl"; [equal(0; .)])))
+      .syscalls += [allow("add_key"; []),
+                    allow("request_key"; [equal(2; 0), {index: 3, value: 2147483647, op: "SCMP_CMP_LE"}]),
+                    allow("keyctl"; [equal(0; 1), equal(1; 0)]),
+                    allow("keyctl"; [equal(0; 29), equal(2; 0), equal(3; 0)])]
+      | .syscalls += ([0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 17, 21, 30, 31] | map(allow("keyctl"; [equal(0; .)])))
     ' "$rootless_profile" > "$facility_profile"
   else
     jq --argjson rule "$extra_rule" '.syscalls += [$rule]' "$rootless_profile" > "$facility_profile"
