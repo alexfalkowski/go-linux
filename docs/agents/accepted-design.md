@@ -53,8 +53,8 @@ accepted-design workflow is in [bin/AGENTS.md](../../bin/AGENTS.md#downstream-re
   resource ownership.
 - [sysfs](accepted-design/sysfs.md) covers bounded discovery, attribute parsing,
   and observation semantics.
-- [sysvipc](accepted-design/sysvipc.md) covers queue identity, message selection,
-  and persistent lifetime.
+- [sysvipc](accepted-design/sysvipc.md) covers message selection, atomic
+  semaphore batches, undo, and persistent object lifetime.
 - [timerfd](accepted-design/timerfd.md) covers clock domains, exceptional reads,
   and readiness lifetime.
 - [uring](accepted-design/uring.md) covers queue ownership, memory ordering,

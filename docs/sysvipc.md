@@ -1,10 +1,10 @@
 # System V IPC
 
 Use `github.com/alexfalkowski/go-linux/v2/sysvipc` for Linux System V message
-queues. A supervisor can send typed jobs to independent processes that share
-its IPC namespace. The worker can select a job type while other jobs stay
-queued. Linux needs `CONFIG_SYSVIPC`, permission to call the System V queue
-syscalls, and available queue capacity.
+queues and semaphore sets. A supervisor can dispatch typed jobs and let
+independent workers reserve several shared resources in one atomic operation.
+Linux needs `CONFIG_SYSVIPC`, permission to call the relevant syscalls, and
+available capacity in the intended IPC namespace.
 
 ## Create, share, and remove a queue
 
@@ -96,6 +96,106 @@ The API covers queue-specific send, receive, `IPC_STAT`, `IPC_SET`, and
 `IPC_RMID`. Namespace-wide information, enumeration, and the Linux
 checkpoint/restore `MSG_COPY` mode are outside this package's queue API. See
 [Linux System V IPC](https://man7.org/linux/man-pages/man7/sysvipc.7.html).
+
+## Create, share, and remove a semaphore set
+
+`NewSemaphoreSet(key, count, permissions)` creates `count` semaphores with
+initial values of zero. A nonzero key is exclusive on creation and can be
+looked up with `OpenSemaphoreSet(key)`. Use `Private` for a fresh set without
+a lookup key. Peers can reconstruct an address from the set's
+`SemaphoreSetID` with `SemaphoreSetFromID` in the same IPC namespace. The ID
+identifies the whole set. A `SemaphoreIndex` identifies one position within
+it, starting at zero. An ID of zero can identify a live set.
+
+The kernel set survives the creating process. The creator, owner, or an
+appropriately privileged process calls `Remove` to delete it and wake blocked
+batches with `EIDRM`. The Go address holds no kernel reference. Operations on
+a zero or nil address return `os.ErrInvalid`. IDs can be reused over time, so
+coordinate their publication and removal with peers in the intended namespace.
+
+## Reserve resources with one atomic batch
+
+After a supervisor initializes the set and shares its ID, a worker can
+reserve one slot and two buffers together.
+
+```go
+reservation := []sysvipc.SemaphoreOperation{
+    {Index: 0, Adjustment: -1, Flags: sysvipc.SemaphoreUndo},
+    {Index: 1, Adjustment: -2, Flags: sysvipc.SemaphoreUndo},
+}
+if err := set.OperateTimed(reservation, time.Second); err != nil {
+    return err
+}
+
+// After finishing the work, restore capacity and offset the pending undo entries.
+return set.Operate([]sysvipc.SemaphoreOperation{
+    {Index: 0, Adjustment: 1, Flags: sysvipc.SemaphoreUndo},
+    {Index: 1, Adjustment: 2, Flags: sysvipc.SemaphoreUndo},
+})
+```
+
+Linux evaluates the operations in slice order and commits the whole batch
+at once. A positive adjustment adds capacity. A negative adjustment waits
+for enough capacity to subtract its magnitude. A zero adjustment waits for
+the selected value to reach zero. A blocked or failed batch leaves values
+and undo adjustments as they were before the attempt. `SemaphoreNowait`
+applies to an individual operation and produces `EAGAIN` if that operation
+would wait. The namespace's operation limit can produce `E2BIG`. An index
+outside the set returns `EFBIG` from a batch. Linux's batch record and waiter
+counts support indices through 65535. Indexed value and PID controls accept
+indices through the signed 32-bit maximum, subject to the set size.
+
+`Operate` allows an unbounded kernel wait by default. `OperateTimed` waits
+against a relative monotonic timeout and returns `EAGAIN` on expiry. A zero
+timeout still allows a batch that can complete immediately. Linux can round
+up the interval and delay wakeup until the caller is scheduled. A handled
+signal can interrupt either method with `EINTR`. The caller decides whether
+to retry. A wait can occupy an OS thread.
+
+`SemaphoreUndo` records an inverse adjustment in the calling Linux task's
+undo state. Go threads share this state by default. Entering an IPC namespace
+with `namespace.Handle.Enter`, unsharing it with `namespace.Unshare(namespace.IPC)`,
+or calling `unshare(CLONE_SYSVSEM)` detaches the calling thread from its
+previous undo state. Linux applies accumulated adjustments when the last task
+sharing the state exits or detaches, clamping each result to the semaphore
+value range.
+
+A locked goroutine that reserves capacity after IPC namespace entry can
+release that capacity when its OS thread exits, even while the process keeps
+running. Keep that thread alive for the reservation, or have a worker started
+in the intended namespace own the reservation for its full lifetime. An
+ordinary fork starts with fresh undo state. A child created with
+`CLONE_SYSVSEM` shares the state, and exec preserves it. A successful
+`SetValue` clears every pending undo adjustment for the selected semaphore.
+
+These are cross-process capacity and coordination primitives. The caller
+owns the protocol for publishing resources, releasing capacity, and handling
+worker failure. See the [executable reservation example](../sysvipc/example_test.go)
+and [Linux batch semantics](https://man7.org/linux/man-pages/man2/semop.2.html).
+
+## Inspect and configure a semaphore set
+
+`Stat` reports the set's key, count, owner and creator IDs, permission bits,
+creation or last control change, and most recent successful batch or exit
+undo time. The operation time starts at zero. `Value` reads a value from 0 through
+32767. `SetValue` changes one value and can wake waiting batches. `LastPID`
+reports the last operator recorded by Linux. `WaitingForIncrease` and
+`WaitingForZero` count tasks blocked on the selected semaphore. Separate
+indexed reads can observe different moments under concurrent activity.
+
+The low nine permission bits apply independently of umask. Execute bits
+have no access-control meaning. A batch containing only zero waits and the
+inspection methods require read permission. Adjustments and `SetValue`
+require alter permission, represented by the write bits. `Set` replaces the
+owner UID, owner GID, and permissions in one operation. Apply these settings
+in the same user namespace with both owner IDs mapped when retaining
+ownership. Coordinate concurrent writers.
+
+The semaphore API covers indexed values and observations, set metadata,
+and removal. The bulk `GETALL` and `SETALL` commands take an unbounded pointer
+whose length is determined by the set found by the kernel. The package omits
+them along with namespace-wide information and enumeration commands. See
+[Linux semaphore control](https://man7.org/linux/man-pages/man2/semctl.2.html).
 
 Run the examples and cross-process tests through the required private
 namespace lane. See [IPC verification](verification.md#ipc-verification).

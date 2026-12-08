@@ -1,10 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E43 — Add System V semaphore sets**.
+Next: **E44 — Add System V shared memory**.
 
-Resume E42 verification before starting E43. Observe the required native
-Linux 7.0 amd64 and arm64 IPC jobs and the coverage merge on the final E42
-implementation revision.
+Resume E43 verification before starting E44. The native amd64 Docker IPC
+suite passed locally on Linux 7.3.7. Observe the required native Linux 7.0
+amd64 and arm64 IPC jobs and the coverage merge on the final E43 revision.
 
 ## Objective and scope
 
@@ -115,12 +115,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### IPC facilities
-
-#### E43 — Add System V semaphore sets
-
-- **Implement:** Extend `sysvipc` with semaphore-set creation, atomic `semop` batches, `semtimedop`, typed `semctl` values/metadata, and explicit removal. Preserve per-operation indices, adjustments, zero waits, flags, and undo behavior.
-- **Contracts:** Explain process/shared undo state, set versus semaphore identity, atomic batch application, timeout/interruption, and removal. Do not present these objects as ordinary Go mutexes or release persistent kernel state automatically on a wrapper close.
-- **Evidence:** Use bounded independent processes to prove atomic batches, contention, zero waits, timeout, `SEM_UNDO` on exit, error nonapplication, and removal of blocked waiters. Use private IPC namespaces and the required native IPC suite.
 
 #### E44 — Add System V shared memory
 

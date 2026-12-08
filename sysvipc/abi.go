@@ -61,15 +61,15 @@ func (d *queueDescriptor) stat() QueueStat {
 		Settings:       QueueSettings{MaxBytes: d.MaxBytes, OwnerUID: d.Perm.Uid, OwnerGID: d.Perm.Gid, Permissions: fs.FileMode(d.Perm.Mode).Perm()},
 		Bytes:          d.Bytes,
 		Messages:       d.Messages,
-		LastSend:       messageTime(d.LastSend),
-		LastReceive:    messageTime(d.LastReceive),
+		LastSend:       ipcTime(d.LastSend),
+		LastReceive:    ipcTime(d.LastReceive),
 		LastChange:     time.Unix(d.LastChange, 0),
 		LastSendPID:    d.LastSendPID,
 		LastReceivePID: d.LastReceivePID,
 	}
 }
 
-func messageTime(seconds int64) time.Time {
+func ipcTime(seconds int64) time.Time {
 	if seconds == 0 {
 		return time.Time{}
 	}

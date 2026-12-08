@@ -71,7 +71,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=userfaultfd-fork` | Select child handler tests with initial-user-namespace `CAP_SYS_PTRACE` and cgo. See [userfaultfd verification](#userfaultfd-verification). |
 | `profile=keyring` | Select live key operations in private sessions. Requires `CONFIG_KEYS`, permitted `add_key`, null-callout `request_key`, selected `keyctl` commands, and available key quota. See [keyring verification](#keyring-verification). |
 | `profile=request-key` | Run the keyring suite including construction through the disposable VM fixture. See [request-key verification](#request-key-verification). |
-| `profile=ipc` | Select live POSIX and System V message queue tests in private IPC namespaces. Requires permitted IPC namespace creation and both sets of queue syscalls. See [IPC verification](#ipc-verification). |
+| `profile=ipc` | Select live POSIX and System V message queue and System V semaphore tests in private IPC namespaces. Requires permitted IPC namespace creation and the relevant syscalls. See [IPC verification](#ipc-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -609,8 +609,8 @@ target when the shell's policy denies namespace creation. Docker creates a
 private IPC namespace and grants `CAP_SYS_ADMIN` to create an additional IPC
 namespace for each test. `CAP_DAC_OVERRIDE` permits setup and reports in the
 bind-mounted checkout. The launcher uses Docker's default seccomp profile.
-The permission scenario clears its calling thread's capabilities before testing
-queue mode bits. No mount of the message queue filesystem is needed.
+Permission scenarios clear their calling thread's capabilities before testing
+queue and semaphore mode bits. The message queue filesystem can stay unmounted.
 
 The suite checks the child IPC namespace identity before queue creation. A
 bounded independent producer sends messages to a receiver in the same private
@@ -637,7 +637,19 @@ rejected receives, settings and permission changes, and cleanup through
 removal and use a handled signal to verify receive interruption. They require
 `CONFIG_SYSVIPC` and leave namespace-wide limits alone.
 
-The required CircleCI jobs run both queue packages and prerequisite tests in
+The System V semaphore cases use `/proc/sysvipc/sem` to observe set cleanup.
+Independent workers prove that a blocked batch reserves nothing until it can
+complete, that removal wakes a zero waiter, and that exit undo restores only
+the adjustments the kernel still tracks. Other scenarios verify timed and
+nonblocking failure, signal interruption, permission checks, and indexed
+controls. Set waiter counts establish that workers are blocked before the
+parent changes or removes the set. A subreaper kills a blocked peer's
+launcher and verifies that the kernel terminates the peer with it. Another
+case reenters the IPC namespace on a locked thread and observes its undo
+adjustment while the process is still running. These cases also require
+`CONFIG_SYSVIPC`.
+
+The required CircleCI jobs run the IPC packages and prerequisite tests in
 one invocation. They select `kernel=7.0` on native amd64 and arm64, retain
 environment JSON, test events, JUnit, and raw atomic coverage, and stage both
 `ipc-<arch>` partitions for the coverage merge.
@@ -788,6 +800,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `mqueue` timing, readiness, and one-shot notification | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required Docker IPC profile with private scenario namespaces | All 30 queue cases passed with race detection and no skips, including kernel timeouts, epoll ownership, and notification rearming and cancellation. Seven prerequisite cases belonged to other profiles. Reports use `test/reports/e41-ipc-amd64-*`. |
 | `mqueue` timing, readiness, and one-shot notification baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required Docker IPC profile with private scenario namespaces | Both IPC jobs and the coverage merge passed on `ffa7555`. [amd64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/5973), [arm64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/5970), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/5986). |
 | `sysvipc` System V message queue resources | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required Docker IPC profile with private scenario namespaces | All 11 System V queue cases passed with race detection, along with the full POSIX queue suite. Seven prerequisite cases belonged to other profiles. Reports use `test/reports/e42-ipc-amd64-*`. |
+| `sysvipc` System V message queue baseline | Linux 7.0 / native amd64 and arm64 | Required Docker IPC profile with private scenario namespaces | Both IPC jobs and the coverage merge passed on `f432e82`. [amd64 IPC](https://app.circleci.com/workflow/d772f42c-0524-4643-972c-246dce1aa7b7/job/efed3b84-68ce-4b34-afa6-d4a0070bd17d), [arm64 IPC](https://app.circleci.com/workflow/d772f42c-0524-4643-972c-246dce1aa7b7/job/ebdd94c2-f536-49c4-9d32-78e06ed865f5), [merged coverage](https://app.circleci.com/workflow/d772f42c-0524-4643-972c-246dce1aa7b7/job/a1d9f85f-920b-4b54-a04e-9a71a3721921). |
+| `sysvipc` System V semaphore sets | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required Docker IPC profile with private scenario namespaces | All ten semaphore cases passed with race detection, along with the System V and POSIX message queue suites. Seven prerequisite cases belonged to other profiles. Reports use `test/reports/e43-ipc-amd64-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

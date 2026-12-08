@@ -3,13 +3,19 @@
 package test
 
 import (
+	"io"
+	"math"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"unsafe"
 
+	"github.com/alexfalkowski/go-linux/v2/mmap"
+	"github.com/alexfalkowski/go-linux/v2/sysvipc"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
@@ -28,14 +34,48 @@ func SystemVMessageLimit(t *testing.T) int {
 // SystemVQueueIDs lists the kernel's queue IDs in the current IPC namespace.
 func SystemVQueueIDs(t *testing.T) []int32 {
 	t.Helper()
-	data, err := os.ReadFile("/proc/sysvipc/msg")
+	return systemVIPCIDs(t, "/proc/sysvipc/msg", 14)
+}
+
+// SystemVSemaphoreIDs lists the kernel's set IDs in the current IPC namespace.
+func SystemVSemaphoreIDs(t *testing.T) []int32 {
+	t.Helper()
+	return systemVIPCIDs(t, "/proc/sysvipc/sem", 10)
+}
+
+// StartSemaphorePeer pins the calling test goroutine and starts a peer in its
+// IPC namespace. The peer has its own timeout and dies with the launching
+// thread if the outer fixture kills the test. Close input to release an EOF wait.
+func StartSemaphorePeer(t *testing.T, role string, id int32) (*exec.Cmd, io.WriteCloser) {
+	t.Helper()
+	LockThread()
+	_, command := Command(t, t.Name(), "-test.v", "-test.timeout=10s", "--", role, strconv.FormatInt(int64(id), 10), IPCNamespaceID(t))
+	command.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	command.Stdout, command.Stderr = os.Stdout, os.Stderr
+	return command, StartWithInput(t, command)
+}
+
+// OversizedSemaphoreBatch reserves unreadable address space for one more
+// operation than Linux's signed semopm limit can represent.
+func OversizedSemaphoreBatch(t *testing.T) []sysvipc.SemaphoreOperation {
+	t.Helper()
+	const count = math.MaxInt32 + 1
+	const size = int(unsafe.Sizeof(sysvipc.SemaphoreOperation{}))
+	region := Anonymous(t, count*size, mmap.Options{Protection: mmap.NoAccess})
+	first := (*sysvipc.SemaphoreOperation)(unsafe.Pointer(unsafe.SliceData(region.Bytes())))
+	return unsafe.Slice(first, count)
+}
+
+func systemVIPCIDs(t *testing.T, path string, columns int) []int32 {
+	t.Helper()
+	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	_, rows, ok := strings.Cut(string(data), "\n")
-	require.True(t, ok, "expected a header in /proc/sysvipc/msg")
+	require.True(t, ok, "expected a header in %s", path)
 	ids := []int32{}
 	for row := range strings.Lines(rows) {
 		fields := strings.Fields(row)
-		require.Len(t, fields, 14)
+		require.Len(t, fields, columns)
 		id, err := strconv.ParseInt(fields[1], 10, 32)
 		require.NoError(t, err)
 		ids = append(ids, int32(id))
