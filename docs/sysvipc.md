@@ -1,8 +1,9 @@
 # System V IPC
 
 Use `github.com/alexfalkowski/go-linux/v2/sysvipc` for Linux System V message
-queues and semaphore sets. A supervisor can dispatch typed jobs and let
-independent workers reserve several shared resources in one atomic operation.
+queues, semaphore sets, and shared memory. A supervisor can dispatch typed
+jobs, let workers reserve resources in one atomic operation, and share
+mapped bytes with them.
 Linux needs `CONFIG_SYSVIPC`, permission to call the relevant syscalls, and
 available capacity in the intended IPC namespace.
 
@@ -196,6 +197,64 @@ and removal. The bulk `GETALL` and `SETALL` commands take an unbounded pointer
 whose length is determined by the set found by the kernel. The package omits
 them along with namespace-wide information and enumeration commands. See
 [Linux semaphore control](https://man7.org/linux/man-pages/man2/semctl.2.html).
+
+## Create and attach shared memory
+
+Use `NewSegment(key, size, permissions)` to create a zero-initialized segment
+with a positive size in bytes. A nonzero key is exclusive on creation.
+`OpenSegment(key)` looks it up while the key exists. Use `Private` for a fresh
+segment without a lookup key. A supervisor can share its `SegmentID` with a
+worker in the same IPC namespace. `SegmentFromID(id)` validates the sign and
+builds an address without acquiring a kernel reference. ID zero can be valid.
+Linux enforces the namespace's size and capacity limits.
+
+Call `segment.Attach(sysvipc.ReadWrite)` to map shared bytes at an address
+chosen by Linux. Call `segment.Attach(sysvipc.ReadOnly)` for a reader.
+Both require read access and a writable attachment also requires write access.
+A read-only attachment's `Bytes` still returns a Go byte slice. A write through
+it can fault. The slice length and capacity match the exact segment size.
+The runner's syscall policy must permit `shmctl(IPC_STAT)` to read that size
+and `shmdt` to release the mapping, including during cleanup if size discovery
+fails.
+See the [executable attachment example](../sysvipc/example_test.go).
+
+Write only byte data or offsets into the shared payload. Go pointers and
+process-local addresses are forbidden. Coordinate publication and conflicting
+access between workers with an application protocol, such as a semaphore or
+pipe. Stop using every slice, subslice, or pointer from `Bytes` before calling
+`Close`. Go reachability does not keep an explicitly closed attachment mapped.
+
+## Inspect, detach, and remove shared memory
+
+`Stat` requires read access and reports the exact size, current attachment
+count, ownership, permissions, status flags, creator and last attach or detach
+PIDs, and whole-second timestamps. The count includes separate attachments
+in one process. The last attach and detach timestamps start at zero.
+`SegmentMarkedForRemoval` and `SegmentLocked` reflect kernel status.
+
+`Set` replaces the owner UID, owner GID, and the low nine mode bits together.
+Creation ignores umask, and execute bits have no access-control meaning for
+these operations. Read and apply settings in the same user namespace with the
+owner IDs mapped when preserving ownership. Permission changes affect future
+attaches and leave existing page permissions in place.
+
+The creator, owner, or an appropriately privileged caller calls `Remove`.
+Linux releases the key immediately and destroys a segment that has no
+attachments. While attachments remain, `Stat` still works by ID subject to
+permissions, and Linux permits another attach by ID. The final detach destroys
+the marked segment. Coordinate ID publication and removal with peers, since
+IDs can be reused over time. Ordinary process exit and exec detach existing
+mappings. Linux can also remove segments automatically when the IPC namespace
+enables `shm_rmid_forced`. A successful `Close` detaches only its mapping.
+A failed `Close` leaves the attachment owned so cleanup can be retried. A
+zero attachment returns nil from `Bytes` and `os.ErrInvalid` from `Close`. A
+closed attachment returns nil from `Bytes` and `os.ErrClosed` from another
+`Close`.
+
+The shared memory API covers ordinary creation, lookup, metadata, attachment,
+detachment, and removal. It excludes fixed-address placement, replacement
+mappings, executable mappings, huge-page creation, locking controls, and
+namespace-wide limits and enumeration. [Linux attachment semantics](https://man7.org/linux/man-pages/man2/shmat.2.html).
 
 Run the examples and cross-process tests through the required private
 namespace lane. See [IPC verification](verification.md#ipc-verification).

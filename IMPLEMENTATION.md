@@ -1,10 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E44 — Add System V shared memory**.
+Next: **E45 — Reconcile coverage, compatibility, and verification**.
 
-Resume E43 verification before starting E44. The native amd64 Docker IPC
+Resume E44 verification before starting E45. The native amd64 Docker IPC
 suite passed locally on Linux 7.3.7. Observe the required native Linux 7.0
-amd64 and arm64 IPC jobs and the coverage merge on the final E43 revision.
+amd64 and arm64 IPC jobs and the coverage merge on the final E44 revision.
 
 ## Objective and scope
 
@@ -113,14 +113,6 @@ For a new facility whose live operations do not fit the existing lanes, its firs
 New required native jobs must retain environment JSON, test events, JUnit, and raw atomic coverage, participate in coverage staging/merging, and gate the existing downstream workflow. Reports stay directly in `test/reports/`; use filename prefixes when retaining multiple local runs. Do not leave newly added jobs out of the coverage job's dependencies or merger facility list. A representative software/kernel scenario must run even where optional hardware or configuration-specific variants are unavailable. If no available runner can establish a promised core operation, keep that item pending and identify the required runner.
 
 ## Remaining work
-
-### IPC facilities
-
-#### E44 — Add System V shared memory
-
-- **Implement:** Extend `sysvipc` with segment create/open/inspect/remove and owned attach/detach mappings through `shmget`, `shmat`, `shmdt`, and `shmctl`. Return a bounded byte view with the same explicit escaped-slice discipline as `mmap`.
-- **Contracts:** Keep segment identity, attachment lifetime, remove marking, final detach, permissions, and read-only mappings distinct. Forbid Go pointers in cross-process payloads; callers supply synchronization. Fixed-address, huge-page, and locking variants need their own represented ownership/prerequisite contracts or explicit technical exclusions.
-- **Evidence:** Prove independent-process visibility, read-only protection, mark-for-removal lifetime, detach invalidation in bounded children, malformed sizes/IDs, and construction cleanup. Reuse existing mapping/process helpers where they fit and run the required IPC/native lane.
 
 ### Integration and completion
 
