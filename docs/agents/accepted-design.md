@@ -54,7 +54,7 @@ accepted-design workflow is in [bin/AGENTS.md](../../bin/AGENTS.md#downstream-re
 - [sysfs](accepted-design/sysfs.md) covers bounded discovery, attribute parsing,
   and observation semantics.
 - [sysvipc](accepted-design/sysvipc.md) covers message selection, atomic
-  semaphore batches, undo, and persistent object lifetime.
+  semaphore batches, undo, and shared memory attachment lifetime.
 - [timerfd](accepted-design/timerfd.md) covers clock domains, exceptional reads,
   and readiness lifetime.
 - [uring](accepted-design/uring.md) covers queue ownership, memory ordering,

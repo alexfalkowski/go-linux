@@ -33,6 +33,22 @@ failure or exit undo. Preserve interruption and leave retry policy with the
 caller. Set-wide settings and indexed control methods keep value changes,
 read permissions, and explicit removal visible at the call site.
 
+## Shared memory segments and attachments
+
+An immutable `Segment` addresses a shared memory object within an IPC
+namespace. Each successful `Attach` returns an `Attachment` that owns one
+process mapping. Linux chooses the address. The view is limited to the exact
+segment size, and all escaped views expire on a successful `Close`. Callers
+coordinate the view lifetime and access to shared data. They exchange
+pointer-free bytes and offsets so each process can map the segment at its own
+address.
+
+Keep removal explicit. Linux releases the key immediately, keeps live
+attachments, and permits attachment by ID while a marked segment is still
+attached. Detaching the final mapping destroys a marked segment. Read-only
+attachments get kernel page protection. Settings changes apply to future
+operations, and `Stat` preserves the mode's kernel status bits.
+
 ## Linux backend
 
 Use direct `msgget`, `msgsnd`, `msgrcv`, and `msgctl` through the existing
@@ -53,8 +69,17 @@ pin the object or its count across ID reuse, so indexed controls give the
 kernel a bounded target on each call. Namespace-wide limits and enumeration
 remain operator concerns. See [Linux 7.0 semaphores](https://github.com/torvalds/linux/blob/v7.0/ipc/sem.c).
 
-The existing required IPC lane runs both queue suites and the semaphore
-suite in one specs invocation. Isolated children observe cleanup through
-procfs and check that operations are waiting before interrupting or removing
-an object. See [IPC verification](../../verification.md#ipc-verification)
-and [Linux 7.0 message queues](https://github.com/torvalds/linux/blob/v7.0/ipc/msg.c).
+Use the existing `x/sys/unix` shared memory operations and `SysvShmDesc` for
+`shmget`, `shmat`, `shmdt`, and `shmctl`. The attachment binding obtains the
+authoritative size with `IPC_STAT` while the attachment keeps the object live,
+and detaches if that lookup fails. Pin the goroutine to one OS thread for the
+pair of calls so both use the same IPC namespace. The owner detaches through
+`shmdt`. Fixed-address, replacement, executable, huge-page creation, and
+locking controls require additional address or allocation contracts and are
+outside this API. [Linux 7.0 shared memory](https://github.com/torvalds/linux/blob/v7.0/ipc/shm.c).
+
+The required IPC lane runs both queue suites, semaphore sets, and shared
+memory in one specs invocation. Isolated children observe object cleanup
+through procfs, check that operations are waiting before interrupting them,
+and verify attachment lifetime across process exit and explicit detach.
+[IPC verification](../../verification.md#ipc-verification).

@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"math"
 	"os"
-	"strconv"
 	"testing"
 	"time"
 
@@ -131,7 +130,7 @@ func TestSemaphoreBatchWaitsAndCommitsAcrossProcesses(t *testing.T) {
 	set := newSemaphoreSet(t, sysvipc.Private, 3)
 	require.NoError(t, set.SetValue(0, 1))
 	require.NoError(t, set.SetValue(1, 1))
-	worker, input := test.StartSemaphorePeer(t, "batch", int32(set.ID()))
+	worker, input := test.StartIPCPeer(t, "batch", int32(set.ID()))
 	require.NoError(t, input.Close())
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		waiting, err := set.WaitingForIncrease(1)
@@ -208,7 +207,7 @@ func TestSemaphoreUndoAppliesOnWorkerExit(t *testing.T) {
 	require.NoError(t, set.SetValue(0, 1))
 	require.NoError(t, set.SetValue(1, 1))
 	require.NoError(t, set.SetValue(2, 1))
-	worker, input := test.StartSemaphorePeer(t, "undo", int32(set.ID()))
+	worker, input := test.StartIPCPeer(t, "undo", int32(set.ID()))
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		ready, err := set.Value(3)
 		require.NoError(collect, err)
@@ -237,7 +236,7 @@ func TestSemaphoreRemovalWakesBlockedZeroWait(t *testing.T) {
 
 	set := newSemaphoreSet(t, sysvipc.Private, 1)
 	require.NoError(t, set.SetValue(0, 1))
-	worker, input := test.StartSemaphorePeer(t, "removal", int32(set.ID()))
+	worker, input := test.StartIPCPeer(t, "removal", int32(set.ID()))
 	require.NoError(t, input.Close())
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		waiting, err := set.WaitingForZero(0)
@@ -260,7 +259,7 @@ func TestSemaphorePeerDiesWithItsParent(t *testing.T) {
 		return
 	}
 	if set := semaphorePeer(t, "launcher"); set != nil {
-		worker, input := test.StartSemaphorePeer(t, "blocked", int32(set.ID()))
+		worker, input := test.StartIPCPeer(t, "blocked", int32(set.ID()))
 		require.NoError(t, input.Close())
 		require.NoError(t, worker.Wait())
 		return
@@ -271,7 +270,7 @@ func TestSemaphorePeerDiesWithItsParent(t *testing.T) {
 
 	require.NoError(t, process.EnableChildSubreaper())
 	set := newSemaphoreSet(t, sysvipc.Private, 1)
-	launcher, input := test.StartSemaphorePeer(t, "launcher", int32(set.ID()))
+	launcher, input := test.StartIPCPeer(t, "launcher", int32(set.ID()))
 	require.NoError(t, input.Close())
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		waiting, err := set.WaitingForIncrease(0)
@@ -422,14 +421,10 @@ func requireSemaphoreValue(t *testing.T, set *sysvipc.SemaphoreSet, index sysvip
 
 func semaphorePeer(t *testing.T, role string) *sysvipc.SemaphoreSet {
 	t.Helper()
-	args := os.Args
-	if len(args) < 3 || args[len(args)-3] != role {
+	id, peer := test.IPCPeerID(t, role)
+	if !peer {
 		return nil
 	}
-	test.RecordChildCoverage(t)
-	require.Equal(t, args[len(args)-1], test.IPCNamespaceID(t))
-	id, err := strconv.ParseInt(args[len(args)-2], 10, 32)
-	require.NoError(t, err)
 	set, err := sysvipc.SemaphoreSetFromID(sysvipc.SemaphoreSetID(id))
 	require.NoError(t, err)
 	return set

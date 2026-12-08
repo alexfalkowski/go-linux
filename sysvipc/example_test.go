@@ -100,6 +100,46 @@ func TestExampleSemaphoreSetOperateTimed(t *testing.T) {
 	require.Empty(t, test.SystemVSemaphoreIDs(t))
 }
 
+// A supervisor publishes the segment ID and retains its own attachment. The
+// worker attaches the same bytes read-only and closes its mapping independently.
+//
+//	ready
+func ExampleSegment_Attach() {
+	segment, err := sysvipc.NewSegment(sysvipc.Private, 5, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	defer removeExampleSegment(segment)
+
+	writer, err := segment.Attach(sysvipc.ReadWrite)
+	if err != nil {
+		panic(err)
+	}
+	defer closeExampleAttachment(writer)
+	copy(writer.Bytes(), "ready")
+
+	worker, err := sysvipc.SegmentFromID(segment.ID())
+	if err != nil {
+		panic(err)
+	}
+	reader, err := worker.Attach(sysvipc.ReadOnly)
+	if err != nil {
+		panic(err)
+	}
+	defer closeExampleAttachment(reader)
+	fmt.Println(string(reader.Bytes()))
+}
+
+func TestExampleSegmentAttach(t *testing.T) {
+	if !test.IPCNamespace(t) {
+		return
+	}
+
+	output := test.ExampleOutput(t, ExampleSegment_Attach)
+	require.Equal(t, "ready\n", output)
+	require.Empty(t, test.SystemVSegmentIDs(t))
+}
+
 func removeExampleQueue(queue *sysvipc.Queue) {
 	if err := queue.Remove(); err != nil {
 		panic(err)
@@ -108,6 +148,18 @@ func removeExampleQueue(queue *sysvipc.Queue) {
 
 func removeExampleSemaphoreSet(set *sysvipc.SemaphoreSet) {
 	if err := set.Remove(); err != nil {
+		panic(err)
+	}
+}
+
+func removeExampleSegment(segment *sysvipc.Segment) {
+	if err := segment.Remove(); err != nil {
+		panic(err)
+	}
+}
+
+func closeExampleAttachment(attachment *sysvipc.Attachment) {
+	if err := attachment.Close(); err != nil {
 		panic(err)
 	}
 }

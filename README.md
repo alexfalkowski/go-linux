@@ -85,7 +85,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [userfaultfd](docs/userfaultfd.md) | Supplying contents on demand for mapped application data | [Linux userspace paging](https://docs.kernel.org/admin-guide/mm/userfaultfd.html) |
 | [keyring](docs/keyring.md) | Storing kernel credentials in a private worker session | [Linux kernel key retention](https://docs.kernel.org/security/keys/core.html) |
 | [mqueue](docs/mqueue.md) | Dispatching urgent and routine work to processes through named priority queues | [POSIX priority queues on Linux](https://man7.org/linux/man-pages/man7/mq_overview.7.html) |
-| [sysvipc](docs/sysvipc.md) | Dispatching typed jobs and atomically reserving shared resources across independent workers | [System V IPC on Linux](https://man7.org/linux/man-pages/man7/sysvipc.7.html) |
+| [sysvipc](docs/sysvipc.md) | Dispatching typed jobs, atomically reserving resources, and sharing mapped bytes across independent workers | [System V IPC on Linux](https://man7.org/linux/man-pages/man7/sysvipc.7.html) |
 | [capability](docs/capability.md) | Inspecting and reducing Linux thread privileges | [runc capability policy](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [seccomp](docs/seccomp.md) | Restricting the syscalls a workload may invoke | [runc syscall filters](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [landlock](docs/landlock.md) | Restricting filesystem access and TCP ports without a privileged helper | [Landrun sandboxing](https://landlock.io/integrations/) |

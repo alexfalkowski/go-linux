@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/alexfalkowski/go-linux/v2/mmap"
+	"github.com/alexfalkowski/go-linux/v2/seccomp"
 	"github.com/alexfalkowski/go-linux/v2/sysvipc"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
@@ -43,16 +44,53 @@ func SystemVSemaphoreIDs(t *testing.T) []int32 {
 	return systemVIPCIDs(t, "/proc/sysvipc/sem", 10)
 }
 
-// StartSemaphorePeer pins the calling test goroutine and starts a peer in its
+// SystemVSegmentIDs lists the kernel's segment IDs in the current IPC namespace.
+func SystemVSegmentIDs(t *testing.T) []int32 {
+	t.Helper()
+	return systemVIPCIDs(t, "/proc/sysvipc/shm", 16)
+}
+
+// StartIPCPeer pins the calling test goroutine and starts a peer in its
 // IPC namespace. The peer has its own timeout and dies with the launching
 // thread if the outer fixture kills the test. Close input to release an EOF wait.
-func StartSemaphorePeer(t *testing.T, role string, id int32) (*exec.Cmd, io.WriteCloser) {
+func StartIPCPeer(t *testing.T, role string, id int32) (*exec.Cmd, io.WriteCloser) {
 	t.Helper()
 	LockThread()
 	_, command := Command(t, t.Name(), "-test.v", "-test.timeout=10s", "--", role, strconv.FormatInt(int64(id), 10), IPCNamespaceID(t))
 	command.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	command.Stdout, command.Stderr = os.Stdout, os.Stderr
 	return command, StartWithInput(t, command)
+}
+
+// IPCPeerID reads the ID passed by StartIPCPeer for the selected peer role.
+// It proves the worker is in its launcher's IPC namespace before using the ID.
+func IPCPeerID(t *testing.T, role string) (int32, bool) {
+	t.Helper()
+	args := os.Args
+	if len(args) < 3 || args[len(args)-3] != role {
+		return 0, false
+	}
+	RecordChildCoverage(t)
+	require.Equal(t, args[len(args)-1], IPCNamespaceID(t))
+	id, err := strconv.ParseInt(args[len(args)-2], 10, 32)
+	require.NoError(t, err)
+	return int32(id), true
+}
+
+// RefuseSystemVSegmentControl denies shmctl on the calling thread. Use it
+// only on a locked thread in an isolated test child.
+func RefuseSystemVSegmentControl(t *testing.T) {
+	t.Helper()
+	filter := SeccompErrnoFilter(t, unix.SYS_SHMCTL, ErrPermissionDenied)
+	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
+}
+
+// RefuseSystemVDetach denies shmdt on the calling thread. Use it only on a
+// locked thread in an isolated test child.
+func RefuseSystemVDetach(t *testing.T) {
+	t.Helper()
+	filter := SeccompErrnoFilter(t, unix.SYS_SHMDT, ErrPermissionDenied)
+	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
 }
 
 // OversizedSemaphoreBatch reserves unreadable address space for one more
