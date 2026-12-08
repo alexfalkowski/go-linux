@@ -40,6 +40,9 @@ const ErrCanceled = syscall.ECANCELED
 // ErrTimerExpired is the Linux ETIME errno for expiry of a kernel timer.
 const ErrTimerExpired = syscall.ETIME
 
+// ErrTimedOut preserves Linux ETIMEDOUT for native operation timeouts.
+const ErrTimedOut = syscall.ETIMEDOUT
+
 // ErrAlreadyInProgress preserves Linux EALREADY for cancellation races.
 const ErrAlreadyInProgress = syscall.EALREADY
 

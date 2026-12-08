@@ -4,6 +4,7 @@ package epoll
 
 import (
 	"os"
+	"runtime"
 
 	"golang.org/x/sys/unix"
 )
@@ -13,9 +14,10 @@ import (
 // Do not copy a Registration after first use. A zero registration matches
 // os.ErrInvalid; a removed registration or closed poller matches os.ErrClosed.
 type Registration struct {
-	poller *Poller
-	file   *os.File
-	id     uint64
+	poller  *Poller
+	id      uint64
+	fd      int
+	cleanup runtime.Cleanup
 }
 
 // Modify replaces the complete interest mask and rearms OneShot delivery,
@@ -59,5 +61,25 @@ func (r *Registration) Close() error {
 	}
 
 	delete(p.registrations, r.id)
-	return r.file.Close()
+	return r.closeDescriptor()
+}
+
+// Keep the same fallback release as an os.File, without registering the
+// duplicate with Go's runtime poller. Explicit close always stops the cleanup.
+func (r *Registration) ownDescriptor() {
+	r.cleanup = runtime.AddCleanup(r, releaseDescriptor, r.fd)
+}
+
+func (r *Registration) closeDescriptor() error {
+	r.cleanup.Stop()
+	err := unix.Close(r.fd)
+	runtime.KeepAlive(r)
+	if err != nil {
+		return &os.PathError{Op: "close", Path: "epoll-source", Err: err}
+	}
+	return nil
+}
+
+func releaseDescriptor(fd int) {
+	_ = unix.Close(fd)
 }

@@ -10,4 +10,8 @@
 //
 // A queue name has a leading slash and a single component. Empty components,
 // additional slashes, dot components, and NUL bytes match os.ErrInvalid.
+//
+// SendTimed and ReceiveTimed bound native waits using CLOCK_REALTIME. Register
+// observes readiness through epoll. Notify observes one empty-to-nonempty
+// transition or removal of its process-owned kernel registration.
 package mqueue

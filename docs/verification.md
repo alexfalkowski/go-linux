@@ -619,6 +619,17 @@ limits, errors for full and empty queues, close and unlink lifetimes, and
 cleanup after rejected creation. Queues use unique names and test-owned
 capacity. The fixtures leave namespace-wide queue limits alone.
 
+The timed cases observe sends and receives blocked in the kernel, check native
+realtime timeout and nonblocking errors, and resolve an admitted send after
+close and unlink. Epoll checks verify readable and writable conditions without
+consuming messages and count kernel watches before and after registration and
+close on a nonblocking queue. Notification scenarios verify one-shot rearming,
+cross-process contention, direct delivery to a blocked receive, silent
+reservations, cancellation, and the effect of closing queue and epoll
+descriptors. A child denies poll registration and checks that failed observer
+setup releases the Netlink socket and leaves the notification slot available.
+The observer requires permission to create the socket and call `mq_notify`.
+
 The required CircleCI jobs select `kernel=7.0` on native amd64 and arm64,
 retain environment JSON, test events, JUnit, and raw atomic coverage, and
 stage both `ipc-<arch>` partitions for the coverage merge.
@@ -765,6 +776,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `keyring` controlled request helper | Go 1.27.4 / Linux 7.0.0-1016-aws / emulated amd64 | Disposable guest with a controlled helper and a nonroot requestor with empty capability sets | All 25 keyring tests passed together with race detection, including private-ring operations, empty callouts, explicit and default destinations, authority release and reassumption, and negative cache expiry. The same run passed 41 prerequisite checks and skipped four cases for other profiles. Reports use `test/reports/e39a-combined-*`. |
 | `keyring` controlled request helper baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required `request-key` Docker profile on disposable VMs | Both jobs passed all 25 keyring cases with race detection for `f3501fa`, and coverage merged both partitions. [amd64](https://app.circleci.com/workflow/3ec50917-de65-4006-a040-15537485a2a2/job/1dedf814-9fca-42df-b981-edb88b274831), [arm64](https://app.circleci.com/workflow/3ec50917-de65-4006-a040-15537485a2a2/job/6b6fc937-cf9e-4ed9-a487-0ce8ff7e855f), [coverage](https://app.circleci.com/workflow/3ec50917-de65-4006-a040-15537485a2a2/job/1f592758-daae-4f9f-9721-eac114f91b69). |
 | `mqueue` named queue resources | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required Docker IPC profile with private scenario namespaces | All 19 queue cases passed with race detection, including cross-process priority ordering, mode changes, permissions, descriptor exhaustion, and unlink and close during a receive. Seven prerequisite scenarios for other profiles were unselected. Reports use `test/reports/e40-ipc-amd64-*`. |
+| `mqueue` named queue resources baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required Docker IPC profile with private scenario namespaces | Both jobs passed all 19 queue cases with race detection and no skips on `ebe9b90`. The coverage merge passed. [amd64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/5875), [arm64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/5871), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/5879). |
+| `mqueue` timing, readiness, and one-shot notification | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required Docker IPC profile with private scenario namespaces | All 30 queue cases passed with race detection and no skips, including kernel timeouts, epoll ownership, and notification rearming and cancellation. Seven prerequisite cases belonged to other profiles. Reports use `test/reports/e41-ipc-amd64-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

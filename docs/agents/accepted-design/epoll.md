@@ -10,6 +10,8 @@ Add privately duplicates a borrowed standard file under lifetime protection. Dep
 
 Opaque eventfd and timerfd owners join a set through their own typed Register methods. They depend on epoll and delegate to Add internally, reusing its lifetime protection, duplication, validation, and cleanup. Epoll continues to accept standard files without importing the facility packages, so the dependency direction stays acyclic. This avoids a universal descriptor interface or callback that would expose syscall plumbing. Pidfd integration remains a separate ownership and readiness decision.
 
+An mqueue owner pins its native descriptor during registration. The explicit poller duplicates that descriptor directly and uses the duplicate only for epoll control. Wrapping a nonblocking queue in `os.File` would also enroll it in Go's runtime poller and consume another kernel watch.
+
 ## Stable identity across removal and reuse
 
 Events expose the Registration pointer returned by Add. The kernel carries a nonzero 64-bit token translated through the poller's registry, never a Go pointer or a descriptor number. Tokens are not recycled; exhaustion fails rather than permitting an old batch to identify a replacement. Removed tokens are filtered before translation, while already translated events retain their original identity. This preserves advisory readiness without pretending that removal retracts earlier observations. See [identity translation](../../../epoll/poller.go).

@@ -11,6 +11,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/alexfalkowski/go-linux/v2/internal/epollfd"
 	"golang.org/x/sys/unix"
 )
 
@@ -38,8 +39,12 @@ func New() (*Poller, error) {
 		wake.Close()
 		return nil, &os.PathError{Op: "epoll_ctl", Path: "epoll", Err: err}
 	}
-	return &Poller{file: file, wake: wake, registrations: make(map[uint64]*Registration)}, nil
+	p := &Poller{file: file, wake: wake, registrations: make(map[uint64]*Registration)}
+	p.descriptorRegistrar = p.addDescriptor
+	return p, nil
 }
+
+type descriptorRegistrar = epollfd.Registrar[Events, Registration]
 
 // Poller owns an explicit readiness set and its registrations. Its methods and
 // Registration methods are safe for concurrent use; sequences are not atomic.
@@ -48,6 +53,7 @@ func New() (*Poller, error) {
 // Operations after Close match os.ErrClosed, except argument validation takes
 // precedence as documented by Add, Modify, and Wait.
 type Poller struct {
+	descriptorRegistrar
 	file          *os.File
 	wake          *os.File
 	registrations map[uint64]*Registration
@@ -70,7 +76,19 @@ type Poller struct {
 // file create independent registrations. Each successful result must be closed
 // or left to Poller.Close. Errors return nil and release any acquired duplicate.
 func (p *Poller) Add(file *os.File, interests Events) (*Registration, error) {
-	if file == nil || !validInterests(interests) {
+	if file == nil {
+		return nil, os.ErrInvalid
+	}
+	return p.add(file, -1, interests)
+}
+
+func (p *Poller) addDescriptor(fd int, interests Events) (*Registration, error) {
+	return p.add(nil, fd, interests)
+}
+
+// add borrows either a standard file or a descriptor pinned by its source.
+func (p *Poller) add(file *os.File, pinnedFD int, interests Events) (*Registration, error) {
+	if !validInterests(interests) {
 		return nil, os.ErrInvalid
 	}
 	p.mu.Lock()
@@ -83,34 +101,49 @@ func (p *Poller) Add(file *os.File, interests Events) (*Registration, error) {
 		return nil, os.NewSyscallError("epoll_ctl", unix.EOVERFLOW)
 	}
 
-	conn, err := file.SyscallConn()
+	fd, err := duplicateSource(file, pinnedFD)
 	if err != nil {
 		return nil, err
+	}
+	p.nextID++
+	registration := &Registration{poller: p, fd: fd, id: p.nextID}
+	if err := p.control(unix.EPOLL_CTL_ADD, registration, interests); err != nil {
+		_ = unix.Close(fd)
+		return nil, err
+	}
+	registration.ownDescriptor()
+	p.registrations[registration.id] = registration
+	return registration, nil
+}
+
+func duplicateSource(file *os.File, pinnedFD int) (int, error) {
+	if file == nil {
+		return duplicateDescriptor(uintptr(pinnedFD))
+	}
+	conn, err := file.SyscallConn()
+	if err != nil {
+		return -1, err
 	}
 
 	var fd int
 	var duplicateErr error
 	err = conn.Control(func(source uintptr) {
-		fd, duplicateErr = unix.FcntlInt(source, unix.F_DUPFD_CLOEXEC, 0)
+		fd, duplicateErr = duplicateDescriptor(source)
 	})
 	if err != nil {
 		// RawConn.Control returns Go's private closing error without the
 		// normalization provided by ordinary os.File operations.
-		return nil, &os.PathError{Op: "fcntl", Path: file.Name(), Err: os.ErrClosed}
+		return -1, &os.PathError{Op: "fcntl", Path: file.Name(), Err: os.ErrClosed}
 	}
-	if duplicateErr != nil {
-		return nil, os.NewSyscallError("fcntl", duplicateErr)
-	}
+	return fd, duplicateErr
+}
 
-	p.nextID++
-	registration := &Registration{poller: p, file: os.NewFile(uintptr(fd), "epoll-source"), id: p.nextID}
-	err = p.control(unix.EPOLL_CTL_ADD, registration, interests)
+func duplicateDescriptor(fd uintptr) (int, error) {
+	duplicate, err := unix.FcntlInt(fd, unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
-		registration.file.Close()
-		return nil, err
+		return -1, os.NewSyscallError("fcntl", err)
 	}
-	p.registrations[registration.id] = registration
-	return registration, nil
+	return duplicate, nil
 }
 
 // Wait writes up to len(events) readiness results into events and returns their
@@ -169,7 +202,7 @@ func (p *Poller) Close() error {
 
 	err := errors.Join(wakeErr, p.file.Close(), p.wake.Close())
 	for _, registration := range p.registrations {
-		err = errors.Join(err, registration.file.Close())
+		err = errors.Join(err, registration.closeDescriptor())
 	}
 	// No operation accesses the map after observing the closed state.
 	p.registrations = nil
@@ -254,19 +287,7 @@ func (p *Poller) control(operation int, registration *Registration, interests Ev
 
 	var controlErr error
 	err = conn.Control(func(fd uintptr) {
-		source, err := registration.file.SyscallConn()
-		if err != nil {
-			controlErr = err
-			return
-		}
-		var syscallErr error
-		if err := source.Control(func(sourceFD uintptr) {
-			syscallErr = unix.EpollCtl(int(fd), operation, int(sourceFD), &event)
-		}); err != nil {
-			controlErr = err
-		} else {
-			controlErr = syscallErr
-		}
+		controlErr = unix.EpollCtl(int(fd), operation, registration.fd, &event)
 	})
 	if err != nil {
 		return err
