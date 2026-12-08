@@ -5,6 +5,7 @@ package sysvipc_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/sysvipc"
@@ -53,8 +54,60 @@ func TestExampleQueueReceive(t *testing.T) {
 	require.Equal(t, "2 rebuild index\n", output)
 }
 
+// A worker can reserve one slot and two buffers together using the set ID
+// shared by its supervisor in the same IPC namespace.
+//
+//	1 slot, 1 buffer remaining
+func ExampleSemaphoreSet_OperateTimed() {
+	set, err := sysvipc.NewSemaphoreSet(sysvipc.Private, 2, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	defer removeExampleSemaphoreSet(set)
+	if err := set.SetValue(0, 2); err != nil {
+		panic(err)
+	}
+	if err := set.SetValue(1, 3); err != nil {
+		panic(err)
+	}
+
+	worker, err := sysvipc.SemaphoreSetFromID(set.ID())
+	if err != nil {
+		panic(err)
+	}
+	reserved := []sysvipc.SemaphoreOperation{{Index: 0, Adjustment: -1}, {Index: 1, Adjustment: -2}}
+	if err := worker.OperateTimed(reserved, time.Second); err != nil {
+		panic(err)
+	}
+	slots, err := worker.Value(0)
+	if err != nil {
+		panic(err)
+	}
+	buffers, err := worker.Value(1)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%d slot, %d buffer remaining\n", slots, buffers)
+}
+
+func TestExampleSemaphoreSetOperateTimed(t *testing.T) {
+	if !test.IPCNamespace(t) {
+		return
+	}
+
+	output := test.ExampleOutput(t, ExampleSemaphoreSet_OperateTimed)
+	require.Equal(t, "1 slot, 1 buffer remaining\n", output)
+	require.Empty(t, test.SystemVSemaphoreIDs(t))
+}
+
 func removeExampleQueue(queue *sysvipc.Queue) {
 	if err := queue.Remove(); err != nil {
+		panic(err)
+	}
+}
+
+func removeExampleSemaphoreSet(set *sysvipc.SemaphoreSet) {
+	if err := set.Remove(); err != nil {
 		panic(err)
 	}
 }

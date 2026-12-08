@@ -62,7 +62,7 @@ func openRoute(target *namespace.Handle) (*route.Conn, error) {
 | Namespace | `Unshare` effect | `Enter` restrictions and effect |
 | --- | --- | --- |
 | Network, UTS, cgroup | Creates and selects the calling thread's namespace. | Selects the calling thread's namespace, subject to capabilities. Cgroup membership itself does not move. |
-| IPC | Creates/selects IPC namespace and unshares semaphore adjustments. | Selects the calling thread's IPC namespace, subject to capabilities. |
+| IPC | Creates/selects IPC namespace and unshares semaphore adjustments. | Selects the calling thread's IPC namespace, subject to capabilities, and detaches the thread from its previous [semaphore undo state](sysvipc.md#reserve-resources-with-one-atomic-batch). |
 | Mount | Creates/selects a mount namespace and unshares filesystem attributes. | Go threads share filesystem attributes; first use `Unshare(Mount)` on the dedicated thread to separate them. CAP_SYS_CHROOT and applicable CAP_SYS_ADMIN are required. Mount propagation remains unchanged; make it private before mount mutations. |
 | PID | Creates a namespace for future children; the caller's active PID namespace remains unchanged. | Selects the same or a descendant PID namespace for future children. The caller remains in its active PID namespace. |
 | Time | Creates a namespace for future children without moving the caller. | Requires a single-threaded process; ordinary Go programs receive EUSERS. Successful kernel entry would change active and child membership and the monotonic/boottime clock domain. |
