@@ -3,6 +3,7 @@
 package mount_test
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -173,6 +174,40 @@ func TestStatFileGrowsForALongMountPoint(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, mount.MaskMountPoint, info.Mask)
 	require.Equal(t, path, info.MountPoint)
+}
+
+func TestStatFileIdentifiesTheMountOfAnUnlinkedFileWithoutMovingItsOffset(t *testing.T) {
+	file := test.TempFile(t, 0)
+	test.WriteAt(t, file, 0, "abcdef")
+	id, legacyID := test.MountIdentity(t, file.Name())
+	stat := test.FileStatx(t, file, 0)
+	_, err := file.Seek(3, io.SeekStart)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(file.Name()))
+
+	mask := mount.MaskMount | mount.MaskSuperblock
+	info, err := mount.StatFile(file, mask)
+	require.NoError(t, err)
+	require.Equal(t, mask, info.Mask)
+	require.Equal(t, id, info.ID)
+	require.Equal(t, legacyID, info.LegacyID)
+	require.Equal(t, stat.Dev_major, info.DeviceMajor)
+	require.Equal(t, stat.Dev_minor, info.DeviceMinor)
+
+	var remaining [3]byte
+	_, err = io.ReadFull(file, remaining[:])
+	require.NoError(t, err)
+	require.Equal(t, "def", string(remaining[:]))
+}
+
+func TestStatFileReturnsOnlyTheRequestedFilesystemType(t *testing.T) {
+	file, err := os.Open("/proc/self/status")
+	require.NoError(t, err)
+	test.Cleanup(t, file)
+
+	info, err := mount.StatFile(file, mount.MaskFilesystemType)
+	require.NoError(t, err)
+	require.Equal(t, mount.Info{Mask: mount.MaskFilesystemType, FilesystemType: "proc"}, info)
 }
 
 func TestStatMountDisappearsFromNamespaceAfterDetach(t *testing.T) {

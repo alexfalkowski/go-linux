@@ -113,15 +113,53 @@ func NexthopGroupRecord(tb testing.TB) (netlink.Message, []netlink.Attribute) {
 	return routeMessage(tb, unix.RTM_NEWNEXTHOP, header, attributes...), attributes
 }
 
-// MalformedNexthopRecords builds invalid group members and malformed interpreted attributes.
+// ForwardNexthopRecord describes an IPv6 gateway reached through one interface.
+func ForwardNexthopRecord(tb testing.TB) netlink.Message {
+	tb.Helper()
+	header := make([]byte, unix.SizeofNhmsg)
+	header[0] = unix.AF_INET6
+	return routeMessage(tb, unix.RTM_NEWNEXTHOP, header,
+		netlink.Attribute{Type: unix.NHA_ID, Data: binary.NativeEndian.AppendUint32(nil, 19)},
+		netlink.Attribute{Type: unix.NHA_OIF, Data: binary.NativeEndian.AppendUint32(nil, 42)},
+		netlink.Attribute{Type: unix.NHA_GATEWAY, Data: netip.MustParseAddr("2001:db8::1").AsSlice()},
+	)
+}
+
+// BlackholeNexthopRecord describes the removal of a discard nexthop.
+func BlackholeNexthopRecord(tb testing.TB) netlink.Message {
+	tb.Helper()
+	header := make([]byte, unix.SizeofNhmsg)
+	header[0] = unix.AF_INET
+	return routeMessage(tb, unix.RTM_DELNEXTHOP, header,
+		netlink.Attribute{Type: unix.NHA_ID, Data: binary.NativeEndian.AppendUint32(nil, 23)},
+		netlink.Attribute{Type: unix.NHA_BLACKHOLE},
+	)
+}
+
+// MalformedNexthopRecords builds invalid group, forwarding, and blackhole records.
 func MalformedNexthopRecords(tb testing.TB) []RouteFixture {
 	tb.Helper()
 	header := make([]byte, unix.SizeofNhmsg)
 	id := netlink.Attribute{Type: unix.NHA_ID, Data: binary.NativeEndian.AppendUint32(nil, 100)}
+	ipv4 := make([]byte, unix.SizeofNhmsg)
+	ipv4[0] = unix.AF_INET
+	index := netlink.Attribute{Type: unix.NHA_OIF, Data: binary.NativeEndian.AppendUint32(nil, 42)}
+	blackhole := netlink.Attribute{Type: unix.NHA_BLACKHOLE}
 	return []RouteFixture{
 		{Name: "short nexthop header", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, header[:len(header)-1])},
 		{Name: "missing nexthop ID", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, header)},
 		{Name: "duplicate nexthop ID", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, header, id, id)},
+		{Name: "zero interface index", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, ipv4, id,
+			netlink.Attribute{Type: unix.NHA_OIF, Data: binary.NativeEndian.AppendUint32(nil, 0)})},
+		{Name: "interface index exceeds signed range", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, ipv4, id,
+			netlink.Attribute{Type: unix.NHA_OIF, Data: binary.NativeEndian.AppendUint32(nil, 1<<31)})},
+		{Name: "short interface index", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, ipv4, id,
+			netlink.Attribute{Type: unix.NHA_OIF, Data: []byte{42}})},
+		{Name: "gateway has wrong address family", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, ipv4, id, index,
+			netlink.Attribute{Type: unix.NHA_GATEWAY, Data: netip.IPv6Loopback().AsSlice()})},
+		{Name: "blackhole flag has payload", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, ipv4, id,
+			netlink.Attribute{Type: unix.NHA_BLACKHOLE, Data: []byte{1}})},
+		{Name: "blackhole with forwarding interface", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, ipv4, id, index, blackhole)},
 		{Name: "truncated group member", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, header, id,
 			netlink.Attribute{Type: unix.NHA_GROUP, Data: []byte{1}})},
 		{Name: "overflowing group weight", Message: routeMessage(tb, unix.RTM_NEWNEXTHOP, header, id,

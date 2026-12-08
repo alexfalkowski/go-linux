@@ -56,9 +56,11 @@ func LandlockProcess(t *testing.T) bool {
 		return true
 	}
 
+	var childDirectory string
 	arguments := []string{"-test.v"}
 	if testing.CoverMode() != "" {
-		arguments = append(arguments, "-test.gocoverdir="+t.TempDir())
+		childDirectory = t.TempDir()
+		arguments = append(arguments, "-test.gocoverdir="+childDirectory)
 	}
 	arguments = append(arguments, "--", marker)
 	ctx, command := Command(t, t.Name(), arguments...)
@@ -66,7 +68,28 @@ func LandlockProcess(t *testing.T) bool {
 	require.NoError(t, ctx.Err(), "Landlock scenario exceeded its time bound")
 	require.NoError(t, err, "isolated Landlock scenario: %s", output)
 	t.Log(string(output))
+	if parentDirectory := LandlockCoverageDirectory(); childDirectory != "" && parentDirectory != "" {
+		collectLandlockCounters(t, childDirectory, parentDirectory)
+	}
 	return false
+}
+
+// Only the parent can publish the child's counters to the shared profile.
+func collectLandlockCounters(t *testing.T, childDirectory, parentDirectory string) {
+	t.Helper()
+	parent, err := os.OpenRoot(parentDirectory)
+	require.NoError(t, err)
+	Cleanup(t, parent)
+	entries, err := os.ReadDir(childDirectory)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), "covcounters.") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(childDirectory, entry.Name()))
+		require.NoError(t, err)
+		require.NoError(t, parent.WriteFile(entry.Name(), data, 0o600))
+	}
 }
 
 // LandlockRuleset creates a policy builder and registers its independent cleanup.

@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Run the selected kernel verification suite in a disposable QEMU guest.
+
+set -eo pipefail
+
+readonly suite=$1 arch=$2 accelerator=$3
+
+# Ubuntu's generic kernel has the required virtio drivers built in on both architectures.
+readonly archive=https://snapshot.ubuntu.com/ubuntu/20261208T180000Z
+case "$arch" in
+  amd64)
+    qemu=qemu-system-x86_64 machine=q35 console=ttyS0
+    landlock_sha=5ef37a731436203e6ce2b38037d70eb43fa4b11b5fa4f07d75d66b7bc530d4a1
+    hugetlb_sha=2dbea377706d1344c0bd9e98d094356e9698311bdc4d7b0aa457b42417e7d109
+    busybox_sha=fd605342f62268753076aa7d9321ff098b36ba53e47434145a9aedc28fd141a4
+    ;;
+  arm64)
+    qemu=qemu-system-aarch64 machine=virt console=ttyAMA0
+    landlock_sha=b9ced2d15baae2be8fe6b048bec0aced6ec195b9bc70004005fd9a7fdf03f738
+    hugetlb_sha=6cea331de133a1e75a4022b97d0d23298d7b1a0e0ce44fd79f7d78c1a83fcab0
+    busybox_sha=fcf50794faf920455895d7ef103d1c54b9ebf7f18d2e52982dbf3903b7769592
+    ;;
+  *)
+    printf 'arch must be amd64 or arm64\n' >&2
+    exit 2
+    ;;
+esac
+
+case "$suite" in
+  hugetlb)
+    package_dir=cgroup
+    kernel_version=7.0.0-48 revision=48 kernel_sha=$hugetlb_sha boot_args=hugepages=4
+    tests=(TestHugeTLBReservationAndFaultAccounting)
+    ;;
+  landlock)
+    package_dir=landlock
+    kernel_version=7.3.0-15 revision=15 kernel_sha=$landlock_sha boot_args=lsm=landlock
+    tests=(TestResolveUnixOptionalRightAllowsSelectedPath TestUDPOptionalRightsEnforceDestinationPort)
+    ;;
+  *) printf 'suite must be hugetlb or landlock\n' >&2; exit 2 ;;
+esac
+
+case "$accelerator" in
+  tcg) cpu=max ;;
+  kvm) cpu=host ;;
+  *) printf 'accelerator must be tcg or kvm\n' >&2; exit 2 ;;
+esac
+
+tools=("$qemu" cpio curl dpkg-deb go gotestsum timeout jq)
+if [[ $arch == arm64 ]]; then
+  tools+=(objcopy zstd)
+fi
+for tool in "${tools[@]}"; do
+  if ! command -v "$tool" >/dev/null; then
+    printf 'VM verification requires %s\n' "$tool" >&2
+    exit 2
+  fi
+done
+
+work=$(mktemp -d "/tmp/go-linux-$suite-vm.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+readonly root="$work/root"
+readonly reports=test/reports
+
+download_package() {
+  local package_path=$1 checksum=$2 filename=$3
+  curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+    "$archive/pool/main/$package_path" -o "$work/$filename"
+  printf '%s  %s\n' "$checksum" "$work/$filename" | sha256sum --check --quiet
+}
+
+download_package "l/linux-signed/linux-image-$kernel_version-generic_$kernel_version.${revision}_$arch.deb" "$kernel_sha" kernel.deb
+download_package "b/busybox/busybox-static_1.37.0-7ubuntu1_$arch.deb" "$busybox_sha" busybox.deb
+dpkg-deb -x "$work/kernel.deb" "$work/kernel"
+dpkg-deb -x "$work/busybox.deb" "$work/busybox"
+
+kernel="$work/kernel/boot/vmlinuz-$kernel_version-generic"
+if [[ $arch == arm64 ]]; then
+  # The Ubuntu arm64 package wraps a zstd EFI zboot kernel in a UKI.
+  # The zboot header stores the payload offset and size as little-endian u32s.
+  objcopy -O binary --only-section=.linux "$kernel" "$work/zboot.efi"
+  read -r offset size < <(od -An -tu4 --endian=little -j 8 -N 8 "$work/zboot.efi")
+  kernel="$work/Image"
+  dd if="$work/zboot.efi" iflag=skip_bytes,count_bytes skip="$offset" count="$size" status=none | zstd -dc > "$kernel"
+fi
+
+mkdir -p "$root"/{bin,dev,proc,sys,tmp}
+install -m 755 "$work/busybox/usr/bin/busybox" "$root/bin/busybox"
+ln -s busybox "$root/bin/uname"
+ln -s busybox "$root/bin/true"
+install -m 755 scripts/ci/vm-init "$root/init"
+printf '%s\n' "$arch" > "$root/arch"
+
+printf '%s\n' "$suite" > "$root/suite"
+(IFS='|'; printf '^(%s)$\n' "${tests[*]}") > "$root/test-pattern"
+
+package=$(go list -mod=vendor "./$package_dir")
+GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -mod=vendor -o "$root/testenv" ./internal/cmd/testenv
+GOOS=linux GOARCH="$arch" CGO_ENABLED=1 go test -c -mod=vendor -tags=netgo -race \
+  -covermode=atomic -coverpkg="$package" -ldflags='-linkmode external -extldflags -static' \
+  -o "$root/suite.test" "./$package_dir"
+(cd "$root" && find . -print0 | cpio --quiet --null -o --format=newc) | gzip > "$work/initramfs.gz"
+
+console_log="$reports/$suite-vm-console.log"
+rm -f -- "$reports"/{environment.json,profile.cov,specs.json,specs.xml} "$console_log"
+printf 'guest=%s arch=%s kernel=%s accelerator=%s\n' "$suite" "$arch" "$kernel_version" "$accelerator"
+# QEMU can power off cleanly after guest test failures. Return the guest status
+# to test2json. The child Bash expands the status path passed in its arguments.
+# shellcheck disable=SC2016
+if ! gotestsum --raw-command --format testdox --jsonfile "$reports/specs.json" \
+  --junitfile "$reports/specs.xml" -- go tool test2json -t -p "$package" bash -e -c '
+    status_file=$1
+    shift
+    "$@"
+    if [[ ! -s $status_file ]]; then
+      printf "guest shut down without reporting its exit status\n" >&2
+      exit 1
+    fi
+    status=$(<"$status_file")
+    if [[ $status != 0 ]]; then
+      printf "guest exited with status %s\n" "$status" >&2
+      exit 1
+    fi
+  ' verify-vm "$work/status" timeout --kill-after=10s 5m "$qemu" \
+  -machine "$machine" -accel "$accelerator" -cpu "$cpu" -smp 2 -m 512M \
+  -nodefaults -nic none -display none -monitor none -no-reboot \
+  -kernel "$kernel" -initrd "$work/initramfs.gz" \
+  -append "console=$console panic=1 $boot_args" -serial "file:$console_log" \
+  -device virtio-serial-pci \
+  -chardev "file,id=environment,path=$reports/environment.json" -device virtserialport,chardev=environment,nr=1 \
+  -chardev file,id=testlog,path=/dev/stdout -device virtserialport,chardev=testlog,nr=2 \
+  -chardev "file,id=coverage,path=$reports/profile.cov" -device virtserialport,chardev=coverage,nr=3 \
+  -chardev "file,id=status,path=$work/status" -device virtserialport,chardev=status,nr=4; then
+  printf '%s VM failed. See %s\n' "$suite" "$console_log" >&2
+  exit 1
+fi
+
+if [[ ! -s $reports/environment.json || ! -s $reports/specs.xml ]] ||
+   ! awk 'NR == 1 && $0 != "mode: atomic" { exit 1 } END { if (NR < 2) exit 1 }' "$reports/profile.cov"; then
+  printf '%s guest did not return its environment, tests, and atomic coverage\n' "$suite" >&2
+  exit 1
+fi
+
+for test in "${tests[@]}"; do
+  if ! jq -es --arg package "$package" --arg test "$test" \
+    'any(.[]; .Package == $package and .Test == $test and .Action == "pass")' "$reports/specs.json" >/dev/null; then
+    printf 'Missing passing test: %s\n' "$test" >&2
+    exit 1
+  fi
+done

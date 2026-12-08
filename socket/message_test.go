@@ -91,6 +91,41 @@ func TestFileLimitClosesRightsEvenWhenKernelControlBufferFits(t *testing.T) {
 	require.Equal(t, before, test.DescriptorCount(t))
 }
 
+func TestReceiveReleasesPartialRightsWhenDescriptorSlotsRunOut(t *testing.T) {
+	const child = "receive-rights-at-limit"
+	if os.Args[len(os.Args)-1] != child {
+		ctx, command := test.Command(t, t.Name(), "--", child)
+		output, err := command.CombinedOutput()
+		require.NoError(t, ctx.Err())
+		require.NoError(t, err, "receiving rights at the descriptor limit: %s", output)
+		return
+	}
+	test.RecordChildCoverage(t)
+	sender, receiver := test.MessagePair(t, socket.Datagram)
+	file := test.TempFile(t, 0)
+	test.WriteAt(t, file, 0, "shared")
+	_, err := sender.Send([]byte("two"), nil, file, file)
+	require.NoError(t, err)
+	_, err = sender.Send([]byte("one"), nil, file)
+	require.NoError(t, err)
+	release := test.ExhaustDescriptors(t)
+	release() // The first message needs two slots, the next needs only one.
+
+	var payload [3]byte
+	message, err := receiver.Receive(payload[:], 2)
+	require.ErrorIs(t, err, test.ErrMessageTooLarge)
+	require.NotZero(t, message.Flags&socket.ControlTruncated)
+	require.Nil(t, message.Files)
+	require.Equal(t, "two", string(payload[:message.N]))
+
+	message, err = receiver.Receive(payload[:], 1)
+	require.NoError(t, err, "the first receive must release its partial file reference")
+	require.Equal(t, "one", string(payload[:message.N]))
+	require.Len(t, message.Files, 1)
+	test.Cleanup(t, message.Files[0])
+	require.Equal(t, "shared", string(test.ReadAt(t, message.Files[0], 0, 6)))
+}
+
 func TestClosingReceiverReleasesQueuedFileReferences(t *testing.T) {
 	a, b := test.MessagePair(t, socket.Datagram)
 	reader, writer := test.Pipe(t)

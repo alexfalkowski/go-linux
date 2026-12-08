@@ -135,7 +135,29 @@ func TestNexthopDecoderPreservesGroupWeightsAndMetadata(t *testing.T) {
 	}, *event.Nexthop)
 }
 
-func TestNexthopDecoderRejectsMalformedGroups(t *testing.T) {
+func TestNexthopEventsDistinguishForwardingFromBlackholes(t *testing.T) {
+	event, err := route.ParseEvent(test.ForwardNexthopRecord(t))
+	require.NoError(t, err)
+	require.Equal(t, route.NewNexthop, event.Type)
+	require.NotNil(t, event.Nexthop)
+	require.Equal(t, route.ForwardNexthop, event.Nexthop.Kind)
+	require.Equal(t, route.NexthopID(19), event.Nexthop.ID)
+	require.Equal(t, route.IPv6, event.Nexthop.Family)
+	require.Equal(t, 42, event.Nexthop.Index)
+	require.Equal(t, netip.MustParseAddr("2001:db8::1"), event.Nexthop.Gateway)
+
+	event, err = route.ParseEvent(test.BlackholeNexthopRecord(t))
+	require.NoError(t, err)
+	require.Equal(t, route.DelNexthop, event.Type)
+	require.NotNil(t, event.Nexthop)
+	require.Equal(t, route.BlackholeNexthop, event.Nexthop.Kind)
+	require.Equal(t, route.NexthopID(23), event.Nexthop.ID)
+	require.Equal(t, route.IPv4, event.Nexthop.Family)
+	require.Zero(t, event.Nexthop.Index)
+	require.False(t, event.Nexthop.Gateway.IsValid())
+}
+
+func TestNexthopDecoderRejectsMalformedRecords(t *testing.T) {
 	for _, fixture := range test.MalformedNexthopRecords(t) {
 		t.Run(fixture.Name, func(t *testing.T) {
 			record, err := route.ParseNexthop(fixture.Message)

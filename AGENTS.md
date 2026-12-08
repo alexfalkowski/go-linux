@@ -68,6 +68,12 @@ links to go-linux decisions by area.
   `make verify-netlink-container image=<tag> arch=<amd64|arm64>` for both
   required suites in one standard test run. Add `kernel=7.0` for exact-baseline
   evidence. CI requires it for both the rootless and Netlink matrices.
+- For [positive HugeTLB accounting](docs/verification.md#hugetlb-guest), run
+  `make verify-hugetlb-vm arch=<amd64|arm64>`. CircleCI requires a pass on
+  both architectures. Use `vm-only=true` to run just the guest jobs.
+- For [Landlock pathname socket and UDP enforcement](docs/verification.md#newer-landlock-guest),
+  run `make verify-landlock-vm arch=<amd64|arm64>`. Both tests must pass on
+  both architectures in Linux 7.3 guests.
 - Keep generated verification artifacts directly in `test/reports/`, using
   filename prefixes for distinct packages or runs. Scripts and Make targets
   must use existing report directories. Check in a `.keep` file before using a

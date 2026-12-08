@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Install the QEMU launcher and host tools for the native CircleCI machine.
+
+set -eo pipefail
+
+case "${1:-}" in
+  amd64) qemu='qemu-system-x86' ;;
+  arm64) qemu='qemu-system-arm' ;;
+  *) printf 'usage: scripts/ci/install-vm-deps <amd64|arm64>\n' >&2; exit 2 ;;
+esac
+
+sudo apt-get -qq update
+sudo apt-get -qq install -y --no-install-recommends build-essential cpio golang-go jq zstd "$qemu"
+
+GOBIN="$HOME/.local/bin" go install gotest.tools/gotestsum@v1.13.0
+# Expand PATH in each subsequent CircleCI step.
+# shellcheck disable=SC2016
+printf 'export PATH="$HOME/.local/bin:$PATH"\n' >> "$BASH_ENV"
