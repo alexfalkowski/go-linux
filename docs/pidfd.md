@@ -44,7 +44,7 @@ Thread pidfds, process-group signaling, process creation, ptrace waits, stop/con
 
 For orphan adoption and wait-any reaping, use a dedicated supervisor with the [process package](process.md). Use the pidfd `Wait` when the reaper already knows which eligible child to collect. The application owns signal forwarding, and `Cmd.Wait` remains responsible for command pipe cleanup.
 
-The [Linux 7.0 pidfd UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/pidfd.h) also offers process-information and namespace-acquisition ioctls; these are not exposed. Numeric process/descriptor observations in [procfs](procfs.md) do not provide those stable-handle operations.
+Linux 7.0 also offers `PIDFD_GET_INFO` for process, credential, cgroup, exit, and core-dump metadata and `PIDFD_GET_*_NAMESPACE` for acquiring namespace references through a pidfd. These ioctls and caller-selected `pidfd_open` flags are outside this API. `procfs` reads numeric process and descriptor paths, whose identities can change between reads. [Linux 7.0 pidfd UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/pidfd.h), [procfs](procfs.md).
 
 ## Duplicate a worker file
 

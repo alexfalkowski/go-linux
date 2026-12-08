@@ -188,10 +188,12 @@ workers when a resolver fails, then join them before releasing their mapping.
 The package uses `UFFD_USER_MODE_ONLY`. The runner must permit that creation
 syscall and the relevant ioctls. The original handler registers mappings
 owned by the Go caller. Child handlers resolve faults on inherited
-registrations. Kernel-mode fault capture, general descriptor transfer,
-remote registration management, and asynchronous write protection are
-outside this API. Complete process checkpoint and restore can be composed
-with an external engine.
+registrations. Capability masks preserve kernel bits for features beyond the
+typed API. Those include `UFFDIO_MOVE`, `UFFDIO_POISON`, `UFFD_FEATURE_SIGBUS`,
+and asynchronous write protection. Kernel-mode fault capture, opening
+`/dev/userfaultfd`, general descriptor transfer, and remote registration
+management also remain outside the API. For complete process checkpoint and
+restore, compose with an external engine. [Linux 7.0 userfaultfd UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/userfaultfd.h).
 
 See the [required verification profile](verification.md#userfaultfd-verification)
 for runner setup.

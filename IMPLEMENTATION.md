@@ -1,10 +1,12 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E45 — Reconcile coverage, compatibility, and verification**.
+Next: **E45a — Verify the combined container lifecycle**.
 
-Resume E44 verification before starting E45. The native amd64 Docker IPC
-suite passed locally on Linux 7.3.7. Observe the required native Linux 7.0
-amd64 and arm64 IPC jobs and the coverage merge on the final E44 revision.
+Resume E45 verification before starting E45a. The support reconciliation and
+storage and worker scenarios passed locally on native Linux 7.3.7 amd64. Observe
+the required native Linux 7.0 rootless, io_uring, perf, and IPC jobs on amd64 and
+arm64 and the coverage merge for the final E45 revision. See [local lifecycle
+evidence](docs/verification.md#verified-environments).
 
 ## Objective and scope
 
@@ -35,12 +37,9 @@ These scenarios set the scope; they do not require this module to implement an e
 
 | Items | Application or container outcome and home | Required verification route |
 | --- | --- | --- |
-| E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
-| E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
-| E45 | Compose storage/worker/container lifecycles; retain standard Go startup, external NAT/firewall policy, and optional CRIU composition. | Combined explicitly isolated lifecycle scenario, then all applicable native baseline CI lanes and coverage merge. |
+| E45a | Compose a container lifecycle with standard Go startup, external NAT/firewall policy, and optional CRIU composition. | Combined explicitly isolated lifecycle scenario, then all applicable native baseline CI lanes and coverage merge. |
 
-Every new lane above requires the local/container/CI wiring and reports specified under Local verification and CI before its first item can complete. These are verification routes to implement, not commands already available.
+Use an existing isolated lane if it supplies the required prerequisites. Any new lane requires the wiring and reports specified under Local verification and CI.
 
 Before implementing an item, inspect the maintained upstream APIs/source and choose one of these routes:
 
@@ -116,10 +115,9 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 
 ### Integration and completion
 
-#### E45 — Reconcile coverage, compatibility, and verification
+#### E45a — Verify the combined container lifecycle
 
-- **Review:** Reconcile the support index and every affected usage guide against current exported operations and Linux 7.0 semantics. Account for remaining flags, ioctls, opcodes, record fields, configuration-specific variants, and genuine technical exclusions. Do not equate a package's existence with complete facility coverage or silently waive an unfinished earlier item.
-- **Integrate:** Exercise allocated/synchronized mapped database files, uring cancellation/registered-resource cleanup, bounded workload measurement, and shared-memory/IPC lifetimes. Add a container-style lifecycle using standard Go child startup and UID/GID mappings, existing namespaces/capabilities/security APIs, a private prepared/activated rootfs, atomic delegated cgroup startup from E23a, and private virtual networking, followed by PID 1/orphan reaping with `process` and cleanup. Run any combined privileged scenario only through an explicit isolated verification route. Document externally supplied pieces such as image/rootfs contents, device policy, NAT/firewall policy, DNS/IP allocation, and optional checkpoint engines; do not imply that the example is a complete secure container runtime.
+- **Integrate:** Add a container-style lifecycle using standard Go child startup and UID/GID mappings, existing namespaces/capabilities/security APIs, a private prepared/activated rootfs, atomic delegated cgroup startup from E23a, and private virtual networking, followed by PID 1/orphan reaping with `process` and cleanup. Run the combined privileged scenario only through an explicit isolated verification route. Document externally supplied pieces such as image/rootfs contents, device policy, NAT/firewall policy, DNS/IP allocation, and optional checkpoint engines, along with the example's scope.
 - **Verify:** Observe all applicable required native baseline and isolated CI jobs for the actual final revision, including each new facility lane and coverage merge. Reconcile local newer-kernel evidence with exact-baseline evidence, preserve unresolved defensive/configuration limits in the existing verification-limit owner, and verify that no core scenario is covered only by a skip or parser fixture.
 - **Acceptance:** Another agent can use and verify the shipped APIs from their documentation, all agreed items have their required evidence, and remaining technical exclusions are explicit.
 

@@ -19,6 +19,8 @@ make sec
 
 Run from the repository root. Install the quality tools listed in the README and ShellCheck for `scripts-lint`; missing tools are uncovered validation. Dependency setup and security scanners may download modules or databases. `make ci-validate` additionally requires the CircleCI CLI and API access.
 
+For container verification, use the image declared by `GO_LINUX_CI_IMAGE` in the [CircleCI configuration](../.circleci/config.yml) and select the host's native architecture.
+
 Scope tests to the changed package, for example:
 
 ```sh
@@ -98,7 +100,7 @@ The native rootless CI jobs use machine executors to control the container sysca
 Use a native Linux Docker host, a nonroot invoking user, and the Go image from [.circleci/config.yml](../.circleci/config.yml):
 
 ```sh
-make verify-rootless-container image=alexfalkowski/go:5.24 arch=amd64 package=xattr
+make verify-rootless-container image=alexfalkowski/go:5.28 arch=amd64 package=xattr
 ```
 
 Omit `package` for the complete rootless suite used by CI. The launcher downloads the [Moby default seccomp profile at a pinned revision](https://github.com/moby/profiles/blob/f862455628f78f84c937e967e4a03902fb1dee11/seccomp/default.json), checks its SHA-256 digest, and passes it explicitly to Docker. This allowlist includes getxattrat, setxattrat, listxattrat, and removexattrat. The host Docker runtime/libseccomp must recognize those syscalls. Profile download or checksum failures stop verification; the launcher does not fall back to an unconfined container.
@@ -110,7 +112,7 @@ A root setup process remaps the image's `circleci` user and home to the invoking
 Netlink's isolated fixtures need permitted mapped user/network namespaces and network administration inside those private namespaces. They do not require fanotify's initial-user-namespace CAP_SYS_ADMIN. Use a native Linux Docker host and the Go image from CI:
 
 ```sh
-make verify-netlink-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-netlink-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 The same launcher runs locally and in `build-netlink` on native amd64/arm64. It uses the existing privileged-container setup, refreshes dependencies, records `environment.json`, and runs `make verify-netlink`. Dependency setup and image acquisition may require network/registry access and a writable checkout/vendor directory. Use a writable disposable source copy if existing vendor ownership prevents refresh. Rootless Docker works in the observed local configuration; prerequisite and operation failures remain failures on other hosts.
@@ -130,7 +132,7 @@ The dump fixtures verify the actual kernel interruption marker independently, th
 The namespace package's ordinary-user suite covers all eight handle types, identity, adoption, ownership, lifetime, concurrency, errors, and examples. Thread transitions run only in bounded subprocesses selected by the namespace profile. Run the same isolated suite locally and in CI with the configured Go image:
 
 ```sh
-make verify-namespace-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-namespace-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 The launcher requires a native Linux Docker host that permits privileged containers and mapped user namespaces. It refreshes dependencies and runs `make verify-namespace`, recording prerequisites and the standard reports directly in `test/reports/`. A writable disposable checkout can be used when dependency ownership prevents refresh. Namespace and capability transition fixtures create private mapped user namespaces before creating or entering further namespaces. Landlock device-node fixtures instead retain initial credentials in private mount-namespace children, because ordinary device creation requires initial-user-namespace CAP_MKNOD. Security privilege fixtures retain the container's starting credentials and change only bounded child processes. Tests verify mount, cgroup, IPC, network, UTS, PID, and time creation; permitted entry; user hierarchy/owner inspection; standard child creation; single-threaded user/time restrictions; and worker-thread cleanup after success, failure, and recovered panic. The startup thread is reserved while tests run so thread-destruction observations target workers rather than Go's permanently parked startup-thread special case. No host namespace is entered or mutated.
@@ -148,7 +150,7 @@ Run `make specs package=capability` for ordinary-user inspection, invalid masks,
 Positive permitted/effective/inheritable transitions, bounding drops, ambient changes, thread isolation, securebits refusal, and exec transformations run in private mapped user-namespace subprocesses. They share the existing namespace lane and launcher:
 
 ```sh
-make verify-namespace-container image=alexfalkowski/go:5.24 arch=amd64
+make verify-namespace-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 This runs the packages in the namespace lane with `profile=namespaces required=true`. With the configured tools and permitted namespaces directly available, use `make verify-namespace arch=amd64`. The disposable children need a bounding set containing the tested capabilities, including CAP_CHOWN, CAP_MAC_OVERRIDE, and CAP_BPF, and effective CAP_SETPCAP for bounding/securebits changes. The privileged container provides the intended fixture environment; root or a successful namespace probe alone is not operation evidence. Exec tests change securebits only in children to distinguish ambient inheritance from UID-0 restoration, and execute only the test binary without file capabilities. Rootless runs skip the unselected privileged scenarios; selected required prerequisites and all failures after child startup fail.
@@ -166,7 +168,7 @@ The [namespace lane](#namespace-verification) additionally exercises a zero-to-o
 Use the required notification lane for live interception and replies:
 
 ```sh
-make verify-seccomp-notify-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-seccomp-notify-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 With the Go tools and permitted seccomp operations available directly, use `make verify-seccomp-notify arch=amd64`. The container uses the pinned rootless profile and empty workload capability sets. The environment report records discovery of the Notify action. Live tests establish listener permission and actual exchange. The bounded supervisor passes its thread-local filter to a separately reexecuted target, leaving the main test runner unfiltered. Cases cover native syscall metadata, synthetic values and errno, continuation, stale IDs after target exit, close-on-exec, listener failure cleanup, and immediate and deferred listener release. The test reports record the live exchanges because the statement profiles omit subprocess counters. The ordinary rootless and namespace lanes leave these scenarios unselected.
@@ -231,7 +233,7 @@ The provider registers `go-linux/fixture` and charges 4,096 bytes per open of `/
 The `build-cgroup` CI matrix uses the same container launcher available locally on a native Linux Docker host:
 
 ```sh
-make verify-cgroup-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-cgroup-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 The launcher requires permitted privileged containers and the listed controllers delegated to Docker containers. It selects a private cgroup namespace, verifies that v2 membership starts at its root, and mounts a fresh namespace-rooted cgroup2 filesystem. It moves itself to a runner leaf, enables the controllers for a sibling delegation, refreshes dependencies, and invokes `make verify-cgroup`. Docker removes the disposable subtree on exit. Missing controllers, mount permissions, or delegation fail the run. [Linux 7.0 cgroup namespace rules](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html#interaction-with-other-namespaces).
@@ -249,7 +251,7 @@ Use the configured Go image and a writable checkout/vendor directory; dependency
 Use a native Linux host with rootful Docker, initial-user-namespace `CAP_SYS_ADMIN`, kernel support for XFS, Btrfs, ext4, and OverlayFS, a visible `/dev` block inode, and usable loop devices. Select the Go image from [.circleci/config.yml](../.circleci/config.yml) and the host architecture.
 
 ```sh
-make verify-mount-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-mount-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 The launcher uses the image's `mkfs.xfs` and util-linux `mount`, installs `btrfs-progs` inside the disposable container when needed, refreshes Go dependencies, and runs `make verify-mount`. The target records `environment.json` and runs the mount package's required namespace suite. The tmpfs fixtures use private user and mount namespaces, including the inotify scenario that observes Unmount followed by Ignored. The XFS and Btrfs fixtures retain initial-user-namespace privilege in private mount namespaces with private propagation. They loop-mount disposable sparse filesystem images and release them with unmount and loop autoclear. The XFS reflink test clones test-owned files with `FICLONE` and checks physical mappings and sharing with `FIEMAP` before and after each unshare mode. Required prerequisite and operation failures fail the command. Reports are bind-mounted back to `test/reports/`. Use a writable disposable source copy when dependency ownership prevents refresh.
@@ -259,7 +261,7 @@ With `mkfs.xfs`, the Btrfs tools, and util-linux `mount` installed directly, `ma
 CircleCI also selects the ext4 write-zeroes test with `write-zeroes=true`. Use this option on a disposable native runner with a loadable, initially unloaded `scsi_debug` module, root or passwordless `sudo`, and rootful Docker.
 
 ```sh
-make verify-mount-container image=alexfalkowski/go:5.27 arch=amd64 kernel=7.0 write-zeroes=true
+make verify-mount-container image=alexfalkowski/go:5.28 arch=amd64 kernel=7.0 write-zeroes=true
 ```
 
 The launcher loads `scsi_debug` with one RAM-backed disk and enables WRITE SAME with unmap. It unloads the module when the container exits. The test finds the disk under the `scsi_debug` driver in sysfs and checks its queue's `write_zeroes_unmap_max_bytes` before formatting it with the image's `mkfs.ext4` in a private mount namespace. It verifies size and contents, partial-block boundaries, written extents and mapping reuse after overwrite, and an unwritten extent from ordinary zero-range. A selected test fails if the fixture cannot run. Plain `make verify-mount` runs the suite with the ext4 write-zeroes case unselected.
@@ -279,7 +281,7 @@ The XFS fixture also checks aligned direct reads and writes, observes EINVAL for
 Use a native Linux host with a rootful Docker daemon and initial-user-namespace `CAP_SYS_ADMIN`. The host kernel must provide `CONFIG_FANOTIFY` and `CONFIG_FANOTIFY_ACCESS_PERMISSIONS`. Rootless Docker cannot supply the required initial-namespace privilege, including with `--privileged`; the launcher rejects that environment before running setup.
 
 ```sh
-make verify-fanotify-container image=alexfalkowski/go:5.24 arch=amd64
+make verify-fanotify-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 The launcher uses the configured Go image and runs dependency setup followed by `make verify-fanotify`. That target records the environment and runs `package=fanotify profile=namespaces required=true` through the ordinary race/coverage harness. Each live fixture reexecutes in a private mount namespace without creating a user namespace, preserving the required initial-namespace privilege. It makes mount propagation private and uses only test-owned files and private tmpfs instances; no host files or mounts receive marks. Tests verify notification files, inode/mount/filesystem marks, permission responses and shutdown, iterator cleanup, deadlines, and concurrent close. Examples run in the same isolated fixtures. The `build-fanotify` CI matrix requires these operations on native amd64 and arm64; capabilities and successful namespace creation alone do not count as fanotify evidence.
@@ -295,7 +297,7 @@ Inside that VM, using its native architecture and the configured Go image:
 
 ```sh
 sudo timedatectl set-ntp false
-make verify-timerfd-container image=alexfalkowski/go:5.24 arch=amd64 clock_change=true
+make verify-timerfd-container image=alexfalkowski/go:5.28 arch=amd64 clock_change=true
 ```
 
 The explicit acknowledgment is required before Docker starts. The launcher runs dependency setup and `make verify-timerfd`, selecting only timerfd with the `clockchange` build tag, required prerequisites, vet, race detection, and reports. Missing clock-setting permission fails. The tagged suite includes typed epoll registration during forward/backward clock cancellation, ECANCELED reads without fabricated expirations, and readiness cleared after consumption. Cleanup restores wall time using monotonic elapsed time, but abrupt termination can prevent restoration; discard the VM afterwards.
@@ -345,7 +347,7 @@ command shown for [affinity](#affinity-verification). The clamp case needs
 On a disposable native Linux VM with rootful Docker, use the Go image from CI:
 
 ```sh
-make verify-sched-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-sched-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 CircleCI selects `kernel=7.0` on amd64 and arm64. With the Go tools and
@@ -371,7 +373,7 @@ target-lifetime errors. The different-UID check issues a read-only query.
 On a disposable native Linux VM with rootful Docker, run:
 
 ```sh
-make verify-rlimit-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-rlimit-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 With the Go tools and initial-user-namespace CAP_SYS_RESOURCE available in the
@@ -388,7 +390,7 @@ Run on a native Linux Docker host with `jq` available to build the container's
 seccomp allowlist from the pinned Moby profile:
 
 ```sh
-make verify-uring-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-uring-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 The launcher permits `io_uring_setup`, `io_uring_enter`, and
@@ -426,6 +428,10 @@ observe the blocked wait, collect both terminal completions, and verify
 descriptor cleanup after garbage collection.
 The poll scenarios use test-owned pipes to verify readiness without consuming
 data, hangup, linked cancellation, and descriptor lifetime through completion.
+A bounded storage worker completes a fixed write, cancels an armed poll, and
+collects both terminal completions. The test then checks that unregistering the
+file and buffer tables clears the kernel registrations and closing the queue
+releases its descriptors.
 A bounded child polls a readable pipe while worker creation is denied. It must
 receive a request ID and a cancellation completion when Linux exhausts its
 worker retries. An inline poll would report readiness immediately.
@@ -445,7 +451,7 @@ and merges both coverage profiles.
 
 ```sh
 make verify-perf arch=amd64
-make verify-perf-container image=alexfalkowski/go:5.27 arch=amd64
+make verify-perf-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
 The container installs dependencies before running the same required profile.
@@ -814,6 +820,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `sysvipc` System V semaphore sets | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required Docker IPC profile with private scenario namespaces | All ten semaphore cases passed with race detection, along with the System V and POSIX message queue suites. Seven prerequisite cases belonged to other profiles. Reports use `test/reports/e43-ipc-amd64-*`. |
 | `sysvipc` System V semaphore set baseline | Linux 7.0 / native amd64 and arm64 | Required Docker IPC profile with private scenario namespaces | Both IPC jobs and the coverage merge passed on `331c8c4`. [CircleCI pipeline 408](https://app.circleci.com/pipelines/github/alexfalkowski/go-linux/408/workflows/60e048cb-b60f-4bb9-bed8-d22fe303b6ec). |
 | `sysvipc` System V shared memory | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required Docker IPC profile with private scenario namespaces | All ten shared memory cases passed with race detection, along with both message queue suites and the semaphore suite. Seven prerequisite cases belonged to other profiles. Reports use `test/reports/e44-ipc-amd64-*`. |
+| `sysvipc` System V shared memory baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required Docker IPC profile with private scenario namespaces | Each job on `544a543` passed all 34 System V IPC and 32 POSIX message queue cases with race detection. Seven prerequisite cases belonged to other profiles. The coverage merge passed. [amd64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/6241), [arm64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/6255), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/6272). |
+| Storage and worker lifecycle composition | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required `file` package suite on ext4, nonroot io_uring and perf Docker suites, and private IPC Docker suite | The mapped segment example allocates, writes, synchronizes, detaches, and reopens the file. The io_uring worker observes cancellation and verifies kernel registration and descriptor cleanup. The perf example measures task time and page faults for a bounded workload. The System V worker exercises a marked segment across processes and verifies destruction on final detach. The selected scenarios pass with race detection. Reports use `test/reports/e45-file-amd64-*`, `e45-uring-amd64-*`, `e45-perf-amd64-*`, and `e45-ipc-amd64-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

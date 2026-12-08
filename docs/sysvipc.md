@@ -253,8 +253,8 @@ closed attachment returns nil from `Bytes` and `os.ErrClosed` from another
 
 The shared memory API covers ordinary creation, lookup, metadata, attachment,
 detachment, and removal. It excludes fixed-address placement, replacement
-mappings, executable mappings, huge-page creation, locking controls, and
-namespace-wide limits and enumeration. [Linux attachment semantics](https://man7.org/linux/man-pages/man2/shmat.2.html).
+mappings, executable mappings, huge-page creation, `SHM_NORESERVE`, locking
+controls, and namespace-wide limits and enumeration. [Linux 7.0 shared memory UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/shm.h), [Linux attachment semantics](https://man7.org/linux/man-pages/man2/shmat.2.html).
 
 Run the examples and cross-process tests through the required private
 namespace lane. See [IPC verification](verification.md#ipc-verification).
