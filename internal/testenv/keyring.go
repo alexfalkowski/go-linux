@@ -42,7 +42,7 @@ func keyringUnavailable(err error) bool {
 	switch call.Syscall {
 	case "keyctl join session keyring", "add_key":
 		return unavailable || errors.Is(call.Err, unix.EDQUOT)
-	case "keyctl search":
+	case "keyctl search", "request_key":
 		return unavailable
 	default:
 		return false
@@ -70,6 +70,13 @@ func probeKeyring() (err error) {
 	}
 	if found != key {
 		return errors.New("private keyring search returned a different key ID")
+	}
+	requested, err := keyring.Request(keyring.User, name, 0)
+	if err != nil {
+		return err
+	}
+	if requested != key {
+		return errors.New("private keyring request returned a different key ID")
 	}
 	return nil
 }

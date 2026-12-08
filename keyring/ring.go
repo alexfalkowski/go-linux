@@ -13,6 +13,15 @@ import (
 // [KeyID] gives access to the same object's metadata and lifecycle operations.
 type RingID int32
 
+// MoveMode controls how [RingID.Move] handles a matching destination link.
+type MoveMode uint32
+
+// MoveReplace allows a move to displace a key with the same type, domain tag, and description.
+const MoveReplace MoveMode = 0
+
+// MoveExclusive fails with EEXIST when a matching link exists in the destination.
+const MoveExclusive MoveMode = unix.KEYCTL_MOVE_EXCL
+
 // Scope selects a keyring relative to the calling OS thread's credentials.
 type Scope int32
 
@@ -133,4 +142,45 @@ func (ring RingID) Unlink(key KeyID) error {
 	}
 	_, err := unix.KeyctlInt(unix.KEYCTL_UNLINK, int(key), int(ring), 0, 0)
 	return os.NewSyscallError("keyctl unlink", err)
+}
+
+// Move atomically transfers a direct link from ring to destination. Coordinate
+// writers if the source link can be replaced between key selection and Move.
+// Kernels that check identity return ENOENT if key is still live but its
+// source link has been replaced.
+// The original Linux 7.0 implementation matched by type, domain tag, and
+// description and could remove the replacement and move the supplied key.
+//
+// It requires Write on both rings and Link on the key. Linux treats a move
+// within the same ring as a no-op after looking up the IDs. A failed move
+// leaves both rings' links intact.
+func (ring RingID) Move(key KeyID, destination RingID, mode MoveMode) error {
+	invalidMode := mode != MoveReplace && mode != MoveExclusive
+	if ring <= 0 || key <= 0 || destination <= 0 || invalidMode {
+		return os.ErrInvalid
+	}
+	_, err := unix.KeyctlInt(unix.KEYCTL_MOVE, int(key), int(ring), int(destination), int(mode))
+	return os.NewSyscallError("keyctl move", err)
+}
+
+// Clear removes all direct links from ring in one operation. The caller
+// needs Write permission. Other keyrings' links continue to retain their keys.
+func (ring RingID) Clear() error {
+	if ring <= 0 {
+		return os.ErrInvalid
+	}
+	_, err := unix.KeyctlInt(unix.KEYCTL_CLEAR, int(ring), 0, 0, 0)
+	return os.NewSyscallError("keyctl clear", err)
+}
+
+// RestrictLinks permanently prevents callers from adding links to ring.
+// Existing links stay in place and may be removed. Restrictions govern new
+// links. To protect existing payloads from updates, set key permissions too.
+// The operation requires SetAttr and returns EEXIST if already restricted.
+func (ring RingID) RestrictLinks() error {
+	if ring <= 0 {
+		return os.ErrInvalid
+	}
+	err := unix.KeyctlRestrictKeyring(int(ring), "", "")
+	return os.NewSyscallError("keyctl restrict keyring", err)
 }

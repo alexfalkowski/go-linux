@@ -69,7 +69,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=perf` | Select software counters, fixed groups, and sampling. Requires permitted userspace software events, group control, and a mappable sample ring. See [perf verification](#perf-verification). |
 | `profile=userfaultfd` | Select live user-mode missing, write-protect, and minor faults and mapping notifications on private anonymous or shmem mappings. See [userfaultfd verification](#userfaultfd-verification). |
 | `profile=userfaultfd-fork` | Select child handler tests with initial-user-namespace `CAP_SYS_PTRACE` and cgo. See [userfaultfd verification](#userfaultfd-verification). |
-| `profile=keyring` | Select live key operations in private sessions. Requires `CONFIG_KEYS`, permitted `add_key` and selected `keyctl` commands, and available key quota. See [keyring verification](#keyring-verification). |
+| `profile=keyring` | Select live key operations in private sessions. Requires `CONFIG_KEYS`, permitted `add_key`, null-callout `request_key`, selected `keyctl` commands, and available key quota. See [keyring verification](#keyring-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -541,16 +541,19 @@ UID check valid across Docker context changes. The suite runs with empty
 capability sets.
 The CI jobs first run `make verify-keyring-isolation image=<tag>` on rootful
 Docker to verify that an unremapped launch stops before setup.
-Its dedicated seccomp profile allows
-`add_key` and the lifecycle `keyctl` commands, with session joins limited to
-anonymous rings. The environment probe creates a private session on a locked
-thread and exercises add, search, and unlink before retiring that thread.
-Bounded test children create their own sessions and use synthetic payloads.
-The profile also runs the prerequisite tests. In optional runs, a policy
-denial during session creation, key addition, or search produces a skip, as
-does exhausted quota during the probe or a later fixture allocation. A skip
-in a fixture child is reported on the parent test. Required runs report these
-errors as failures. Cleanup errors fail either run.
+Its dedicated seccomp profile allows `add_key` and selected `keyctl` commands.
+It limits session joins to anonymous rings, `request_key` to a null callout
+and nonnegative destinations, and link restrictions to the deny-all mode.
+The environment probe creates a private session on a locked thread and
+exercises add, search, request, and unlink before retiring that thread.
+Bounded test children create sessions and use synthetic payloads to exercise
+credential lookup, destination permission checks, expiry, atomic move and
+conflict handling, link restriction, clearing, and kernel inspection.
+The profile also runs the prerequisite tests. In optional runs, policy denial
+during session creation, addition, search, or request produces a skip. Quota
+exhaustion during the probe or a later fixture allocation also produces a
+skip. A skip in a fixture child is reported on the parent test. Required runs
+report these errors as failures. Cleanup errors fail either run.
 The ordinary rootless profile runs argument validation and leaves these live
 scenarios unselected.
 
@@ -694,6 +697,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `userfaultfd` fork events | Go 1.27.4 / Linux 7.0.0-1016-aws / emulated amd64 and Linux 7.3.7-1-t2-resolute / native amd64 | Disposable guest with initial-user-namespace `CAP_SYS_PTRACE` and nonroot Docker with empty capability sets | All five fork scenarios passed with race detection in the guest, including child copy and zero, independent closure, deadline errors after close, and cleanup after failed adoption. The nonroot run verified `EPERM` at negotiation and descriptor cleanup. Reports use `test/reports/e37b-review-fork-guest-*` and `test/reports/e37b-review-userfaultfd-container-*`. |
 | `userfaultfd` fork events baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required nonroot and authorized fork Docker profiles | The standard profile passed 45 cases and the fork profile passed nine on each architecture for `8e0e21f`. Coverage merged all four partitions. [amd64 standard](https://circleci.com/gh/alexfalkowski/go-linux/4797), [arm64 standard](https://circleci.com/gh/alexfalkowski/go-linux/4803), [amd64 fork](https://circleci.com/gh/alexfalkowski/go-linux/4790), [arm64 fork](https://circleci.com/gh/alexfalkowski/go-linux/4813), [coverage](https://circleci.com/gh/alexfalkowski/go-linux/4815). |
 | `keyring` private worker credentials | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker profile with empty capability sets | Both runs passed all 10 cases with race detection. Coverage includes session inheritance, permission and ownership checks, concurrent payload updates and reads, link cleanup, revocation, and invalidation. Reports use `test/reports/e38-direct-*` and `test/reports/e38-container-*`. |
+| `keyring` private worker credentials baseline | Linux 7.0 / native amd64 and arm64 | Required nonroot Docker keyring profile on disposable VMs | Both jobs pass for `b58ab06`, along with the coverage merge and `wait-all`. [amd64](https://app.circleci.com/workflow/2ff8b1ae-3a26-44ef-ae12-3fd292d1f3ff/job/ce3ad68b-a2ce-4907-add7-48844d8b9f28), [arm64](https://app.circleci.com/workflow/2ff8b1ae-3a26-44ef-ae12-3fd292d1f3ff/job/a378141a-40e1-476c-8716-d37d0b5049bc), [coverage](https://app.circleci.com/workflow/2ff8b1ae-3a26-44ef-ae12-3fd292d1f3ff/job/cca02a06-290b-4200-98c2-f6d615c88063). |
+| `keyring` existing-key requests, expiry, and link controls | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker profile with empty capability sets | Both runs passed all 18 keyring cases with race detection, including request order and destination checks, expiry, move conflicts, link restriction, clearing, capability discovery and bit decoding, and the active security module's label. Reports use `test/reports/e39-review-direct-*` and `test/reports/e39-review-container-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

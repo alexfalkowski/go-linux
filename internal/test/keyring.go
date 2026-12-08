@@ -77,6 +77,16 @@ func RequireKeyQuota(t *testing.T, err error) {
 	require.NoError(t, err)
 }
 
+// RequireKeyLinkRestricted checks the deny-all restriction on a link or move.
+// Linux can charge link quota before checking the destination's restriction.
+func RequireKeyLinkRestricted(t *testing.T, err error) {
+	t.Helper()
+	if errors.Is(err, unix.EDQUOT) {
+		RequireKeyQuota(t, err)
+	}
+	require.ErrorIs(t, err, unix.EPERM)
+}
+
 // NativeSessionRing observes the session ring installed on the calling thread.
 func NativeSessionRing(t *testing.T) keyring.RingID {
 	t.Helper()
@@ -98,4 +108,16 @@ func NativeKeyringLinks(t *testing.T, ring keyring.RingID) []keyring.KeyID {
 		keys = append(keys, keyring.KeyID(binary.NativeEndian.Uint32(payload[offset:]))) //nolint:gosec // Preserve the Linux serial bit pattern.
 	}
 	return keys
+}
+
+// NativeKeySecurityLabel observes the running security module's label for key.
+func NativeKeySecurityLabel(t *testing.T, key keyring.KeyID) string {
+	t.Helper()
+	var buffer [4096]byte
+	length, err := unix.KeyctlBuffer(unix.KEYCTL_GET_SECURITY, int(key), buffer[:], 0)
+	require.NoError(t, err)
+	require.Positive(t, length)
+	require.LessOrEqual(t, length, len(buffer))
+	require.Zero(t, buffer[length-1])
+	return string(buffer[:length-1])
 }

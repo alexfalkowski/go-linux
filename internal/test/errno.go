@@ -79,6 +79,9 @@ const ErrNoData = syscall.ENODATA
 // ErrNoKey preserves Linux ENOKEY for missing or invalidated keys.
 const ErrNoKey = syscall.ENOKEY
 
+// ErrKeyExpired preserves Linux EKEYEXPIRED for expired keys.
+const ErrKeyExpired = syscall.EKEYEXPIRED
+
 // ErrKeyRevoked preserves Linux EKEYREVOKED for revoked keys.
 const ErrKeyRevoked = syscall.EKEYREVOKED
 

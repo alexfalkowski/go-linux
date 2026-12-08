@@ -14,7 +14,8 @@ import (
 )
 
 // In a dedicated worker, store synthetic bytes in a private session keyring.
-// The worker reads the payload, removes its link, and prints its length.
+// A matching thread or process key takes precedence. The worker checks
+// the returned ID before reading the payload and printing its length.
 //
 //	3
 func ExampleNewSession() {
@@ -23,15 +24,26 @@ func ExampleNewSession() {
 	if err != nil {
 		panic(err)
 	}
-	key, err := session.Add(keyring.User, "worker-token", []byte{1, 2, 3})
+	const description = "worker-token"
+	added, err := session.Add(keyring.User, description, []byte{1, 2, 3})
 	if err != nil {
 		panic(err)
+	}
+	defer func() {
+		if err := session.Unlink(added); err != nil {
+			panic(err)
+		}
+	}()
+
+	key, err := keyring.Request(keyring.User, description, 0)
+	if err != nil {
+		panic(err)
+	}
+	if key != added {
+		panic("request returned a different key")
 	}
 	payload, err := key.Read()
 	if err != nil {
-		panic(err)
-	}
-	if err := session.Unlink(key); err != nil {
 		panic(err)
 	}
 	fmt.Println(len(payload))
