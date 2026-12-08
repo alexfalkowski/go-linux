@@ -10,6 +10,48 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ParseEvents decodes a complete batch of native-endian [inotify(7)] records.
+// Empty input returns nil, nil. Truncated headers/names, missing name NULs, or
+// nonzero bytes after a name's first NUL return no events and an error matching
+// os.ErrInvalid. Unknown masks and signed watch IDs are preserved. Names are
+// copied, so the caller may reuse p after return. No record is buffered for a
+// later call; pass only the bytes returned by Read.
+//
+// [inotify(7)]: https://man7.org/linux/man-pages/man7/inotify.7.html
+func ParseEvents(p []byte) ([]Event, error) {
+	var events []Event
+	for len(p) != 0 {
+		if len(p) < unix.SizeofInotifyEvent {
+			return nil, &os.PathError{Op: "decode", Path: "inotify", Err: os.ErrInvalid}
+		}
+
+		length := binary.NativeEndian.Uint32(p[12:16])
+		if uint64(length) > uint64(len(p))-unix.SizeofInotifyEvent {
+			return nil, &os.PathError{Op: "decode", Path: "inotify", Err: os.ErrInvalid}
+		}
+
+		name := p[unix.SizeofInotifyEvent : unix.SizeofInotifyEvent+int(length)]
+		if len(name) != 0 {
+			end := bytes.IndexByte(name, 0)
+			terminated := end >= 0
+			validPadding := terminated && bytes.Count(name[end:], []byte{0}) == len(name)-end
+			if !validPadding {
+				return nil, &os.PathError{Op: "decode", Path: "inotify", Err: os.ErrInvalid}
+			}
+
+			name = name[:end]
+		}
+		events = append(events, Event{
+			Watch:  WatchID(int32(binary.NativeEndian.Uint32(p[:4]))), //nolint:gosec // Linux wd is signed, including -1 for overflow.
+			Mask:   Mask(binary.NativeEndian.Uint32(p[4:8])),
+			Cookie: binary.NativeEndian.Uint32(p[8:12]),
+			Name:   string(name),
+		})
+		p = p[unix.SizeofInotifyEvent+int(length):]
+	}
+	return events, nil
+}
+
 // Mask contains Linux IN_* event conditions or watch options. AddWatch rejects
 // unknown or output-only bits; ParseEvents preserves all returned bits.
 type Mask uint32
@@ -115,43 +157,4 @@ type Event struct {
 	// Cookie correlates MovedFrom and MovedTo; zero means no rename cookie.
 	// Partners can be absent, separated by other events, or in different reads.
 	Cookie uint32
-}
-
-// ParseEvents decodes a complete batch of native-endian [inotify(7)] records.
-// Empty input returns nil, nil. Truncated headers/names, missing name NULs, or
-// nonzero bytes after a name's first NUL return no events and an error matching
-// os.ErrInvalid. Unknown masks and signed watch IDs are preserved. Names are
-// copied, so the caller may reuse p after return. No record is buffered for a
-// later call; pass only the bytes returned by Read.
-//
-// [inotify(7)]: https://man7.org/linux/man-pages/man7/inotify.7.html
-func ParseEvents(p []byte) ([]Event, error) {
-	var events []Event
-	for len(p) != 0 {
-		if len(p) < unix.SizeofInotifyEvent {
-			return nil, &os.PathError{Op: "decode", Path: "inotify", Err: os.ErrInvalid}
-		}
-		length := binary.NativeEndian.Uint32(p[12:16])
-		if uint64(length) > uint64(len(p))-unix.SizeofInotifyEvent {
-			return nil, &os.PathError{Op: "decode", Path: "inotify", Err: os.ErrInvalid}
-		}
-		name := p[unix.SizeofInotifyEvent : unix.SizeofInotifyEvent+int(length)]
-		if len(name) != 0 {
-			end := bytes.IndexByte(name, 0)
-			terminated := end >= 0
-			validPadding := terminated && bytes.Count(name[end:], []byte{0}) == len(name)-end
-			if !validPadding {
-				return nil, &os.PathError{Op: "decode", Path: "inotify", Err: os.ErrInvalid}
-			}
-			name = name[:end]
-		}
-		events = append(events, Event{
-			Watch:  WatchID(int32(binary.NativeEndian.Uint32(p[:4]))), //nolint:gosec // Linux wd is signed, including -1 for overflow.
-			Mask:   Mask(binary.NativeEndian.Uint32(p[4:8])),
-			Cookie: binary.NativeEndian.Uint32(p[8:12]),
-			Name:   string(name),
-		})
-		p = p[unix.SizeofInotifyEvent+int(length):]
-	}
-	return events, nil
 }

@@ -50,6 +50,7 @@ func TestIOUringSetupDenialSkipsOnlyOptionalVerification(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.RecordChildCoverage(t)
 	test.LockThread()
 	filter := test.SeccompErrnoFilter(t, test.IOUringSetupSyscall, test.ErrPermissionDenied)
@@ -68,6 +69,7 @@ func TestIOUringRegistrationDenialLeavesOrdinaryCoverageAvailable(t *testing.T) 
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	test.LockThread()
 	test.RefuseIOUringRegister(t)
 
@@ -76,17 +78,20 @@ func TestIOUringRegistrationDenialLeavesOrdinaryCoverageAvailable(t *testing.T) 
 	require.Empty(t, ordinary.Skip)
 	require.Equal(t, "available", ordinary.IOUringProbe)
 
-	optional, err := testenv.Check(testenv.Options{Profile: "uring", IOUringCoverage: testenv.IncludeFixedIO})
-	require.NoError(t, err)
-	require.Contains(t, optional.Skip, "io_uring_register")
-
-	optional, err = testenv.Check(testenv.Options{Profile: "uring", IOUringCoverage: testenv.CancellationIO})
-	require.NoError(t, err)
-	require.Contains(t, optional.Skip, "io_uring_register")
-
-	optional, err = testenv.Check(testenv.Options{Profile: "uring", IOUringCoverage: testenv.EventFDIO})
-	require.NoError(t, err)
-	require.Contains(t, optional.Skip, "io_uring_register")
+	// Run on the thread that installed the filter. Each Check starts its
+	// probe child synchronously so the child inherits that thread's filter.
+	for _, scenario := range []struct {
+		name     string
+		coverage testenv.IOUringCoverage
+	}{
+		{name: "fixed I/O", coverage: testenv.IncludeFixedIO},
+		{name: "cancellation", coverage: testenv.CancellationIO},
+		{name: "eventfd", coverage: testenv.EventFDIO},
+	} {
+		optional, err := testenv.Check(testenv.Options{Profile: "uring", IOUringCoverage: scenario.coverage})
+		require.NoError(t, err, "%s", scenario.name)
+		require.Contains(t, optional.Skip, "io_uring_register", "%s", scenario.name)
+	}
 
 	required, err := testenv.Check(testenv.Options{Profile: "uring", Prerequisites: testenv.FailUnavailable})
 	require.ErrorIs(t, err, test.ErrPermissionDenied)
@@ -113,7 +118,11 @@ func TestDiscoveryIdentifiesTheRunningProcess(t *testing.T) {
 	report, err := testenv.Check(testenv.Options{})
 	require.NoError(t, err)
 
-	for _, scenario := range []struct{ name, got, want string }{
+	for _, scenario := range []struct {
+		name string
+		got  string
+		want string
+	}{
 		{name: "Go version", got: report.Go, want: runtime.Version()},
 		{name: "architecture", got: report.Architecture, want: runtime.GOARCH},
 		{name: "user ID", got: strconv.Itoa(report.UID), want: strconv.Itoa(os.Getuid())},
@@ -128,7 +137,10 @@ func TestDiscoveryReportsKernelAndCapabilityPrerequisites(t *testing.T) {
 	report, err := testenv.Check(testenv.Options{})
 	require.NoError(t, err)
 
-	for _, scenario := range []struct{ name, value string }{
+	for _, scenario := range []struct {
+		name  string
+		value string
+	}{
 		{name: "kernel release", value: report.Kernel},
 		{name: "machine architecture", value: report.Machine},
 		{name: "effective capabilities", value: report.Status["CapEff"]},
@@ -181,6 +193,7 @@ func TestSchedulingProfileRejectsCapabilitiesInAChildUserNamespace(t *testing.T)
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	sets, err := capability.Current()
 	require.NoError(t, err)
 	require.NotZero(t, sets.Effective&capability.SysNice, "the child must hold CAP_SYS_NICE in its user namespace")

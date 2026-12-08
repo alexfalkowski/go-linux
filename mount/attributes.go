@@ -10,6 +10,22 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// SetPropagation changes propagation at the mount root resolved by path.
+// Pass exactly one of Shared, Slave, Private, or Unbindable. MountTree also
+// changes its child mounts. A Slave request can leave a mount private if there
+// is no master. Linux applies its propagation rules to peer and master groups.
+//
+// A nil dir selects the current working directory. An empty path selects dir
+// itself and requires a nonnil dir. Nonempty paths follow kernel symlink and
+// automount defaults. The operation borrows dir and preserves Linux errno.
+func SetPropagation(dir *os.File, path string, propagation Propagation, scope AttributeScope) error {
+	if !validPropagation(propagation) {
+		return &os.PathError{Op: "mount_setattr", Path: path, Err: os.ErrInvalid}
+	}
+
+	return setMountAttributes(dir, path, path, scope, &unix.MountAttr{Propagation: uint64(propagation)})
+}
+
 // AtimeMode selects a per-mount access-time policy.
 type AtimeMode uint8
 
@@ -80,37 +96,14 @@ func (h *Handle) SetAtime(change AtimeChange) error {
 	return h.setAttributes(change.Scope, &attr)
 }
 
-// SetPropagation changes propagation at the mount root resolved by path.
-// Pass exactly one of Shared, Slave, Private, or Unbindable. MountTree also
-// changes its child mounts. A Slave request can leave a mount private if there
-// is no master. Linux applies its propagation rules to peer and master groups.
-//
-// A nil dir selects the current working directory. An empty path selects dir
-// itself and requires a nonnil dir. Nonempty paths follow kernel symlink and
-// automount defaults. The operation borrows dir and preserves Linux errno.
-func SetPropagation(dir *os.File, path string, propagation Propagation, scope AttributeScope) error {
-	if !validPropagation(propagation) {
-		return &os.PathError{Op: "mount_setattr", Path: path, Err: os.ErrInvalid}
-	}
-	return setMountAttributes(dir, path, path, scope, &unix.MountAttr{Propagation: uint64(propagation)})
-}
-
 // SetPropagation changes this mount's propagation. It accepts the same modes
 // and scopes as SetPropagation and uses the existing mount reference.
 func (h *Handle) SetPropagation(propagation Propagation, scope AttributeScope) error {
 	if !validPropagation(propagation) {
 		return &os.PathError{Op: "mount_setattr", Path: "mount", Err: os.ErrInvalid}
 	}
-	return h.setAttributes(scope, &unix.MountAttr{Propagation: uint64(propagation)})
-}
 
-func validPropagation(propagation Propagation) bool {
-	switch propagation {
-	case Shared, Slave, Private, Unbindable:
-		return true
-	default:
-		return false
-	}
+	return h.setAttributes(scope, &unix.MountAttr{Propagation: uint64(propagation)})
 }
 
 // SetIDMap applies a user namespace's UID and GID mappings to a detached mount
@@ -136,6 +129,7 @@ func (h *Handle) SetIDMap(user *namespace.Handle, scope AttributeScope) error {
 			if kind != unix.CLONE_NEWUSER {
 				return os.ErrInvalid
 			}
+
 			attr := unix.MountAttr{
 				Attr_set:  unix.MOUNT_ATTR_IDMAP,
 				Userns_fd: uint64(userFD), //nolint:gosec // The protected descriptor is nonnegative.
@@ -149,12 +143,22 @@ func (h *Handle) setAttributes(scope AttributeScope, attr *unix.MountAttr) error
 	return setMountAttributes(h.file, "", "mount", scope, attr)
 }
 
+func validPropagation(propagation Propagation) bool {
+	switch propagation {
+	case Shared, Slave, Private, Unbindable:
+		return true
+	default:
+		return false
+	}
+}
+
 func setMountAttributes(dir *os.File, path, target string, scope AttributeScope, attr *unix.MountAttr) error {
 	const op = "mount_setattr"
 	missingDirectory := path == "" && dir == nil
 	if missingDirectory || scope > MountTree {
 		return &os.PathError{Op: op, Path: target, Err: os.ErrInvalid}
 	}
+
 	flags := mountAttributeFlags(path, scope)
 	return directoryControl(dir, op, target, func(fd int) error {
 		return unix.MountSetattr(fd, path, flags, attr)

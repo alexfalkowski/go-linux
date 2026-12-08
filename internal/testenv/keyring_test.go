@@ -60,6 +60,7 @@ func TestKeyringAddDenialSkipsOnlyOptionalVerification(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	// The probe creates its private session on a separate OS thread.
 	filter := test.SeccompErrnoFilter(t, test.AddKeySyscall, test.ErrOperationNotPermitted)
 	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.AllThreads, Privileges: seccomp.SetNoNewPrivileges}))
@@ -86,6 +87,7 @@ func TestKeyringSessionQuotaSkipsOnlyOptionalVerification(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	filter := test.SeccompErrnoFilter(t, test.KeyctlSyscall, test.ErrQuotaExceeded)
 	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.AllThreads, Privileges: seccomp.SetNoNewPrivileges}))
 

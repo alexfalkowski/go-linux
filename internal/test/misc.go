@@ -41,6 +41,7 @@ func MiscSEVWorkload(t *testing.T) {
 	if os.Args[len(os.Args)-1] != "misc-sev-workload" {
 		return
 	}
+
 	input := bufio.NewReader(os.Stdin)
 	_, err := os.Stdout.Write([]byte{1})
 	require.NoError(t, err)
@@ -85,6 +86,9 @@ func createSEVVM(t *testing.T, device int) error {
 	if errno != 0 {
 		return errors.Join(errno, unix.Close(fd))
 	}
-	t.Cleanup(func() { require.NoError(t, unix.Close(fd)) })
+
+	t.Cleanup(func() {
+		require.NoError(t, unix.Close(fd))
+	})
 	return nil
 }

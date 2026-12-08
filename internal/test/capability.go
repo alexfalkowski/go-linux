@@ -44,6 +44,7 @@ func CapabilityStatus(t *testing.T) map[string]capability.Set {
 		if len(fields) != 2 || !strings.HasPrefix(fields[0], "Cap") {
 			continue
 		}
+
 		value, err := strconv.ParseUint(fields[1], 16, 64)
 		require.NoError(t, err)
 		sets[strings.TrimSuffix(fields[0], ":")] = capability.Set(value)

@@ -9,16 +9,24 @@ import (
 	"unsafe"
 )
 
-// Owner embeds the internal layout without adding methods to the public owner.
-type Owner struct{ layout Layout }
+// Of returns an owner's layout for use by its native range operations.
+func Of(owner interface{ mappingLayout() *Layout }) *Layout {
+	return owner.mappingLayout()
+}
 
 // NewOwner records the initial mapping before it is published to callers.
-func NewOwner(data []byte) Owner { return Owner{layout: Layout{data: data}} }
+func NewOwner(data []byte) Owner {
+	return Owner{layout: Layout{data: data}}
+}
 
-func (o *Owner) mappingLayout() *Layout { return &o.layout }
+// Owner embeds the internal layout without adding methods to the public owner.
+type Owner struct {
+	layout Layout
+}
 
-// Of returns an owner's layout for use by its native range operations.
-func Of(owner interface{ mappingLayout() *Layout }) *Layout { return owner.mappingLayout() }
+func (o *Owner) mappingLayout() *Layout {
+	return &o.layout
+}
 
 // Layout serializes changes to the owner's address and size with range ioctls.
 // Reading a range and forgetting it are independent of the layout lock so a
@@ -33,38 +41,8 @@ type Layout struct {
 
 // Bytes returns the current view. Callers hold the layout lock or the region
 // mutex. The owner holds both when changing the view.
-func (l *Layout) Bytes() []byte { return l.data }
-
-// MovePolicy describes whether a tracked range follows relocation.
-type MovePolicy uint8
-
-// DropOnMove ends tracking when the mapping moves.
-const DropOnMove MovePolicy = 0
-
-// FollowMove keeps tracking at the new address when the mapping moves.
-const FollowMove MovePolicy = 1
-
-// Range tracks the surviving part of a registered range. Its bounds are an
-// atomic snapshot so notification reads can proceed during a layout change.
-type Range struct {
-	bounds  atomic.Pointer[bounds]
-	eventMu *sync.Mutex
-	move    MovePolicy
-}
-
-type bounds struct {
-	start, length uint64
-	changing      bool
-}
-
-// Bounds returns the last published address and length. While a change is in
-// progress, stable is false and those addresses may already have been reused.
-// A zero length means the range was unmapped or its registration was lost.
-func (r *Range) Bounds() (start, length uint64, stable bool) {
-	if current := r.bounds.Load(); current != nil {
-		return current.start, current.length, !current.changing
-	}
-	return 0, 0, true
+func (l *Layout) Bytes() []byte {
+	return l.data
 }
 
 // BeginChange marks the layout unavailable for resolving event addresses.
@@ -73,6 +51,7 @@ func (r *Range) Bounds() (start, length uint64, stable bool) {
 func (l *Layout) BeginChange() {
 	l.rangesMu.Lock()
 	defer l.rangesMu.Unlock()
+
 	for r := range l.ranges {
 		r.eventMu.Lock()
 		start, length, _ := r.Bounds()
@@ -86,6 +65,7 @@ func (l *Layout) BeginChange() {
 func (l *Layout) Track(start, length uint64, move MovePolicy, eventMu *sync.Mutex) *Range {
 	r := &Range{move: move, eventMu: eventMu}
 	r.bounds.Store(&bounds{start: start, length: length})
+
 	l.rangesMu.Lock()
 	if l.ranges == nil {
 		l.ranges = make(map[*Range]struct{})
@@ -107,17 +87,20 @@ func (l *Layout) Forget(r *Range) {
 func (l *Layout) EndChange(current []byte) {
 	previous := l.data
 	l.data = current
+
 	l.rangesMu.Lock()
 	defer l.rangesMu.Unlock()
 	if len(l.ranges) == 0 {
 		return
 	}
+
 	page := uint64(os.Getpagesize()) //nolint:gosec // The system page size is positive.
 	oldStart := uint64(uintptr(unsafe.Pointer(unsafe.SliceData(previous))))
 	newStart := uint64(uintptr(unsafe.Pointer(unsafe.SliceData(current))))
 	oldSize := (uint64(len(previous)) + page - 1) / page * page
 	newSize := (uint64(len(current)) + page - 1) / page * page
 	moved := oldStart != newStart
+
 	for r := range l.ranges {
 		start, length, _ := r.Bounds()
 		offset := start - oldStart
@@ -133,4 +116,36 @@ func (l *Layout) EndChange(current []byte) {
 		}
 		r.bounds.Store(&bounds{start: newStart + offset, length: length})
 	}
+}
+
+// MovePolicy describes whether a tracked range follows relocation.
+type MovePolicy uint8
+
+// DropOnMove ends tracking when the mapping moves.
+const DropOnMove MovePolicy = 0
+
+// FollowMove keeps tracking at the new address when the mapping moves.
+const FollowMove MovePolicy = 1
+
+// Range tracks the surviving part of a registered range. Its bounds are an
+// atomic snapshot so notification reads can proceed during a layout change.
+type Range struct {
+	bounds  atomic.Pointer[bounds]
+	eventMu *sync.Mutex
+	move    MovePolicy
+}
+
+// Bounds returns the last published address and length. While a change is in
+// progress, stable is false and those addresses may already have been reused.
+// A zero length means the range was unmapped or its registration was lost.
+func (r *Range) Bounds() (start, length uint64, stable bool) {
+	if current := r.bounds.Load(); current != nil {
+		return current.start, current.length, !current.changing
+	}
+	return 0, 0, true
+}
+
+type bounds struct {
+	start, length uint64
+	changing      bool
 }

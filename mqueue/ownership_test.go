@@ -109,34 +109,65 @@ func TestZeroNotificationOwnsNothing(t *testing.T) {
 }
 
 func TestRejectsMalformedNames(t *testing.T) {
-	for _, name := range []string{"", "without-slash", "/", "/.", "/..", "/nested/name", "/embedded\x00nul"} {
-		t.Run(name, func(t *testing.T) {
-			queue, err := mqueue.New(name, mqueue.CreateOptions{})
-			require.ErrorIs(t, err, os.ErrInvalid)
-			require.Nil(t, queue)
-			queue, err = mqueue.Open(name, mqueue.OpenOptions{})
-			require.ErrorIs(t, err, os.ErrInvalid)
-			require.Nil(t, queue)
-			require.ErrorIs(t, mqueue.Unlink(name), os.ErrInvalid)
+	for _, scenario := range []struct {
+		name  string
+		queue string
+	}{
+		{name: "empty"},
+		{name: "missing leading slash", queue: "without-slash"},
+		{name: "slash only", queue: "/"},
+		{name: "dot", queue: "/."},
+		{name: "parent directory component", queue: "/.."},
+		{name: "nested path", queue: "/nested/name"},
+		{name: "embedded NUL", queue: "/embedded\x00nul"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			queue, err := mqueue.New(scenario.queue, mqueue.CreateOptions{})
+			test.NoResource(t, queue, err, os.ErrInvalid)
+
+			queue, err = mqueue.Open(scenario.queue, mqueue.OpenOptions{})
+			test.NoResource(t, queue, err, os.ErrInvalid)
+
+			require.ErrorIs(t, mqueue.Unlink(scenario.queue), os.ErrInvalid)
 		})
 	}
 }
 
-func TestRejectsInvalidOptions(t *testing.T) {
+func TestOpenRejectsInvalidOptions(t *testing.T) {
 	name := queueName()
-	queue, err := mqueue.Open(name, mqueue.OpenOptions{Access: mqueue.Access(255)})
-	require.ErrorIs(t, err, os.ErrInvalid)
-	require.Nil(t, queue)
-	queue, err = mqueue.Open(name, mqueue.OpenOptions{Blocking: mqueue.BlockingMode(255)})
-	require.ErrorIs(t, err, os.ErrInvalid)
-	require.Nil(t, queue)
-	queue, err = mqueue.New(name, mqueue.CreateOptions{Permissions: os.ModeSymlink})
-	require.ErrorIs(t, err, os.ErrInvalid)
-	require.Nil(t, queue)
-	queue, err = mqueue.New(name, mqueue.CreateOptions{Limits: mqueue.Limits{MaxMessages: 1}})
-	require.ErrorIs(t, err, os.ErrInvalid)
-	require.Nil(t, queue)
+	for _, scenario := range []struct {
+		name    string
+		options mqueue.OpenOptions
+	}{
+		{name: "unknown access", options: mqueue.OpenOptions{Access: mqueue.Access(255)}},
+		{name: "unknown blocking mode", options: mqueue.OpenOptions{Blocking: mqueue.BlockingMode(255)}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			queue, err := mqueue.Open(name, scenario.options)
+			test.NoResource(t, queue, err, os.ErrInvalid)
+		})
+	}
+}
+
+func TestNewRejectsInvalidOptions(t *testing.T) {
+	name := queueName()
+	for _, scenario := range []struct {
+		name    string
+		options mqueue.CreateOptions
+	}{
+		{name: "non-permission mode bits", options: mqueue.CreateOptions{Permissions: os.ModeSymlink}},
+		{name: "incomplete limits", options: mqueue.CreateOptions{Limits: mqueue.Limits{MaxMessages: 1}}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			queue, err := mqueue.New(name, scenario.options)
+			test.NoResource(t, queue, err, os.ErrInvalid)
+		})
+	}
+}
+
+func TestSetBlockingRejectsUnknownMode(t *testing.T) {
 	var zero mqueue.Queue
-	_, err = zero.SetBlocking(mqueue.BlockingMode(255))
+
+	_, err := zero.SetBlocking(mqueue.BlockingMode(255))
 	require.ErrorIs(t, err, os.ErrInvalid)
 }

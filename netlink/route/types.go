@@ -130,6 +130,7 @@ func parseByte[T ~uint8](data []byte) (T, error) {
 	if len(data) != 1 {
 		return 0, netlink.ErrMalformed
 	}
+
 	return T(data[0]), nil
 }
 
@@ -154,6 +155,7 @@ func nativeAttributes(data []byte, known ...uint16) ([]netlink.Attribute, error)
 			if seen[id] || attribute.Type&netlink.NetworkByteOrder != 0 {
 				return nil, netlink.ErrMalformed
 			}
+
 			seen[id] = true
 		}
 	}
@@ -168,6 +170,7 @@ func appendAttributes(header []byte, attributes []netlink.Attribute) ([]byte, er
 	if len(data) > math.MaxInt-len(header) {
 		return nil, os.ErrInvalid
 	}
+
 	return append(header, data...), nil
 }
 
@@ -179,6 +182,7 @@ func parseMessages[T any](messages []netlink.Message, parse func(netlink.Message
 		if err != nil {
 			return nil, err
 		}
+
 		records = append(records, record)
 	}
 	return records, nil

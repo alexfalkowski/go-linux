@@ -37,6 +37,7 @@ func (g *Group) Events() (Event, error) {
 	if err != nil {
 		return Event{}, err
 	}
+
 	return ParseEvents(data)
 }
 
@@ -78,6 +79,7 @@ func (g *Group) WatchEvents() (*EventWatcher, error) {
 		file.Close()
 		return nil, eventFileError(err)
 	}
+
 	return &EventWatcher{watcher: watcher, file: file}, nil
 }
 
@@ -122,6 +124,7 @@ func (w *EventWatcher) Read() (Event, error) {
 	if err != nil {
 		return Event{}, eventFileError(err)
 	}
+
 	return ParseEvents(data)
 }
 
@@ -148,6 +151,7 @@ func (w *EventWatcher) SetReadDeadline(deadline time.Time) error {
 	if w.watcher == nil {
 		return os.ErrInvalid
 	}
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -163,6 +167,7 @@ func (w *EventWatcher) Close() error {
 	if w.watcher == nil {
 		return os.ErrInvalid
 	}
+
 	return errors.Join(w.watcher.Close(), w.file.Close())
 }
 

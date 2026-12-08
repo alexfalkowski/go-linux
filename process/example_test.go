@@ -24,7 +24,9 @@ func ExampleWait() {
 	if err != nil {
 		panic(err)
 	}
-	defer func() { _ = child.Release() }()
+	defer func() {
+		_ = child.Release()
+	}()
 
 	exit, err := process.Wait()
 	if err != nil {

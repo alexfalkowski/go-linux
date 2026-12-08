@@ -87,23 +87,6 @@ func StartWithInput(t *testing.T, command *exec.Cmd) io.WriteCloser {
 	return input
 }
 
-// startWithInput lets a fixture classify startup errors before using the child.
-func startWithInput(t *testing.T, command *exec.Cmd) (io.WriteCloser, error) {
-	t.Helper()
-
-	input, err := command.StdinPipe()
-	require.NoError(t, err)
-	if err := command.Start(); err != nil {
-		return nil, err
-	}
-	t.Cleanup(func() {
-		_ = command.Process.Kill()
-		_ = command.Wait()
-		_ = command.Process.Release()
-	})
-	return input, nil
-}
-
 // CaptureCommand starts a command with bounded, combined stdout/stderr capture.
 // The caller may consume a handshake before reading the remaining output.
 func CaptureCommand(t *testing.T, command *exec.Cmd) *os.File {
@@ -208,4 +191,22 @@ func ProcessChild(t *testing.T) {
 	require.NoError(t, err)
 
 	os.Exit(int(code[0]))
+}
+
+// startWithInput lets a fixture classify startup errors before using the child.
+func startWithInput(t *testing.T, command *exec.Cmd) (io.WriteCloser, error) {
+	t.Helper()
+
+	input, err := command.StdinPipe()
+	require.NoError(t, err)
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
+
+	t.Cleanup(func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		_ = command.Process.Release()
+	})
+	return input, nil
 }

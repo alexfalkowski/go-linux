@@ -144,6 +144,7 @@ func TestLinkedStagingFailureDiscardsPreparedRequests(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 2, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	closedFile := test.TempFile(t, 0)
@@ -166,6 +167,7 @@ func TestRefusedLinkedSubmissionLeavesQueueReusable(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 2, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	before := test.Descriptors(t)
@@ -192,6 +194,7 @@ func TestLinkedWriteRetainsItsBufferAndFileThroughCompletion(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 2, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	path := file.Name()

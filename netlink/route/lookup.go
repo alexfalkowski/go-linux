@@ -39,6 +39,55 @@ type RouteQuery struct {
 	TOS uint8
 }
 
+func (q RouteQuery) validate(family Family) error {
+	invalidDestination := !validIP(q.Destination, family)
+	invalidSource := !validOptionalIP(q.Source, family)
+	if invalidDestination || invalidSource || !q.validInterfaces() {
+		return os.ErrInvalid
+	}
+
+	hasPorts := q.SourcePort != 0 || q.DestinationPort != 0
+	portProtocol := q.IPProtocol == unix.IPPROTO_TCP || q.IPProtocol == unix.IPPROTO_UDP
+	if hasPorts && !portProtocol {
+		return os.ErrInvalid
+	}
+	return nil
+}
+
+func (q RouteQuery) validInterfaces() bool {
+	conflictingInterfaces := q.InputIndex != 0 && q.OutputIndex != 0
+	return !conflictingInterfaces && validOptionalIndex(q.InputIndex) && validOptionalIndex(q.OutputIndex)
+}
+
+func (q RouteQuery) attributes() []netlink.Attribute {
+	attributes := []netlink.Attribute{{Type: unix.RTA_DST, Data: q.Destination.AsSlice()}}
+	if q.Source.IsValid() {
+		attributes = append(attributes, netlink.Attribute{Type: unix.RTA_SRC, Data: q.Source.AsSlice()})
+	}
+	if q.InputIndex != 0 {
+		attributes = append(attributes, scalar(unix.RTA_IIF, uint32(q.InputIndex))) //nolint:gosec // Validated positive s32 index.
+	}
+	if q.OutputIndex != 0 {
+		attributes = append(attributes, scalar(unix.RTA_OIF, uint32(q.OutputIndex))) //nolint:gosec // Validated positive s32 index.
+	}
+	if q.Mark != 0 {
+		attributes = append(attributes, scalar(unix.RTA_MARK, q.Mark))
+	}
+	if q.UID != nil {
+		attributes = append(attributes, scalar(unix.RTA_UID, *q.UID))
+	}
+	if q.IPProtocol != 0 {
+		attributes = append(attributes, netlink.Attribute{Type: unix.RTA_IP_PROTO, Data: []byte{q.IPProtocol}})
+	}
+	if q.SourcePort != 0 {
+		attributes = append(attributes, netlink.Attribute{Type: unix.RTA_SPORT, Data: binary.BigEndian.AppendUint16(nil, q.SourcePort)})
+	}
+	if q.DestinationPort != 0 {
+		attributes = append(attributes, netlink.Attribute{Type: unix.RTA_DPORT, Data: binary.BigEndian.AppendUint16(nil, q.DestinationPort)})
+	}
+	return attributes
+}
+
 // RouteLookup is the resolved path for one flow. It contains the kernel's
 // selected interface and next gateway, with no installed-route prefix identity.
 type RouteLookup struct {
@@ -77,6 +126,7 @@ func (c *Conn) LookupRoute(query RouteQuery) (RouteLookup, error) {
 	if err != nil {
 		return RouteLookup{}, err
 	}
+
 	gateway := record.Gateway
 	if paths.Via.IsValid() {
 		gateway = paths.Via
@@ -127,54 +177,6 @@ func (c *Conn) lookupRoute(query RouteQuery, mode routeReplyMode) (Route, error)
 	if len(reply.Data) > 0 && Family(reply.Data[0]) != family {
 		return Route{}, netlink.ErrUnexpectedReply
 	}
+
 	return parseRoute(reply, mode)
-}
-
-func (q RouteQuery) validate(family Family) error {
-	invalidDestination := !validIP(q.Destination, family)
-	invalidSource := !validOptionalIP(q.Source, family)
-	if invalidDestination || invalidSource || !q.validInterfaces() {
-		return os.ErrInvalid
-	}
-
-	hasPorts := q.SourcePort != 0 || q.DestinationPort != 0
-	portProtocol := q.IPProtocol == unix.IPPROTO_TCP || q.IPProtocol == unix.IPPROTO_UDP
-	if hasPorts && !portProtocol {
-		return os.ErrInvalid
-	}
-	return nil
-}
-
-func (q RouteQuery) validInterfaces() bool {
-	conflictingInterfaces := q.InputIndex != 0 && q.OutputIndex != 0
-	return !conflictingInterfaces && validOptionalIndex(q.InputIndex) && validOptionalIndex(q.OutputIndex)
-}
-
-func (q RouteQuery) attributes() []netlink.Attribute {
-	attributes := []netlink.Attribute{{Type: unix.RTA_DST, Data: q.Destination.AsSlice()}}
-	if q.Source.IsValid() {
-		attributes = append(attributes, netlink.Attribute{Type: unix.RTA_SRC, Data: q.Source.AsSlice()})
-	}
-	if q.InputIndex != 0 {
-		attributes = append(attributes, scalar(unix.RTA_IIF, uint32(q.InputIndex))) //nolint:gosec // Validated positive s32 index.
-	}
-	if q.OutputIndex != 0 {
-		attributes = append(attributes, scalar(unix.RTA_OIF, uint32(q.OutputIndex))) //nolint:gosec // Validated positive s32 index.
-	}
-	if q.Mark != 0 {
-		attributes = append(attributes, scalar(unix.RTA_MARK, q.Mark))
-	}
-	if q.UID != nil {
-		attributes = append(attributes, scalar(unix.RTA_UID, *q.UID))
-	}
-	if q.IPProtocol != 0 {
-		attributes = append(attributes, netlink.Attribute{Type: unix.RTA_IP_PROTO, Data: []byte{q.IPProtocol}})
-	}
-	if q.SourcePort != 0 {
-		attributes = append(attributes, netlink.Attribute{Type: unix.RTA_SPORT, Data: binary.BigEndian.AppendUint16(nil, q.SourcePort)})
-	}
-	if q.DestinationPort != 0 {
-		attributes = append(attributes, netlink.Attribute{Type: unix.RTA_DPORT, Data: binary.BigEndian.AppendUint16(nil, q.DestinationPort)})
-	}
-	return attributes
 }

@@ -33,6 +33,7 @@ func TestSetSchedulingAppliesBatchAndIdle(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	thread := test.LockThread()
 	require.NoError(t, sched.SetScheduling(sched.Attributes{
 		Policy: sched.Batch, Nice: lowestPriorityNice, Size: sched.AttributesV0,
@@ -52,6 +53,7 @@ func TestSetThreadSchedulingChangesOnlyTarget(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	target := sched.ThreadID(test.LockThread())
 
 	test.LockedThread(t, func() {
@@ -73,6 +75,7 @@ func TestSetSchedulingAppliesAndResetsUtilizationClamps(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	initial, err := sched.Scheduling()
 	require.NoError(t, err)
@@ -113,6 +116,7 @@ func TestSchedulingInheritsNormalNiceAndClearsResetOnFork(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	require.NoError(t, sched.SetScheduling(sched.Attributes{Nice: lowestPriorityNice, Flags: sched.ResetOnFork}))
 	parent, err := sched.Scheduling()
@@ -129,6 +133,7 @@ func TestSchedulingPreservesKernelDenial(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	thread := test.LockThread()
 	require.NoError(t, capability.SetCurrent(capability.Sets{}))
 	before := test.ThreadSchedulingPolicy(t, thread)
@@ -189,6 +194,7 @@ func TestSetSchedulingAppliesRealtimePriority(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	test.LimitRealtimeCPU(t)
 	thread := test.LockThread()
 
@@ -211,6 +217,7 @@ func TestSetSchedulingReservesDeadlineBudget(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	test.LimitRealtimeCPU(t)
 	thread := test.LockThread()
 	want := sched.Attributes{

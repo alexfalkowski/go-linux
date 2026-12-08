@@ -287,6 +287,7 @@ func TestOpenWithoutAvailableDescriptors(t *testing.T) {
 		require.NoError(t, err, "%s", output)
 		return
 	}
+
 	release := test.ExhaustDescriptors(t)
 
 	handle, err := namespace.Current(namespace.Network)
@@ -307,6 +308,7 @@ func TestOpenRejectsFIFOWithoutBlocking(t *testing.T) {
 		require.NoError(t, err, "%s", output)
 		return
 	}
+
 	before := test.DescriptorCount(t)
 
 	handle, err := namespace.Open(os.Args[len(os.Args)-1])

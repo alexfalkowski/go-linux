@@ -43,18 +43,9 @@ type TimeoutInstant struct {
 	Clock TimeoutClock
 }
 
-// SubmitTimeout submits a one-shot timer with a nonnegative delay. Its
-// completion reports ETIME on expiry. A zero delay expires immediately.
-// Use [Queue.SubmitCancel] to cancel a pending timer by ID.
-func (q *Queue) SubmitTimeout(delay time.Duration, clock TimeoutClock) (RequestID, error) {
-	return q.submitOperation(TimeoutAfter(delay, clock))
-}
-
-// SubmitTimeoutAt submits a one-shot timer at an absolute deadline. Its
-// completion and cancellation follow [Queue.SubmitTimeout]. The timestamp
-// must fit in nonnegative signed 64-bit nanoseconds.
-func (q *Queue) SubmitTimeoutAt(deadline TimeoutInstant) (RequestID, error) {
-	return q.submitOperation(TimeoutAt(deadline))
+type kernelTimespec struct {
+	seconds     int64
+	nanoseconds int64
 }
 
 // TimeoutAfter describes a timer with the contract of [Queue.SubmitTimeout].
@@ -85,37 +76,18 @@ func LinkTimeoutAt(deadline TimeoutInstant) Operation {
 	return absoluteTimeout(opLinkTimeout, deadline)
 }
 
-func relativeTimeout(opcode uint8, delay time.Duration, clock TimeoutClock) Operation {
-	return Operation{prepare: func(q *Queue, _ int) (submission, error) {
-		if delay < 0 {
-			return submission{}, os.ErrInvalid
-		}
-		ts := timeoutTimespec(delay)
-		return q.prepareTimeout(opcode, ts, clock, 0)
-	}}
+// SubmitTimeout submits a one-shot timer with a nonnegative delay. Its
+// completion reports ETIME on expiry. A zero delay expires immediately.
+// Use [Queue.SubmitCancel] to cancel a pending timer by ID.
+func (q *Queue) SubmitTimeout(delay time.Duration, clock TimeoutClock) (RequestID, error) {
+	return q.submitOperation(TimeoutAfter(delay, clock))
 }
 
-func absoluteTimeout(opcode uint8, deadline TimeoutInstant) Operation {
-	return Operation{prepare: func(q *Queue, _ int) (submission, error) {
-		seconds, nanoseconds := deadline.Seconds, deadline.Nanoseconds
-		if seconds < 0 || nanoseconds < 0 || nanoseconds >= int64(time.Second) {
-			return submission{}, os.ErrInvalid
-		}
-		if seconds > (math.MaxInt64-nanoseconds)/int64(time.Second) {
-			return submission{}, unix.EOVERFLOW
-		}
-		ts := kernelTimespec{seconds: seconds, nanoseconds: nanoseconds}
-		return q.prepareTimeout(opcode, ts, deadline.Clock, timeoutAbsolute)
-	}}
-}
-
-type kernelTimespec struct {
-	seconds     int64
-	nanoseconds int64
-}
-
-func timeoutTimespec(delay time.Duration) kernelTimespec {
-	return kernelTimespec{seconds: int64(delay / time.Second), nanoseconds: int64(delay % time.Second)}
+// SubmitTimeoutAt submits a one-shot timer at an absolute deadline. Its
+// completion and cancellation follow [Queue.SubmitTimeout]. The timestamp
+// must fit in nonnegative signed 64-bit nanoseconds.
+func (q *Queue) SubmitTimeoutAt(deadline TimeoutInstant) (RequestID, error) {
+	return q.submitOperation(TimeoutAt(deadline))
 }
 
 func (q *Queue) prepareTimeout(opcode uint8, timespec kernelTimespec, clock TimeoutClock, flags uint32) (submission, error) {
@@ -140,4 +112,34 @@ func (q *Queue) prepareTimeout(opcode uint8, timespec kernelTimespec, clock Time
 		address: uint64(uintptr(unsafe.Pointer(&timespec))), opFlags: flags,
 	}
 	return submission{entry: entry, request: req}, nil
+}
+
+func relativeTimeout(opcode uint8, delay time.Duration, clock TimeoutClock) Operation {
+	return Operation{prepare: func(q *Queue, _ int) (submission, error) {
+		if delay < 0 {
+			return submission{}, os.ErrInvalid
+		}
+
+		ts := timeoutTimespec(delay)
+		return q.prepareTimeout(opcode, ts, clock, 0)
+	}}
+}
+
+func absoluteTimeout(opcode uint8, deadline TimeoutInstant) Operation {
+	return Operation{prepare: func(q *Queue, _ int) (submission, error) {
+		seconds, nanoseconds := deadline.Seconds, deadline.Nanoseconds
+		if seconds < 0 || nanoseconds < 0 || nanoseconds >= int64(time.Second) {
+			return submission{}, os.ErrInvalid
+		}
+		if seconds > (math.MaxInt64-nanoseconds)/int64(time.Second) {
+			return submission{}, unix.EOVERFLOW
+		}
+
+		ts := kernelTimespec{seconds: seconds, nanoseconds: nanoseconds}
+		return q.prepareTimeout(opcode, ts, deadline.Clock, timeoutAbsolute)
+	}}
+}
+
+func timeoutTimespec(delay time.Duration) kernelTimespec {
+	return kernelTimespec{seconds: int64(delay / time.Second), nanoseconds: int64(delay % time.Second)}
 }

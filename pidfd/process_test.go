@@ -684,8 +684,10 @@ func TestProcessChild(t *testing.T) {
 func checkConstructionFailure(t *testing.T, scenario string) {
 	t.Helper()
 
-	var source *os.File
-	var standard *os.Process
+	var (
+		source   *os.File
+		standard *os.Process
+	)
 	if strings.HasPrefix(scenario, "process ") {
 		var err error
 		standard, err = os.FindProcess(os.Getpid())

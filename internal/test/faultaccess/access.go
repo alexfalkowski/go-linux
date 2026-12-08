@@ -76,5 +76,6 @@ func ForkReadByte(address *byte, inherited, output int) (int, error) {
 	if pid < 0 {
 		return 0, err
 	}
+
 	return int(pid), nil
 }

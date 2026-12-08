@@ -9,12 +9,6 @@ import (
 	"strings"
 )
 
-// BlockDevice is a concurrent-safe class/block path view with no Close or
-// persistent resources. Its name can later refer to a different device.
-type BlockDevice struct {
-	path string
-}
-
 // BlockInfo contains selected Linux block attributes, including partition
 // attributes when the selected class entry is a partition.
 type BlockInfo struct {
@@ -28,6 +22,12 @@ type BlockInfo struct {
 	// ReadOnly reports whether ro is 1; 0 means writes are not disabled here.
 	// It does not establish filesystem permissions or media writeability.
 	ReadOnly bool
+}
+
+// BlockDevice is a concurrent-safe class/block path view with no Close or
+// persistent resources. Its name can later refer to a different device.
+type BlockDevice struct {
+	path string
 }
 
 // Info reads dev, size, and ro as a non-atomic observation. All three must be
@@ -74,6 +74,7 @@ func (device *BlockDevice) Info() (BlockInfo, error) {
 	if err != nil {
 		return BlockInfo{}, err
 	}
+
 	return BlockInfo{Size: sectors * 512, Major: uint32(major), Minor: uint32(minor), ReadOnly: readOnly == 1}, nil
 }
 
@@ -84,6 +85,7 @@ func (device *BlockDevice) Attributes() ([]string, error) {
 	if device == nil {
 		return nil, os.ErrInvalid
 	}
+
 	return attributes(device.path)
 }
 
@@ -96,5 +98,6 @@ func (device *BlockDevice) ReadAttribute(name string) ([]byte, error) {
 	if device == nil {
 		return nil, os.ErrInvalid
 	}
+
 	return readAttribute(device.path, name)
 }

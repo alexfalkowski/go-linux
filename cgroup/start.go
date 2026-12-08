@@ -33,6 +33,7 @@ func (g *Group) Start(cmd *exec.Cmd) error {
 		if placementRequested {
 			return os.ErrInvalid
 		}
+
 		startup = *original
 	}
 
@@ -41,7 +42,9 @@ func (g *Group) Start(cmd *exec.Cmd) error {
 		startup.UseCgroupFD = true
 		startup.CgroupFD = fd
 		cmd.SysProcAttr = &startup
-		defer func() { cmd.SysProcAttr = original }()
+		defer func() {
+			cmd.SysProcAttr = original
+		}()
 
 		// Keep the command-start error separate from the group lifetime error.
 		startErr = cmd.Start()

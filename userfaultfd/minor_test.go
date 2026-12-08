@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/internal/test/faultaccess"
 	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
 	"github.com/stretchr/testify/require"
 )
@@ -18,6 +17,7 @@ func TestContinueMapsShmemWithProtectionAndDeferredWake(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	file, region := test.FaultFileMapping(t, page)
 	_, err := file.WriteAt([]byte("cp"), 0)
@@ -27,7 +27,7 @@ func TestContinueMapsShmemWithProtectionAndDeferredWake(t *testing.T) {
 	require.NoError(t, err)
 
 	data := region.Bytes()
-	write := test.StartFault(t, handler, func() error { return faultaccess.WriteByte(&data[0], 'w') })
+	write := test.StartFaultWrite(t, handler, &data[0], 'w')
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 	require.Same(t, registration, event.Registration)
@@ -55,6 +55,7 @@ func TestUnregisterReleasesMinorFault(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.MinorShmem) {
 		return
 	}
+
 	page := os.Getpagesize()
 	file, region := test.FaultFileMapping(t, page)
 	_, err := file.WriteAt([]byte{'c'}, 0)
@@ -64,7 +65,7 @@ func TestUnregisterReleasesMinorFault(t *testing.T) {
 	require.NoError(t, err)
 
 	data := region.Bytes()
-	write := test.StartFault(t, handler, func() error { return faultaccess.WriteByte(&data[0], 'w') })
+	write := test.StartFaultWrite(t, handler, &data[0], 'w')
 	event, err := handler.ReadEvent()
 	require.NoError(t, err)
 	require.Equal(t, userfaultfd.FaultWrite|userfaultfd.FaultMinor, event.Flags)
@@ -78,6 +79,7 @@ func TestContinueReportsPartialProgress(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.MinorShmem) {
 		return
 	}
+
 	page := os.Getpagesize()
 	file, region := test.FaultFileMapping(t, 2*page)
 	source := bytes.Repeat([]byte{'c'}, 2*page)
@@ -100,6 +102,7 @@ func TestContinueRejectsAbsentBackingPage(t *testing.T) {
 	if !test.UserfaultFDProcess(t, userfaultfd.MinorShmem) {
 		return
 	}
+
 	page := os.Getpagesize()
 	_, region := test.FaultFileMapping(t, page)
 	handler := test.FaultHandler(t, userfaultfd.MinorShmem)

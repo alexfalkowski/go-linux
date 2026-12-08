@@ -15,6 +15,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+type descriptorRegistrar = epollfd.Registrar[Events, Registration]
+
 // New creates an empty epoll instance and a private eventfd for Close wakeups.
 // Both descriptors are atomically close-on-exec. On failure it returns nil and
 // closes every acquired descriptor. The caller must close a successful result.
@@ -24,6 +26,7 @@ func New() (*Poller, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "epoll_create1", Path: "epoll", Err: err}
 	}
+
 	file := os.NewFile(uintptr(fd), "epoll")
 
 	wakeFD, err := unix.Eventfd(0, unix.EFD_CLOEXEC|unix.EFD_NONBLOCK)
@@ -31,6 +34,7 @@ func New() (*Poller, error) {
 		file.Close()
 		return nil, &os.PathError{Op: "eventfd2", Path: "epoll", Err: err}
 	}
+
 	wake := os.NewFile(uintptr(wakeFD), "epoll-wake")
 	// An unread level-triggered wake record remains visible to every waiter.
 	err = unix.EpollCtl(fd, unix.EPOLL_CTL_ADD, wakeFD, &unix.EpollEvent{Events: unix.EPOLLIN})
@@ -39,12 +43,11 @@ func New() (*Poller, error) {
 		wake.Close()
 		return nil, &os.PathError{Op: "epoll_ctl", Path: "epoll", Err: err}
 	}
+
 	p := &Poller{file: file, wake: wake, registrations: make(map[uint64]*Registration)}
 	p.descriptorRegistrar = p.addDescriptor
 	return p, nil
 }
-
-type descriptorRegistrar = epollfd.Registrar[Events, Registration]
 
 // Poller owns an explicit readiness set and its registrations. Its methods and
 // Registration methods are safe for concurrent use; sequences are not atomic.
@@ -79,71 +82,8 @@ func (p *Poller) Add(file *os.File, interests Events) (*Registration, error) {
 	if file == nil {
 		return nil, os.ErrInvalid
 	}
+
 	return p.add(file, -1, interests)
-}
-
-func (p *Poller) addDescriptor(fd int, interests Events) (*Registration, error) {
-	return p.add(nil, fd, interests)
-}
-
-// add borrows either a standard file or a descriptor pinned by its source.
-func (p *Poller) add(file *os.File, pinnedFD int, interests Events) (*Registration, error) {
-	if !validInterests(interests) {
-		return nil, os.ErrInvalid
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if err := p.stateError(); err != nil {
-		return nil, err
-	}
-	if p.nextID == math.MaxUint64 {
-		return nil, os.NewSyscallError("epoll_ctl", unix.EOVERFLOW)
-	}
-
-	fd, err := duplicateSource(file, pinnedFD)
-	if err != nil {
-		return nil, err
-	}
-	p.nextID++
-	registration := &Registration{poller: p, fd: fd, id: p.nextID}
-	if err := p.control(unix.EPOLL_CTL_ADD, registration, interests); err != nil {
-		_ = unix.Close(fd)
-		return nil, err
-	}
-	registration.ownDescriptor()
-	p.registrations[registration.id] = registration
-	return registration, nil
-}
-
-func duplicateSource(file *os.File, pinnedFD int) (int, error) {
-	if file == nil {
-		return duplicateDescriptor(uintptr(pinnedFD))
-	}
-	conn, err := file.SyscallConn()
-	if err != nil {
-		return -1, err
-	}
-
-	var fd int
-	var duplicateErr error
-	err = conn.Control(func(source uintptr) {
-		fd, duplicateErr = duplicateDescriptor(source)
-	})
-	if err != nil {
-		// RawConn.Control returns Go's private closing error without the
-		// normalization provided by ordinary os.File operations.
-		return -1, &os.PathError{Op: "fcntl", Path: file.Name(), Err: os.ErrClosed}
-	}
-	return fd, duplicateErr
-}
-
-func duplicateDescriptor(fd uintptr) (int, error) {
-	duplicate, err := unix.FcntlInt(fd, unix.F_DUPFD_CLOEXEC, 0)
-	if err != nil {
-		return -1, os.NewSyscallError("fcntl", err)
-	}
-	return duplicate, nil
 }
 
 // Wait writes up to len(events) readiness results into events and returns their
@@ -192,6 +132,7 @@ func (p *Poller) Close() error {
 		p.mu.Unlock()
 		return err
 	}
+
 	p.closed = true
 	p.mu.Unlock()
 
@@ -207,6 +148,43 @@ func (p *Poller) Close() error {
 	// No operation accesses the map after observing the closed state.
 	p.registrations = nil
 	return err
+}
+
+func (p *Poller) addDescriptor(fd int, interests Events) (*Registration, error) {
+	return p.add(nil, fd, interests)
+}
+
+// add borrows either a standard file or a descriptor pinned by its source.
+func (p *Poller) add(file *os.File, pinnedFD int, interests Events) (*Registration, error) {
+	if !validInterests(interests) {
+		return nil, os.ErrInvalid
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if err := p.stateError(); err != nil {
+		return nil, err
+	}
+	if p.nextID == math.MaxUint64 {
+		return nil, os.NewSyscallError("epoll_ctl", unix.EOVERFLOW)
+	}
+
+	fd, err := duplicateSource(file, pinnedFD)
+	if err != nil {
+		return nil, err
+	}
+
+	p.nextID++
+	registration := &Registration{poller: p, fd: fd, id: p.nextID}
+	if err := p.control(unix.EPOLL_CTL_ADD, registration, interests); err != nil {
+		_ = unix.Close(fd)
+		return nil, err
+	}
+
+	registration.ownDescriptor()
+	p.registrations[registration.id] = registration
+	return registration, nil
 }
 
 // waitReady retains Wait's admission reference across timeout/EINTR retries
@@ -229,6 +207,7 @@ func (p *Poller) waitReady(events []Event, timeout time.Duration) (int, error) {
 		if count > 0 {
 			return count, nil
 		}
+
 		deadlineReached := timeout > 0 && time.Since(started) >= timeout
 		if timeout == 0 || deadlineReached {
 			return 0, nil
@@ -304,8 +283,10 @@ func (p *Poller) wait(events []unix.EpollEvent, milliseconds int) (int, error) {
 		return 0, err
 	}
 
-	var count int
-	var waitErr error
+	var (
+		count   int
+		waitErr error
+	)
 	err = conn.Control(func(fd uintptr) {
 		count, waitErr = unix.EpollWait(int(fd), events, milliseconds)
 	})
@@ -318,6 +299,39 @@ func (p *Poller) wait(events []unix.EpollEvent, milliseconds int) (int, error) {
 	return count, nil
 }
 
+func duplicateSource(file *os.File, pinnedFD int) (int, error) {
+	if file == nil {
+		return duplicateDescriptor(uintptr(pinnedFD))
+	}
+
+	conn, err := file.SyscallConn()
+	if err != nil {
+		return -1, err
+	}
+
+	var (
+		fd           int
+		duplicateErr error
+	)
+	err = conn.Control(func(source uintptr) {
+		fd, duplicateErr = duplicateDescriptor(source)
+	})
+	if err != nil {
+		// RawConn.Control returns Go's private closing error without the
+		// normalization provided by ordinary os.File operations.
+		return -1, &os.PathError{Op: "fcntl", Path: file.Name(), Err: os.ErrClosed}
+	}
+	return fd, duplicateErr
+}
+
+func duplicateDescriptor(fd uintptr) (int, error) {
+	duplicate, err := unix.FcntlInt(fd, unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return -1, os.NewSyscallError("fcntl", err)
+	}
+	return duplicate, nil
+}
+
 func waitMilliseconds(timeout time.Duration, started time.Time) int {
 	if timeout < 0 {
 		return -1
@@ -325,10 +339,12 @@ func waitMilliseconds(timeout time.Duration, started time.Time) int {
 	if timeout == 0 {
 		return 0
 	}
+
 	remaining := timeout - time.Since(started)
 	if remaining <= 0 {
 		return 0
 	}
+
 	return int(min((remaining-1)/time.Millisecond+1, math.MaxInt32))
 }
 

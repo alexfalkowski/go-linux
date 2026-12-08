@@ -16,6 +16,7 @@ func TestLoadSetsNoNewPrivilegesFromZero(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	require.NoError(t, capability.SetCurrent(capability.Sets{}))
 	require.False(t, test.NoNewPrivileges(t), "the transition must start with the bit unset")
@@ -33,6 +34,7 @@ func TestLoadWithoutEitherAuthorityPreservesUnrestrictedState(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	require.NoError(t, capability.SetCurrent(capability.Sets{}))
 	require.False(t, test.NoNewPrivileges(t))
@@ -53,6 +55,7 @@ func TestCapabilityAuthorizedLoadLeavesNoNewPrivilegesUnset(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	require.False(t, test.NoNewPrivileges(t))
 	filter := test.SeccompErrnoFilter(t, test.ProcessGroupSyscall, test.ErrPermissionDenied)
@@ -69,6 +72,7 @@ func TestAllThreadsPropagatesNoNewPrivilegesFromZero(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	probePrivileges := test.NoNewPrivilegesThread(t)
 	_, probePolicy := test.ProcessGroupThread(t, nil)

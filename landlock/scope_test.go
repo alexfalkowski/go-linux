@@ -16,6 +16,7 @@ func TestCallingThreadLeavesExistingSiblingUnrestricted(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	probe := test.LandlockReadThread(t, denied, nil)
@@ -33,6 +34,7 @@ func TestAllThreadsRestrictsExistingSibling(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, denied := test.LandlockFiles(t)
 	probe := test.LandlockReadThread(t, denied, nil)
@@ -50,6 +52,7 @@ func TestAllThreadsReplacesDivergentSiblingDomain(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed, _ := test.LandlockFiles(t)
 	deny := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
@@ -67,6 +70,7 @@ func TestPolicySurvivesOrdinaryExec(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	allowed, denied := test.LandlockFiles(t)
 	// Write restrictions permit loading the Go executable and its runtime files.
@@ -91,6 +95,7 @@ func TestExecChild(t *testing.T) {
 	if os.Args[len(os.Args)-1] != "landlock-exec" {
 		return
 	}
+
 	args := os.Args
 	allowed, denied := args[len(args)-3], args[len(args)-2]
 	writer, err := os.OpenFile(allowed, os.O_WRONLY, 0) //nolint:gosec // Paths come from this bounded fixture's parent.
@@ -108,6 +113,7 @@ func TestSignalScopeDeniesExistingProcessButAllowsOwnThreadGroup(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	child, input := test.Child(t)
 	require.NoError(t, test.SignalZero(child))

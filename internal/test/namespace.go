@@ -48,74 +48,6 @@ func RootActivationNamespace(t *testing.T) bool {
 	return mountNamespace(t, rootActivationNamespace)
 }
 
-func mountNamespace(t *testing.T, mode mountNamespaceMode) bool {
-	t.Helper()
-
-	const prefix = "mount-isolated="
-	if argument := os.Args[len(os.Args)-1]; strings.HasPrefix(argument, prefix) {
-		enterMountNamespace(t, strings.TrimPrefix(argument, prefix))
-		return true
-	}
-
-	options, err := testenv.FromEnvironment()
-	require.NoError(t, err)
-
-	if options.Profile != "namespaces" {
-		t.Skip("mount integration requires profile=namespaces; add required=true to require its prerequisites")
-	}
-
-	before, err := os.Readlink("/proc/self/ns/mnt")
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		after, err := os.Readlink("/proc/self/ns/mnt")
-		require.NoError(t, err)
-		require.Equal(t, before, after, "parent namespace must remain unchanged")
-	})
-
-	ctx, command := Command(t, t.Name(), "-test.v", "--", prefix+before)
-	var operation string
-	if mode == privilegedMountNamespace {
-		operation = "clone(mount)"
-		command.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS}
-	} else {
-		operation = "clone(user,mount)+uid/gid-mapping"
-		command.SysProcAttr = &syscall.SysProcAttr{
-			Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
-			UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
-			GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
-		}
-	}
-	if mode == rootActivationNamespace {
-		command.Dir = t.TempDir()
-		command.Env = append(command.Environ(), "TMPDIR=/tmp")
-	}
-
-	output, err := command.CombinedOutput()
-	require.NoError(t, ctx.Err(), "isolated mount test exceeded its time bound")
-
-	if namespaceStartUnavailable(err) {
-		reason := "profile=namespaces operation=" + operation + "; prerequisite=permitted namespaces/mappings/quota: " + err.Error()
-		require.False(t, options.Required(), reason)
-
-		t.Skip(reason)
-	}
-
-	require.NoError(t, err, "isolated mount test: %s", output)
-	if strings.Contains(string(output), mountNamespaceSkipped) {
-		require.False(t, options.Required(), string(output))
-
-		t.Skip(string(output))
-	}
-	require.Contains(t, string(output), "verified isolated mount operations")
-
-	t.Log(string(output))
-	return false
-}
-
-func namespaceStartUnavailable(err error) bool {
-	return errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) || errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.ENOSPC)
-}
-
 // NetworkNamespace runs the current test in a bounded child with private user
 // and network namespaces. It follows MountNamespace's profile/required policy;
 // true means only the child may perform network mutations. No thread in the
@@ -240,4 +172,72 @@ func enterMountNamespace(t *testing.T, parent string) {
 	mountPrerequisite(t, "fsopen(tmpfs)", err)
 
 	require.NoError(t, unix.Close(fd))
+}
+
+func mountNamespace(t *testing.T, mode mountNamespaceMode) bool {
+	t.Helper()
+
+	const prefix = "mount-isolated="
+	if argument := os.Args[len(os.Args)-1]; strings.HasPrefix(argument, prefix) {
+		enterMountNamespace(t, strings.TrimPrefix(argument, prefix))
+		return true
+	}
+
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+
+	if options.Profile != "namespaces" {
+		t.Skip("mount integration requires profile=namespaces; add required=true to require its prerequisites")
+	}
+
+	before, err := os.Readlink("/proc/self/ns/mnt")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		after, err := os.Readlink("/proc/self/ns/mnt")
+		require.NoError(t, err)
+		require.Equal(t, before, after, "parent namespace must remain unchanged")
+	})
+
+	ctx, command := Command(t, t.Name(), "-test.v", "--", prefix+before)
+	var operation string
+	if mode == privilegedMountNamespace {
+		operation = "clone(mount)"
+		command.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS}
+	} else {
+		operation = "clone(user,mount)+uid/gid-mapping"
+		command.SysProcAttr = &syscall.SysProcAttr{
+			Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
+			UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+			GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
+		}
+	}
+	if mode == rootActivationNamespace {
+		command.Dir = t.TempDir()
+		command.Env = append(command.Environ(), "TMPDIR=/tmp")
+	}
+
+	output, err := command.CombinedOutput()
+	require.NoError(t, ctx.Err(), "isolated mount test exceeded its time bound")
+
+	if namespaceStartUnavailable(err) {
+		reason := "profile=namespaces operation=" + operation + "; prerequisite=permitted namespaces/mappings/quota: " + err.Error()
+		require.False(t, options.Required(), reason)
+
+		t.Skip(reason)
+	}
+
+	require.NoError(t, err, "isolated mount test: %s", output)
+	if strings.Contains(string(output), mountNamespaceSkipped) {
+		require.False(t, options.Required(), string(output))
+
+		t.Skip(string(output))
+	}
+	require.Contains(t, string(output), "verified isolated mount operations")
+
+	t.Log(string(output))
+	return false
+}
+
+func namespaceStartUnavailable(err error) bool {
+	return errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) || errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.ENOSPC)
 }

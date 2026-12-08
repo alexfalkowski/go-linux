@@ -76,8 +76,10 @@ func TestEventSequencePreservesBufferedEventsAfterClose(t *testing.T) {
 
 	require.NoError(t, watcher.Close())
 
-	var events []inotify.Event
-	var failures []error
+	var (
+		events   []inotify.Event
+		failures []error
+	)
 	for event, err := range sequence {
 		if err != nil {
 			require.Equal(t, inotify.Event{}, event)
@@ -176,8 +178,10 @@ func TestCloseInterruptsBlockedIteration(t *testing.T) {
 }
 
 func TestZeroWatcherIterationReturnsInvalid(t *testing.T) {
-	var watcher inotify.Watcher
-	var failures []error
+	var (
+		watcher  inotify.Watcher
+		failures []error
+	)
 	for event, err := range watcher.Events() {
 		require.Equal(t, inotify.Event{}, event)
 

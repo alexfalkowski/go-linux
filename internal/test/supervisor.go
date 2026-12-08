@@ -148,7 +148,9 @@ func OrphanFixture(t *testing.T) {
 		require.NoError(t, child.Release())
 		os.Exit(0)
 	case orphanChild:
-		time.AfterFunc(10*time.Second, func() { os.Exit(125) })
+		time.AfterFunc(10*time.Second, func() {
+			os.Exit(125)
+		})
 		var code [1]byte
 		if _, err := io.ReadFull(os.Stdin, code[:]); err != nil {
 			os.Exit(125)

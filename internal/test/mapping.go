@@ -79,6 +79,7 @@ func WritableMapping(t *testing.T, file *memfd.File) (*mmap.Region, error) {
 	if err != nil {
 		return region, err
 	}
+
 	Cleanup(t, region)
 	return region, nil
 }
@@ -208,14 +209,6 @@ func LockedMemory(t *testing.T) int {
 	return 0
 }
 
-func unavailableMemoryFixture(t *testing.T, reason string) {
-	t.Helper()
-	options, err := testenv.FromEnvironment()
-	require.NoError(t, err)
-	require.False(t, options.Required(), reason)
-	t.Skip(reason)
-}
-
 // MappingAddress obtains the base address of a live mapping for ABI checks.
 func MappingAddress(view []byte) uintptr {
 	return reflect.ValueOf(view).Pointer()
@@ -231,7 +224,9 @@ func MapVacatedPage(t *testing.T, former *byte) []byte {
 	flags := unix.MAP_PRIVATE | unix.MAP_ANONYMOUS | unix.MAP_FIXED_NOREPLACE
 	page, err := unix.MmapPtr(-1, 0, unsafe.Pointer(former), length, unix.PROT_READ|unix.PROT_WRITE, flags)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, unix.MunmapPtr(page, length)) })
+	t.Cleanup(func() {
+		require.NoError(t, unix.MunmapPtr(page, length))
+	})
 	require.Equal(t, unsafe.Pointer(former), page)
 	return unsafe.Slice((*byte)(page), size)
 }
@@ -249,6 +244,7 @@ func BlockMappingGrowth(t *testing.T, view []byte) uintptr {
 		require.ErrorIs(t, err, unix.EEXIST, "reserve the page immediately after the mapping")
 		return MappingAddress(view)
 	}
+
 	t.Cleanup(func() {
 		require.NoError(t, unix.MunmapPtr(blocker, length))
 	})
@@ -328,4 +324,12 @@ func memoryFixtureFile(t *testing.T, path, facility string) string {
 	}
 	require.NoError(t, err)
 	return string(data)
+}
+
+func unavailableMemoryFixture(t *testing.T, reason string) {
+	t.Helper()
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	require.False(t, options.Required(), reason)
+	t.Skip(reason)
 }

@@ -64,6 +64,7 @@ func allowedCPUs(t *testing.T, path string) []int {
 		if !found {
 			continue
 		}
+
 		var cpus []int
 		for _, cpu := range cpuIDs(t, []byte(list)) {
 			if _, found := slices.BinarySearch(online, cpu); found {

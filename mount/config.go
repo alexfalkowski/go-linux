@@ -9,6 +9,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// PickFlags controls path lookup for Pick. Zero uses the kernel defaults for
+// symlinks and automounts. Unknown bits match os.ErrInvalid.
+type PickFlags uint32
+
+// PickNoFollow leaves a final symlink unresolved during Pick.
+const PickNoFollow PickFlags = unix.FSPICK_SYMLINK_NOFOLLOW
+
+// PickNoAutomount suppresses automount of the final path component during Pick.
+const PickNoAutomount PickFlags = unix.FSPICK_NO_AUTOMOUNT
+
 // Open acquires a close-on-exec filesystem configuration context with fsopen.
 // The caller owns the result and must close it. No configuration, creation,
 // attachment, or namespace entry occurs implicitly. Filesystem names use kernel
@@ -19,18 +29,9 @@ func Open(filesystem string) (*Config, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "fsopen", Path: filesystem, Err: err}
 	}
+
 	return &Config{file: os.NewFile(uintptr(fd), filesystem)}, nil
 }
-
-// PickFlags controls path lookup for Pick. Zero uses the kernel defaults for
-// symlinks and automounts. Unknown bits match os.ErrInvalid.
-type PickFlags uint32
-
-// PickNoFollow leaves a final symlink unresolved during Pick.
-const PickNoFollow PickFlags = unix.FSPICK_SYMLINK_NOFOLLOW
-
-// PickNoAutomount suppresses automount of the final path component during Pick.
-const PickNoAutomount PickFlags = unix.FSPICK_NO_AUTOMOUNT
 
 // Pick acquires a close-on-exec Config for reconfiguring an existing filesystem
 // with fspick. The target must resolve to a mount's root. Changes made later
@@ -63,6 +64,7 @@ func Pick(dir *os.File, path string, flags PickFlags) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &Config{file: os.NewFile(uintptr(result), path)}, nil
 }
 
@@ -143,10 +145,12 @@ func (c *Config) SetPath(key string, dir *os.File, path string) error {
 		if dir == nil {
 			return unix.FsconfigSetPath(fd, key, path, unix.AT_FDCWD)
 		}
+
 		return control(dir, func(atfd int) error {
 			if path == "" {
 				return unix.FsconfigSetPathEmpty(fd, key, path, atfd)
 			}
+
 			return unix.FsconfigSetPath(fd, key, path, atfd)
 		})
 	})
@@ -209,6 +213,7 @@ func (c *Config) Mount(attributes Attributes) (*Handle, error) {
 	if attributes & ^supportedAttributes != 0 {
 		return nil, &os.PathError{Op: "fsmount", Path: "mount", Err: os.ErrInvalid}
 	}
+
 	var result int
 	err := c.configure("fsmount", func(fd int) error {
 		var err error
@@ -218,6 +223,7 @@ func (c *Config) Mount(attributes Attributes) (*Handle, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &Handle{file: os.NewFile(uintptr(result), "mount")}, nil
 }
 

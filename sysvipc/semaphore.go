@@ -51,15 +51,6 @@ type SemaphoreOperation struct {
 	Index SemaphoreIndex
 }
 
-// SemaphoreSet addresses a persistent set by ID in the calling thread's IPC
-// namespace. Its methods can be called concurrently. Dropping the address
-// has no effect on the set. The owner calls Remove to delete it. Operations
-// on a zero or nil SemaphoreSet return [os.ErrInvalid].
-type SemaphoreSet struct {
-	id    SemaphoreSetID
-	valid bool
-}
-
 // SemaphoreSettings contains the fields replaced together by [SemaphoreSet.Set].
 type SemaphoreSettings struct {
 	// OwnerUID is the owner's UID in the caller's user namespace, or the overflow UID if unmapped.
@@ -100,6 +91,7 @@ func NewSemaphoreSet(key Key, count int, permissions fs.FileMode) (*SemaphoreSet
 	if invalidCount || invalidPermissions {
 		return nil, os.ErrInvalid
 	}
+
 	return getSemaphoreSet(key, uintptr(count), ipcCreate|ipcExclusive|uintptr(permissions))
 }
 
@@ -109,6 +101,7 @@ func OpenSemaphoreSet(key Key) (*SemaphoreSet, error) {
 	if key == Private {
 		return nil, os.ErrInvalid
 	}
+
 	return getSemaphoreSet(key, 0, 0)
 }
 
@@ -118,7 +111,17 @@ func SemaphoreSetFromID(id SemaphoreSetID) (*SemaphoreSet, error) {
 	if id < 0 {
 		return nil, os.ErrInvalid
 	}
+
 	return &SemaphoreSet{id: id, valid: true}, nil
+}
+
+// SemaphoreSet addresses a persistent set by ID in the calling thread's IPC
+// namespace. Its methods can be called concurrently. Dropping the address
+// has no effect on the set. The owner calls Remove to delete it. Operations
+// on a zero or nil SemaphoreSet return [os.ErrInvalid].
+type SemaphoreSet struct {
+	id    SemaphoreSetID
+	valid bool
 }
 
 // ID returns the numeric set address, or -1 for a zero or nil SemaphoreSet.
@@ -149,6 +152,7 @@ func (s *SemaphoreSet) OperateTimed(operations []SemaphoreOperation, timeout tim
 	if timeout < 0 {
 		return os.ErrInvalid
 	}
+
 	nativeTimeout := unix.NsecToTimespec(timeout.Nanoseconds())
 	return s.operate(operations, &nativeTimeout)
 }
@@ -161,6 +165,7 @@ func (s *SemaphoreSet) Stat() (SemaphoreStat, error) {
 	if err != nil {
 		return SemaphoreStat{}, err
 	}
+
 	return descriptor.stat(), nil
 }
 
@@ -172,6 +177,7 @@ func (s *SemaphoreSet) Set(settings SemaphoreSettings) error {
 	if settings.Permissions != settings.Permissions.Perm() {
 		return os.ErrInvalid
 	}
+
 	descriptor := semaphoreDescriptor{
 		perm: unix.SysvIpcPerm{Uid: settings.OwnerUID, Gid: settings.OwnerGID, Mode: uint32(settings.Permissions)},
 	}
@@ -184,6 +190,7 @@ func (s *SemaphoreSet) Value(index SemaphoreIndex) (uint16, error) {
 	if err != nil {
 		return 0, err
 	}
+
 	return uint16(value), nil //nolint:gosec // GETVAL returns a value from 0 through 32767.
 }
 
@@ -232,12 +239,14 @@ func (s *SemaphoreSet) operate(operations []SemaphoreOperation, timeout *unix.Ti
 	if len(operations) > math.MaxInt32 {
 		return unix.E2BIG
 	}
+
 	native := make([]semaphoreOperation, len(operations))
 	for i, operation := range operations {
 		converted, err := operation.native()
 		if err != nil {
 			return err
 		}
+
 		native[i] = converted
 	}
 
@@ -258,10 +267,12 @@ func (s *SemaphoreSet) control(index SemaphoreIndex, command, value uintptr) (in
 	if id < 0 || index > math.MaxInt32 {
 		return 0, os.ErrInvalid
 	}
+
 	result, _, errno := unix.Syscall6(unix.SYS_SEMCTL, uintptr(id), uintptr(index), command, value, 0, 0)
 	if errno != 0 {
 		return 0, errno
 	}
+
 	return int(result), nil
 }
 
@@ -270,6 +281,7 @@ func (s *SemaphoreSet) waiterCount(index SemaphoreIndex, command uintptr) (int, 
 	if index > math.MaxUint16 {
 		return 0, os.ErrInvalid
 	}
+
 	return s.control(index, command, 0)
 }
 
@@ -278,6 +290,7 @@ func (s *SemaphoreSet) controlDescriptor(command uintptr, descriptor *semaphoreD
 	if id < 0 {
 		return os.ErrInvalid
 	}
+
 	_, _, errno := unix.Syscall6(unix.SYS_SEMCTL, uintptr(id), 0, command, uintptr(unsafe.Pointer(descriptor)), 0, 0)
 	if errno != 0 {
 		return errno
@@ -291,5 +304,6 @@ func getSemaphoreSet(key Key, count, flags uintptr) (*SemaphoreSet, error) {
 	if errno != 0 {
 		return nil, errno
 	}
+
 	return &SemaphoreSet{id: SemaphoreSetID(id), valid: true}, nil //nolint:gosec // semget returns a nonnegative kernel int.
 }

@@ -13,21 +13,23 @@ import (
 // HeaderSize is the offset of statmount's variable-length string data.
 const HeaderSize = 512
 
-// Record bounds access to a single statmount result. The field offsets are
-// defined by the Linux 7.0 UAPI, include/uapi/linux/mount.h.
-type Record []byte
-
 // Decode checks the reported size and excludes unused buffer capacity.
 func Decode(buffer []byte) (Record, error) {
 	if len(buffer) < HeaderSize {
 		return nil, unix.EPROTO
 	}
+
 	size := binary.NativeEndian.Uint32(buffer)
 	if size < HeaderSize || uint64(size) > uint64(len(buffer)) {
 		return nil, unix.EPROTO
 	}
+
 	return Record(buffer[:size:size]), nil
 }
+
+// Record bounds access to a single statmount result. The field offsets are
+// defined by the Linux 7.0 UAPI, include/uapi/linux/mount.h.
+type Record []byte
 
 // Uint32 reads a 32-bit scalar at a fixed header offset.
 func (r Record) Uint32(offset int) uint32 {
@@ -45,6 +47,7 @@ func (r Record) String(field int) (string, error) {
 	if !terminated {
 		return "", unix.EPROTO
 	}
+
 	return string(value), nil
 }
 
@@ -60,12 +63,14 @@ func (r Record) Strings(field, countField int) ([]string, error) {
 	if uint64(count) > uint64(len(text)) {
 		return nil, unix.EPROTO
 	}
+
 	values := make([]string, count)
 	for index := range values {
 		value, rest, terminated := bytes.Cut(text, []byte{0})
 		if !terminated {
 			return nil, unix.EPROTO
 		}
+
 		values[index] = string(value)
 		text = rest
 	}

@@ -39,6 +39,7 @@ func TestMountAtimeChangesPreserveIndependentPolicies(t *testing.T) {
 	if !test.MountNamespace(t) {
 		return
 	}
+
 	handle := test.Mount(t)
 	path := t.TempDir()
 	test.AttachMount(t, handle, nil, path, path)
@@ -68,6 +69,7 @@ func TestMountAtimeTreeChangesIncludeNestedMounts(t *testing.T) {
 	if !test.MountNamespace(t) {
 		return
 	}
+
 	source := test.MountedTree(t)
 	handle, path := test.ClonedMount(t, source, mount.Recursive)
 	nested := filepath.Join(path, "nested")
@@ -86,6 +88,7 @@ func TestMountPropagationScopeControlsNestedMounts(t *testing.T) {
 	if !test.MountNamespace(t) {
 		return
 	}
+
 	source := test.MountedTree(t)
 	handle, path := test.ClonedMount(t, source, mount.Recursive)
 	root := test.OpenFile(t, path)
@@ -117,6 +120,7 @@ func TestMountIDMapTranslatesFileOwnershipAfterNamespaceClose(t *testing.T) {
 	if !test.PrivilegedMountNamespace(t) {
 		return
 	}
+
 	const mappedUID, mappedGID = 60000, 60001
 	source, target := test.MountedTree(t), t.TempDir()
 	handle, err := mount.Clone(nil, source, mount.Recursive)
@@ -152,6 +156,7 @@ func TestMountIDMapRejectsNonUserNamespaceAndKeepsBothOwners(t *testing.T) {
 	if !test.MountNamespace(t) {
 		return
 	}
+
 	handle := test.Mount(t)
 	wrong := test.Namespace(t, namespace.Mount)
 
@@ -166,6 +171,7 @@ func TestMountIDMapRejectsAlreadyAttachedMount(t *testing.T) {
 	if !test.PrivilegedMountNamespace(t) {
 		return
 	}
+
 	handle := test.Mount(t)
 	path := t.TempDir()
 	test.AttachMount(t, handle, nil, path, path)

@@ -62,6 +62,7 @@ func writeZeroesQueueLimit(t *testing.T) string {
 			require.Len(t, limits, 1, "expected one scsi_debug disk")
 			return limits[0]
 		}
+
 		time.Sleep(100 * time.Millisecond)
 	}
 	require.FailNow(t, "the disposable scsi_debug disk's queue did not appear")

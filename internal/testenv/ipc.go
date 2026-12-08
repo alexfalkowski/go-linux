@@ -24,6 +24,7 @@ func IPCNamespaceSysProcAttr() (*syscall.SysProcAttr, error) {
 	if sets.Effective&capability.SysAdmin != 0 {
 		return &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWIPC}, nil
 	}
+
 	return &syscall.SysProcAttr{
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWIPC,
 		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
@@ -36,6 +37,7 @@ func checkIPCNamespace(report Report, options Options) (Report, error) {
 	if err != nil {
 		return report, err
 	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, "true")
@@ -51,6 +53,7 @@ func checkIPCNamespace(report Report, options Options) (Report, error) {
 	if !namespaceUnavailable(err) {
 		return report, fmt.Errorf("IPC namespace prerequisite probe: %w", err)
 	}
+
 	report.NamespaceProbe = "unavailable"
 	operation := "profile=ipc operation=clone(ipc); prerequisite=permitted IPC namespaces and quota"
 	if attributes.Cloneflags&syscall.CLONE_NEWUSER != 0 {
@@ -59,6 +62,7 @@ func checkIPCNamespace(report Report, options Options) (Report, error) {
 	if options.Required() {
 		return report, fmt.Errorf("required %s: %w", operation, err)
 	}
+
 	report.Skip = fmt.Sprintf("%s: %v", operation, err)
 	return report, nil
 }

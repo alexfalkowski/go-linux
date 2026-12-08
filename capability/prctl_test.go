@@ -30,6 +30,7 @@ func TestSingleCapabilityOperationsRejectInvalidMasks(t *testing.T) {
 	if !test.CapabilityProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	before := test.CapabilityStatus(t)
 
@@ -53,6 +54,7 @@ func TestDropBoundingRequiresSetpcap(t *testing.T) {
 	if !test.CapabilityProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	require.NoError(t, capability.SetCurrent(capability.Sets{}))
 	before := test.CapabilityStatus(t)
@@ -70,6 +72,7 @@ func TestDropBoundingLeavesCurrentAuthority(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	before := test.CapabilityStatus(t)
 	require.NotZero(t, before["CapBnd"]&capability.BPF)
@@ -89,6 +92,7 @@ func TestBoundingDropPreventsNewInheritableCapability(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	sets, err := capability.Current()
 	require.NoError(t, err)
@@ -107,6 +111,7 @@ func TestAbsentAmbientCanBeLoweredAndCleared(t *testing.T) {
 	if !test.CapabilityProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	require.NoError(t, capability.SetCurrent(capability.Sets{}))
 
@@ -128,6 +133,7 @@ func TestAmbientRequiresPermittedAndInheritable(t *testing.T) {
 			if !test.NamespaceProcess(t) {
 				return
 			}
+
 			test.LockThread()
 			require.NoError(t, capability.SetCurrent(sets))
 
@@ -145,6 +151,7 @@ func TestAmbientRaiseAndLowerPreserveOtherSets(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	sets := capability.Sets{Permitted: capability.Chown | capability.BPF, Inheritable: capability.Chown | capability.BPF}
 	require.NoError(t, capability.SetCurrent(sets))
@@ -170,6 +177,7 @@ func TestClearAmbientRemovesAllCapabilities(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	sets := capability.Sets{Permitted: capability.Chown | capability.BPF, Inheritable: capability.Chown | capability.BPF}
 	require.NoError(t, capability.SetCurrent(sets))
@@ -194,6 +202,7 @@ func TestLoweringPermittedOrInheritableLowersAmbient(t *testing.T) {
 			if !test.NamespaceProcess(t) {
 				return
 			}
+
 			test.LockThread()
 			initial := capability.Sets{Permitted: capability.Chown | capability.BPF, Inheritable: capability.Chown | capability.BPF}
 			require.NoError(t, capability.SetCurrent(initial))
@@ -211,6 +220,7 @@ func TestSecurebitsCanRefuseAmbientRaise(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	test.BlockAmbientRaise(t)
 	require.NoError(t, capability.SetCurrent(capability.Sets{Permitted: capability.Chown, Inheritable: capability.Chown}))

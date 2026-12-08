@@ -26,6 +26,7 @@ func TestSetAffinityKeepsOnlyEligibleCPUs(t *testing.T) {
 	if !test.AffinityProcess(t, 1) {
 		return
 	}
+
 	thread := test.LockThread()
 	allowed := test.ThreadAffinity(t, thread)
 	require.NotEmpty(t, allowed)
@@ -48,6 +49,7 @@ func TestSetThreadAffinityLeavesCallerUnchanged(t *testing.T) {
 	if !test.AffinityProcess(t, 2) {
 		return
 	}
+
 	target := test.LockThread()
 	thread := sched.ThreadID(target)
 	allowed := test.ThreadAffinity(t, target)
@@ -75,6 +77,7 @@ func TestSetAffinityRejectsRequestsWithNoEligibleCPU(t *testing.T) {
 	if !test.AffinityProcess(t, 1) {
 		return
 	}
+
 	target := test.LockThread()
 	thread := sched.ThreadID(target)
 	allowed := test.ThreadAffinity(t, target)

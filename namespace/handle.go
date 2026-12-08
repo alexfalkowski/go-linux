@@ -20,6 +20,7 @@ func Current(kind Type) (*Handle, error) {
 	if name == "" {
 		return nil, &os.PathError{Op: "open", Path: "/proc/thread-self/ns", Err: os.ErrInvalid}
 	}
+
 	return Open("/proc/thread-self/ns/" + name)
 }
 
@@ -44,6 +45,7 @@ func Open(path string) (*Handle, error) {
 		unix.Close(fd)
 		return nil, &os.PathError{Op: "fcntl", Path: path, Err: err}
 	}
+
 	return Adopt(os.NewFile(uintptr(fd), path))
 }
 
@@ -94,6 +96,7 @@ func Adopt(file *os.File) (*Handle, error) {
 		file.Close()
 		return nil, err
 	}
+
 	return (*Handle)(nsfd.New(file, kind)), nil
 }
 
@@ -116,6 +119,7 @@ func (h *Handle) Type() (Type, error) {
 	if err != nil {
 		return 0, err
 	}
+
 	return Type(kind), err //nolint:gosec // NS_GET_NSTYPE returns a CLONE_NEW* int bit.
 }
 
@@ -128,6 +132,7 @@ func (h *Handle) Equal(other *Handle) (bool, error) {
 		if other == nil {
 			return os.ErrInvalid
 		}
+
 		return other.control("fstat", func(otherFD int) error {
 			var first, second unix.Stat_t
 			if err := unix.Fstat(fd, &first); err != nil {
@@ -136,6 +141,7 @@ func (h *Handle) Equal(other *Handle) (bool, error) {
 			if err := unix.Fstat(otherFD, &second); err != nil {
 				return err
 			}
+
 			equal = first.Dev == second.Dev && first.Ino == second.Ino
 			return nil
 		})
@@ -191,6 +197,7 @@ func (h *Handle) Enter() error {
 		if err != nil {
 			return err
 		}
+
 		return unix.Setns(fd, kind)
 	})
 }
@@ -213,6 +220,7 @@ func (h *Handle) related(op string, request uint) (*Handle, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return Adopt(os.NewFile(uintptr(result), "namespace"))
 }
 

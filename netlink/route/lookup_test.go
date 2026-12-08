@@ -16,6 +16,7 @@ func TestLookupResolvesMarkedFlowAndMatchReturnsInstalledPrefix(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	fallback := test.RouteDummy(t, conn, "fallback0")
 	selected := test.RouteDummy(t, conn, "policy0")
@@ -68,6 +69,7 @@ func TestLookupIPv6ReportsConfiguredPreferredSource(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	index := test.RouteDummy(t, conn, "preferred0")
 	source := netip.MustParsePrefix("2001:db8::1/128")
@@ -85,6 +87,7 @@ func TestLookupUsesTransportPortsInPolicySelection(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	fallback := test.RouteDummy(t, conn, "fallback0")
 	selected := test.RouteDummy(t, conn, "policy0")
@@ -115,6 +118,7 @@ func TestLookupMissPreservesErrnoAndConnection(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	destination := netip.MustParseAddr("198.51.100.7")
 	query := route.RouteQuery{Destination: destination}

@@ -10,12 +10,76 @@ import (
 	"strings"
 )
 
+// ParseIOMax decodes io.max, retaining the four limits for each listed device.
+// An empty file yields an empty map. Invalid records return no partial result
+// and match os.ErrInvalid.
+func ParseIOMax(data []byte) (map[Device]IOLimits, error) {
+	return parseDeviceRecords(data, parseIOLimits)
+}
+
+// ParseIOWeights decodes io.weight. A default weight is required. Invalid
+// records match os.ErrInvalid and return a zero IOWeights.
+func ParseIOWeights(data []byte) (IOWeights, error) {
+	weights := IOWeights{Devices: make(map[Device]IOWeight)}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if len(fields) != 2 {
+			return IOWeights{}, os.ErrInvalid
+		}
+
+		weight, err := parseIOWeight(fields[1])
+		if err != nil {
+			return IOWeights{}, err
+		}
+		if fields[0] == "default" {
+			if weights.Default != 0 {
+				return IOWeights{}, os.ErrInvalid
+			}
+
+			weights.Default = weight
+			continue
+		}
+
+		device, err := parseDevice(fields[0])
+		if err != nil {
+			return IOWeights{}, err
+		}
+		if _, exists := weights.Devices[device]; exists {
+			return IOWeights{}, os.ErrInvalid
+		}
+
+		weights.Devices[device] = weight
+	}
+	if weights.Default == 0 {
+		return IOWeights{}, os.ErrInvalid
+	}
+	return weights, nil
+}
+
+// ParseIOStat decodes io.stat, retaining fields added by device policies.
+// An empty file yields an empty map. Invalid records return no partial result
+// and match os.ErrInvalid.
+func ParseIOStat(data []byte) (map[Device]IOStat, error) {
+	return parseDeviceRecords(data, parseIOStat)
+}
+
 // Device identifies a Linux block device by its major and minor numbers.
 type Device struct {
 	// Major is the 12-bit Linux device major number.
 	Major uint32
 	// Minor is the 20-bit Linux device minor number.
 	Minor uint32
+}
+
+func (device Device) valid() bool {
+	return device.Major < 1<<deviceMajorBits && device.Minor < 1<<deviceMinorBits
+}
+
+func (device Device) text() string {
+	return strconv.FormatUint(uint64(device.Major), 10) + ":" + strconv.FormatUint(uint64(device.Minor), 10)
 }
 
 // IORate is a positive finite rate or UnlimitedIORate. Zero leaves a field
@@ -42,6 +106,10 @@ type IOWeight uint16
 
 // InheritIOWeight removes a device override and restores the group's default.
 const InheritIOWeight IOWeight = 0
+
+func (weight IOWeight) valid() bool {
+	return weight >= 1 && weight <= 10000
+}
 
 // IOWeights is an io.weight snapshot of the group default and device overrides.
 type IOWeights struct {
@@ -77,6 +145,7 @@ func (g *Group) IOMax() (map[Device]IOLimits, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseIOMax(data)
 }
 
@@ -100,6 +169,7 @@ func (g *Group) SetIOMax(device Device, limits IOLimits) error {
 		if !validIORate(index, rate) {
 			return &os.PathError{Op: "write", Path: name, Err: os.ErrInvalid}
 		}
+
 		command.WriteByte(' ')
 		command.WriteString(ioLimitKeys[index])
 		command.WriteByte('=')
@@ -118,6 +188,7 @@ func (g *Group) IOWeights() (IOWeights, error) {
 	if err != nil {
 		return IOWeights{}, err
 	}
+
 	return ParseIOWeights(data)
 }
 
@@ -128,6 +199,7 @@ func (g *Group) SetIOWeight(weight IOWeight) error {
 	if !weight.valid() {
 		return &os.PathError{Op: "write", Path: name, Err: os.ErrInvalid}
 	}
+
 	return g.write(name, []byte("default "+strconv.FormatUint(uint64(weight), 10)))
 }
 
@@ -155,60 +227,8 @@ func (g *Group) IOStat() (map[Device]IOStat, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseIOStat(data)
-}
-
-// ParseIOMax decodes io.max, retaining the four limits for each listed device.
-// An empty file yields an empty map. Invalid records return no partial result
-// and match os.ErrInvalid.
-func ParseIOMax(data []byte) (map[Device]IOLimits, error) {
-	return parseDeviceRecords(data, parseIOLimits)
-}
-
-// ParseIOWeights decodes io.weight. A default weight is required. Invalid
-// records match os.ErrInvalid and return a zero IOWeights.
-func ParseIOWeights(data []byte) (IOWeights, error) {
-	weights := IOWeights{Devices: make(map[Device]IOWeight)}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		if len(fields) != 2 {
-			return IOWeights{}, os.ErrInvalid
-		}
-		weight, err := parseIOWeight(fields[1])
-		if err != nil {
-			return IOWeights{}, err
-		}
-		if fields[0] == "default" {
-			if weights.Default != 0 {
-				return IOWeights{}, os.ErrInvalid
-			}
-			weights.Default = weight
-			continue
-		}
-
-		device, err := parseDevice(fields[0])
-		if err != nil {
-			return IOWeights{}, err
-		}
-		if _, exists := weights.Devices[device]; exists {
-			return IOWeights{}, os.ErrInvalid
-		}
-		weights.Devices[device] = weight
-	}
-	if weights.Default == 0 {
-		return IOWeights{}, os.ErrInvalid
-	}
-	return weights, nil
-}
-
-// ParseIOStat decodes io.stat, retaining fields added by device policies.
-// An empty file yields an empty map. Invalid records return no partial result
-// and match os.ErrInvalid.
-func ParseIOStat(data []byte) (map[Device]IOStat, error) {
-	return parseDeviceRecords(data, parseIOStat)
 }
 
 const (
@@ -217,18 +237,6 @@ const (
 )
 
 var ioLimitKeys = [...]string{"rbps", "wbps", "riops", "wiops"}
-
-func (device Device) valid() bool {
-	return device.Major < 1<<deviceMajorBits && device.Minor < 1<<deviceMinorBits
-}
-
-func (device Device) text() string {
-	return strconv.FormatUint(uint64(device.Major), 10) + ":" + strconv.FormatUint(uint64(device.Minor), 10)
-}
-
-func (weight IOWeight) valid() bool {
-	return weight >= 1 && weight <= 10000
-}
 
 func parseDevice(text string) (Device, error) {
 	majorText, minorText, found := strings.Cut(text, ":")
@@ -240,10 +248,12 @@ func parseDevice(text string) (Device, error) {
 	if err != nil {
 		return Device{}, os.ErrInvalid
 	}
+
 	minor, err := strconv.ParseUint(minorText, 10, deviceMinorBits)
 	if err != nil {
 		return Device{}, os.ErrInvalid
 	}
+
 	return Device{Major: uint32(major), Minor: uint32(minor)}, nil
 }
 
@@ -263,6 +273,7 @@ func parseDeviceRecords[T any](data []byte, parse func([]string) (T, error)) (ma
 		if len(fields) == 0 {
 			continue
 		}
+
 		device, err := parseDevice(fields[0])
 		if err != nil {
 			return nil, err
@@ -275,6 +286,7 @@ func parseDeviceRecords[T any](data []byte, parse func([]string) (T, error)) (ma
 		if err != nil {
 			return nil, err
 		}
+
 		records[device] = record
 	}
 	return records, nil
@@ -285,6 +297,7 @@ func parseIOLimits(fields []string) (IOLimits, error) {
 	if len(fields) != len(rates) {
 		return IOLimits{}, os.ErrInvalid
 	}
+
 	for _, field := range fields {
 		key, value, found := strings.Cut(field, "=")
 		if !found {
@@ -305,6 +318,7 @@ func parseIOLimits(fields []string) (IOLimits, error) {
 		if err != nil || rate == UnlimitedIORate || !validIORate(index, rate) {
 			return IOLimits{}, os.ErrInvalid
 		}
+
 		rates[index] = rate
 	}
 	return IOLimits{ReadBPS: rates[0], WriteBPS: rates[1], ReadIOPS: rates[2], WriteIOPS: rates[3]}, nil
@@ -326,6 +340,7 @@ func parseIOStat(fields []string) (IOStat, error) {
 		if !found || key == "" || value == "" || seen[key] {
 			return IOStat{}, os.ErrInvalid
 		}
+
 		seen[key] = true
 
 		counter, known := counters[key]
@@ -334,6 +349,7 @@ func parseIOStat(fields []string) (IOStat, error) {
 			if err != nil {
 				return IOStat{}, err
 			}
+
 			*counter = parsed
 		} else {
 			if stat.Other == nil {

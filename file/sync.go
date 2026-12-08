@@ -36,6 +36,7 @@ func syncFile(f *os.File, op string, operation func(int) error) error {
 	if f == nil || *f == (os.File{}) {
 		return &os.PathError{Op: op, Err: os.ErrInvalid}
 	}
+
 	if err := control(f, operation); err != nil {
 		return &os.PathError{Op: op, Path: f.Name(), Err: err}
 	}

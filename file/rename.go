@@ -8,28 +8,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// RenameMode selects one of the named renameat2 operations.
-type RenameMode uint32
-
-// Replace atomically replaces an existing destination, as in os.Rename.
-const Replace RenameMode = 0
-
-// NoReplace fails with EEXIST if the destination exists (RENAME_NOREPLACE).
-const NoReplace RenameMode = unix.RENAME_NOREPLACE
-
-// Exchange atomically swaps two existing entries, which may have different
-// types (RENAME_EXCHANGE). Both names must exist.
-const Exchange RenameMode = unix.RENAME_EXCHANGE
-
-// Whiteout moves the source and atomically creates a whiteout at its old
-// name (RENAME_WHITEOUT). The destination can be replaced, as with Replace.
-// If both names already refer to the same inode, the operation succeeds as a no-op.
-const Whiteout RenameMode = unix.RENAME_WHITEOUT
-
-// WhiteoutNoReplace creates a whiteout as in Whiteout and returns EEXIST if
-// the destination exists. Neither entry changes on that conflict.
-const WhiteoutNoReplace RenameMode = unix.RENAME_WHITEOUT | unix.RENAME_NOREPLACE
-
 // Rename moves or exchanges directory entries through [renameat2(2)]. Each
 // name is relative to its corresponding directory; absolute names ignore that
 // anchor. Both anchors must be live and nonnil. Intermediate symlinks and ..
@@ -62,3 +40,25 @@ func Rename(oldDir *os.File, oldName string, newDir *os.File, newName string, mo
 	}
 	return nil
 }
+
+// RenameMode selects one of the named renameat2 operations.
+type RenameMode uint32
+
+// Replace atomically replaces an existing destination, as in os.Rename.
+const Replace RenameMode = 0
+
+// NoReplace fails with EEXIST if the destination exists (RENAME_NOREPLACE).
+const NoReplace RenameMode = unix.RENAME_NOREPLACE
+
+// Exchange atomically swaps two existing entries, which may have different
+// types (RENAME_EXCHANGE). Both names must exist.
+const Exchange RenameMode = unix.RENAME_EXCHANGE
+
+// Whiteout moves the source and atomically creates a whiteout at its old
+// name (RENAME_WHITEOUT). The destination can be replaced, as with Replace.
+// If both names already refer to the same inode, the operation succeeds as a no-op.
+const Whiteout RenameMode = unix.RENAME_WHITEOUT
+
+// WhiteoutNoReplace creates a whiteout as in Whiteout and returns EEXIST if
+// the destination exists. Neither entry changes on that conflict.
+const WhiteoutNoReplace RenameMode = unix.RENAME_WHITEOUT | unix.RENAME_NOREPLACE

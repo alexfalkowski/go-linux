@@ -284,6 +284,7 @@ func TestRecordLockChild(t *testing.T) {
 	if len(args) < 5 || args[len(args)-5] != "record-lock-child" {
 		return
 	}
+
 	scope, err := strconv.Atoi(args[len(args)-3])
 	require.NoError(t, err)
 	start, err := strconv.ParseInt(args[len(args)-2], 10, 64)
@@ -318,6 +319,7 @@ func TestRecordLockChild(t *testing.T) {
 			require.NoError(t, err)
 			return
 		}
+
 		_, err = os.Stdout.WriteString("L")
 		require.NoError(t, err)
 	default:

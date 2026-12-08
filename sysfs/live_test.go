@@ -44,6 +44,7 @@ func TestLiveNetworkInformationMatchesAvailableInterfaces(t *testing.T) {
 			if !found {
 				break
 			}
+
 			stableIdentity := before.Index == after.Index
 			stableMTU := before.MTU == after.MTU
 			if !stableIdentity || !stableMTU {
@@ -124,6 +125,7 @@ func TestLiveUnavailableLoopbackSpeedPreservesKernelReadErrno(t *testing.T) {
 		if iface.Flags&net.FlagLoopback == 0 {
 			continue
 		}
+
 		device, err := fs.NetworkInterface(iface.Name)
 		require.NoError(t, err)
 		before := test.DescriptorCount(t)

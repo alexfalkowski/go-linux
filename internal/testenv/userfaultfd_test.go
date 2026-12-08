@@ -16,6 +16,7 @@ func TestUserfaultFDOpenDenialSkipsOnlyOptionalVerification(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.RecordChildCoverage(t)
 	test.LockThread()
 	filter := test.SeccompErrnoFilter(t, test.UserfaultFDSyscall, test.ErrPermissionDenied)
@@ -36,6 +37,7 @@ func TestOptionalMissingPageProbeWorksWithoutWriteProtectionWake(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	test.LockThread()
 	test.RefuseFaultWake(t)
 

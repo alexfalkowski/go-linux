@@ -82,6 +82,7 @@ func HugeTLBWorkloadChild(t *testing.T) {
 		require.FailNow(t, "HugeTLB fixture page size exceeds the addressable mapping length")
 		return
 	}
+
 	var start [1]byte
 	_, err := os.Stdout.Write([]byte{1})
 	require.NoError(t, err)
@@ -97,7 +98,10 @@ func HugeTLBWorkloadChild(t *testing.T) {
 		require.NoError(t, err)
 		return
 	}
-	t.Cleanup(func() { require.NoError(t, unix.Munmap(data)) })
+
+	t.Cleanup(func() {
+		require.NoError(t, unix.Munmap(data))
+	})
 	if mode == "hugetlb-reserve" {
 		require.FailNow(t, "the HugeTLB reservation unexpectedly succeeded")
 		return
@@ -106,7 +110,9 @@ func HugeTLBWorkloadChild(t *testing.T) {
 		// Let the bounded child report the rejected memory access to its parent.
 		previous := debug.SetPanicOnFault(true)
 		defer debug.SetPanicOnFault(previous)
-		require.Panics(t, func() { data[0] = 1 })
+		require.Panics(t, func() {
+			data[0] = 1
+		})
 		return
 	}
 

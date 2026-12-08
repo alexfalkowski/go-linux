@@ -9,6 +9,35 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Fallocate applies mode to length bytes starting at offset on a writable handle.
+// The file is borrowed and its current offset is unchanged. Concurrent Close
+// either lets an admitted operation finish on the original file or returns
+// an error matching os.ErrClosed from Fallocate. Coordinate overlapping I/O
+// and range changes with other users of the file.
+//
+// A nil or zero file, an invalid mode combination, a negative offset, or a
+// nonpositive length matches os.ErrInvalid. A range whose end exceeds MaxInt64
+// returns EFBIG. Linux checks filesystem support, alignment, and file size
+// constraints. Errors are wrapped in os.PathError and preserve errno.
+// An operation may block in the kernel. Fallocate performs one kernel call
+// for valid input, without retries, emulation, or rollback.
+func Fallocate(f *os.File, mode AllocationMode, offset, length int64) error {
+	if f == nil || *f == (os.File{}) {
+		return &os.PathError{Op: "fallocate", Err: os.ErrInvalid}
+	}
+
+	if err := validateAllocation(mode, offset, length); err != nil {
+		return &os.PathError{Op: "fallocate", Path: f.Name(), Err: err}
+	}
+
+	if err := control(f, func(fd int) error {
+		return unix.Fallocate(fd, uint32(mode), offset, length)
+	}); err != nil {
+		return &os.PathError{Op: "fallocate", Path: f.Name(), Err: err}
+	}
+	return nil
+}
+
 // AllocationMode selects one fallocate operation, optionally modified by KeepSize.
 // The zero value is Allocate.
 type AllocationMode uint32
@@ -45,35 +74,6 @@ const UnshareRange AllocationMode = unix.FALLOC_FL_UNSHARE_RANGE
 // overwrites. It extends the file if the range ends beyond EOF and must be
 // used alone. Filesystem granularity and backing-device support apply.
 const WriteZeroes AllocationMode = unix.FALLOC_FL_WRITE_ZEROES
-
-// Fallocate applies mode to length bytes starting at offset on a writable handle.
-// The file is borrowed and its current offset is unchanged. Concurrent Close
-// either lets an admitted operation finish on the original file or returns
-// an error matching os.ErrClosed from Fallocate. Coordinate overlapping I/O
-// and range changes with other users of the file.
-//
-// A nil or zero file, an invalid mode combination, a negative offset, or a
-// nonpositive length matches os.ErrInvalid. A range whose end exceeds MaxInt64
-// returns EFBIG. Linux checks filesystem support, alignment, and file size
-// constraints. Errors are wrapped in os.PathError and preserve errno.
-// An operation may block in the kernel. Fallocate performs one kernel call
-// for valid input, without retries, emulation, or rollback.
-func Fallocate(f *os.File, mode AllocationMode, offset, length int64) error {
-	if f == nil || *f == (os.File{}) {
-		return &os.PathError{Op: "fallocate", Err: os.ErrInvalid}
-	}
-
-	if err := validateAllocation(mode, offset, length); err != nil {
-		return &os.PathError{Op: "fallocate", Path: f.Name(), Err: err}
-	}
-
-	if err := control(f, func(fd int) error {
-		return unix.Fallocate(fd, uint32(mode), offset, length)
-	}); err != nil {
-		return &os.PathError{Op: "fallocate", Path: f.Name(), Err: err}
-	}
-	return nil
-}
 
 func validateAllocation(mode AllocationMode, offset, length int64) error {
 	switch mode {

@@ -150,6 +150,7 @@ func TestIterationCleansUpOnBreak(t *testing.T) {
 	if !test.FanotifyNamespace(t) {
 		return
 	}
+
 	group, err := fanotify.New(fanotify.Notification)
 	require.NoError(t, err)
 	test.Cleanup(t, group)
@@ -190,6 +191,7 @@ func TestIterationCleansUpOnPanic(t *testing.T) {
 	if !test.FanotifyNamespace(t) {
 		return
 	}
+
 	group, err := fanotify.New(fanotify.Notification)
 	require.NoError(t, err)
 	test.Cleanup(t, group)

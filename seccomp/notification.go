@@ -56,6 +56,7 @@ func (filter *Filter) Listen(options Options) (*Listener, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	flags := uintptr(options.Flags) | unix.SECCOMP_FILTER_FLAG_NEW_LISTENER
 	descriptor, err := filter.attach(flags, options.Privileges)
 	if err != nil {
@@ -97,6 +98,7 @@ func (listener *Listener) Close() error {
 		listener.mu.Unlock()
 		return os.ErrClosed
 	}
+
 	listener.closed = true
 	closeNow := listener.active == 0
 	listener.mu.Unlock()
@@ -124,6 +126,7 @@ func (listener *Listener) Receive() (Notification, error) {
 	if err != nil {
 		return Notification{}, err
 	}
+
 	return Notification{
 		ID: request.id, ThreadID: request.tid, Flags: request.flags,
 		Syscall: request.data.number, Architecture: request.data.architecture,
@@ -147,6 +150,7 @@ func (listener *Listener) Respond(id NotificationID, value int64) error {
 	if value < 0 && value >= -maxErrno {
 		return os.NewSyscallError("seccomp notification respond", os.ErrInvalid)
 	}
+
 	return listener.respond(notificationResponse{id: id, value: value})
 }
 
@@ -157,6 +161,7 @@ func (listener *Listener) RespondError(id NotificationID, errno syscall.Errno) e
 	if errno == 0 || errno > maxErrno {
 		return os.NewSyscallError("seccomp notification respond", os.ErrInvalid)
 	}
+
 	return listener.respond(notificationResponse{id: id, errno: -int32(errno)})
 }
 
@@ -193,6 +198,7 @@ func (listener *Listener) ioctl(operation string, request uintptr, argument unsa
 		listener.mu.Unlock()
 		return -1, os.NewSyscallError(operation, os.ErrClosed)
 	}
+
 	listener.active++
 	listener.mu.Unlock()
 	defer listener.finishIoctl()
@@ -201,6 +207,7 @@ func (listener *Listener) ioctl(operation string, request uintptr, argument unsa
 	if errno != 0 {
 		return -1, os.NewSyscallError(operation, errno)
 	}
+
 	return int(result), nil
 }
 
@@ -253,6 +260,7 @@ func queryNotificationSizes() (notificationSizes, error) {
 	if errno != 0 {
 		return notificationSizes{}, os.NewSyscallError(operation, errno)
 	}
+
 	shortRequest := uintptr(sizes.request) < unsafe.Sizeof(notificationRequest{})
 	shortResponse := uintptr(sizes.response) < unsafe.Sizeof(notificationResponse{})
 	shortData := uintptr(sizes.data) < unsafe.Sizeof(notificationData{})

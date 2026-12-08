@@ -1,4 +1,4 @@
-# landlock
+# 🔒 landlock
 
 `github.com/alexfalkowski/go-linux/v2/landlock` builds and applies Linux access rulesets. The package targets Linux 7.0+ with Landlock enabled and permitted by existing security policy. It exposes [Landlock's filesystem, port, and IPC mechanisms](https://docs.kernel.org/7.0/userspace-api/landlock.html), without providing a complete sandbox or container runtime.
 

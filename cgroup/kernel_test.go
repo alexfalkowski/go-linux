@@ -225,6 +225,7 @@ func TestDelegatedCreationFailureCleansUp(t *testing.T) {
 		require.NoError(t, err, "%s", output)
 		return
 	}
+
 	group := test.DelegatedCgroup(t)
 	release := test.ExhaustDescriptors(t)
 

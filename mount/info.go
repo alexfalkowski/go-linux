@@ -240,6 +240,7 @@ func statMask(mask StatMask) uint64 {
 	if mask == 0 {
 		return uint64(MaskMount)
 	}
+
 	return uint64(mask)
 }
 
@@ -256,6 +257,7 @@ func statMount(request *mountIDRequest, flags uintptr) (Info, error) {
 		if errno != 0 {
 			return Info{}, errno
 		}
+
 		return decodeInfo(buffer)
 	}
 }

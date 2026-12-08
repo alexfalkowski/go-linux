@@ -78,6 +78,8 @@ type SyncOptions struct {
 	Flags SyncFlags
 }
 
+type regionLayout = mapping.Owner
+
 // Map creates a file-backed region using [mmap(2)]. It borrows file only during
 // the call, protecting descriptor lifetime against concurrent file.Close. The
 // caller owns the returned region and must close it independently of the file.
@@ -107,11 +109,14 @@ func Map(file *os.File, offset int64, length int, options Options) (*Region, err
 		return nil, &os.PathError{Op: "mmap", Path: "mmap", Err: err}
 	}
 
-	var data []byte
-	var callErr error
-	err = conn.Control(func(fd uintptr) {
+	var (
+		data    []byte
+		callErr error
+	)
+	mapFile := func(fd uintptr) {
 		data, callErr = unix.Mmap(int(fd), offset, length, int(options.Protection), flags)
-	})
+	}
+	err = conn.Control(mapFile)
 	if err != nil {
 		// os.File's raw Control reports its private closing error when Close
 		// prevents the callback; normalize it to the public owner error.
@@ -150,8 +155,6 @@ func Anonymous(length int, options Options) (*Region, error) {
 	return region, nil
 }
 
-type regionLayout = mapping.Owner
-
 // Region owns one complete mapping. Do not copy a Region after first use.
 // Nil receivers are unsupported. The zero value owns nothing: Bytes returns
 // nil and error-returning methods match os.ErrInvalid. After successful Close,
@@ -183,9 +186,6 @@ func (r *Region) Bytes() []byte {
 	return r.view()
 }
 
-// view returns the current mapping while the caller holds the region mutex.
-func (r *Region) view() []byte { return mapping.Of(r).Bytes() }
-
 // Resize sets the region's byte length through [mremap(2)]. Linux may
 // relocate the mapping. The retained prefix keeps its contents and protection.
 // Linux rounds both lengths up to pages. Shrinking releases only whole pages,
@@ -214,10 +214,12 @@ func (r *Region) Resize(length int) error {
 	if length <= 0 {
 		return &os.PathError{Op: "mremap", Path: "mmap", Err: os.ErrInvalid}
 	}
+
 	requestedPages := 1 + (length-1)/os.Getpagesize()
 	if r.sharedAnonymousPages > 0 && requestedPages > r.sharedAnonymousPages {
 		return &os.PathError{Op: "mremap", Path: "mmap", Err: os.ErrInvalid}
 	}
+
 	layout := mapping.Of(r)
 	layout.Lock()
 	defer layout.Unlock()
@@ -252,6 +254,7 @@ func (r *Region) Protect(protection Protection) error {
 	if protection & ^(Read|Write) != 0 {
 		return &os.PathError{Op: "mprotect", Path: "mmap", Err: os.ErrInvalid}
 	}
+
 	if err := unix.Mprotect(r.view(), int(protection)); err != nil {
 		return &os.PathError{Op: "mprotect", Path: "mmap", Err: err}
 	}
@@ -292,6 +295,7 @@ func (r *Region) Sync(options SyncOptions) error {
 	if options.Flags & ^SyncInvalidate != 0 {
 		return &os.PathError{Op: "msync", Path: "mmap", Err: os.ErrInvalid}
 	}
+
 	if err := unix.Msync(r.view(), flags|int(options.Flags)); err != nil {
 		return &os.PathError{Op: "msync", Path: "mmap", Err: err}
 	}
@@ -313,6 +317,7 @@ func (r *Region) Close() error {
 	if err := r.stateError(); err != nil {
 		return &os.PathError{Op: "munmap", Path: "mmap", Err: err}
 	}
+
 	layout := mapping.Of(r)
 	layout.Lock()
 	defer layout.Unlock()
@@ -327,6 +332,11 @@ func (r *Region) Close() error {
 	layout.EndChange(nil)
 	r.closed = true
 	return nil
+}
+
+// view returns the current mapping while the caller holds the region mutex.
+func (r *Region) view() []byte {
+	return mapping.Of(r).Bytes()
 }
 
 // stateError requires r.mu to be held; nil data alone cannot distinguish a

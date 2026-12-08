@@ -1,4 +1,4 @@
-# Linux keys and keyrings
+# 🔑 Linux keys and keyrings
 
 Use `keyring` to make a kernel credential available to an isolated worker or
 its descendants. For example, a worker can create a private session, add a

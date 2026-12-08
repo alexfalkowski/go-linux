@@ -87,5 +87,6 @@ func readCapabilities(buffer Capabilities) (int, error) {
 	if errno != 0 {
 		return 0, os.NewSyscallError("keyctl capabilities", errno)
 	}
+
 	return int(length), nil
 }

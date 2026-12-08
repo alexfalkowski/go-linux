@@ -25,6 +25,7 @@ func TestNewRejectsMismatchedArchitectures(t *testing.T) {
 		if architecture == native {
 			continue
 		}
+
 		filter, err := seccomp.New(architecture, []seccomp.Instruction{{Code: seccomp.Return, K: uint32(seccomp.Allow)}})
 		require.ErrorIs(t, err, os.ErrInvalid, "architecture=%#x", architecture)
 		require.Nil(t, filter)
@@ -65,6 +66,7 @@ func TestNewCopiesProgramStorage(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	native, err := seccomp.NativeArchitecture()
 	require.NoError(t, err)
@@ -84,6 +86,7 @@ func TestMaximumProgramLoads(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompMaximumFilter(t)
 
@@ -94,6 +97,7 @@ func TestFilterTreeExhaustionDoesNotAttachRejectedFilter(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompMaximumFilter(t)
 	filtersBefore := test.SeccompFilterCount(t)
@@ -118,6 +122,7 @@ func TestLoadRejectsInvalidOptionsBeforeChangingState(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompFilter(t, []seccomp.Instruction{{Code: seccomp.Return, K: uint32(seccomp.Allow)}})
 	before := test.NoNewPrivileges(t)
@@ -176,6 +181,7 @@ func TestGuardRejectsX32(t *testing.T) {
 		test.InvokeX32(t)
 		return
 	}
+
 	ctx, command := test.Command(t, t.Name(), "--", marker)
 
 	output, err := command.CombinedOutput()

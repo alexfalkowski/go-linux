@@ -532,6 +532,7 @@ func TestPollRegistrationFailureReturnsNoWatcherAndClosesDescriptor(t *testing.T
 		require.Equal(t, before, test.DescriptorCount(t), "failed poll registration must close the acquired watcher")
 		return
 	}
+
 	ctx, command := test.Command(t, t.Name(), child)
 	output, err := command.CombinedOutput()
 	require.NoError(t, ctx.Err())

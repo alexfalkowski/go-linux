@@ -78,8 +78,10 @@ func InvalidNamespaceFiles(t *testing.T) map[string]*os.File {
 // NamespaceOwnerUID independently observes NS_GET_OWNER_UID for a live fixture.
 func NamespaceOwnerUID(t *testing.T, file *os.File) uint32 {
 	t.Helper()
-	var uid uint32
-	var err error
+	var (
+		uid uint32
+		err error
+	)
 	FileControl(t, file, func(fd uintptr) {
 		uid, err = unix.IoctlGetUint32(int(fd), unix.NS_GET_OWNER_UID)
 	})

@@ -34,6 +34,7 @@ func Unshare(types Type) error {
 		if err != nil {
 			return os.NewSyscallError("unshare", err)
 		}
+
 		if err := process.Release(); err != nil {
 			return os.NewSyscallError("unshare", err)
 		}

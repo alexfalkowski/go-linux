@@ -315,6 +315,7 @@ func waitForFrozen(group *cgroup.Group, watcher *cgroup.EventWatcher) error {
 	if err != nil {
 		return err
 	}
+
 	for !event.Frozen {
 		event, err = watcher.Read()
 		if err != nil {

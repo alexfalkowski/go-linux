@@ -11,14 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ForkFaultReader owns the result pipe and reaping for a native fork fixture.
-type ForkFaultReader struct {
-	fork    <-chan ReadResult[int]
-	reader  *os.File
-	process *os.Process
-	reaped  bool
-}
-
 // StartForkFaultRead forks a child that reads a byte from the inherited
 // mapping. The parent must consume the fork notification before the load.
 func StartForkFaultRead(t *testing.T, address *byte) *ForkFaultReader {
@@ -46,6 +38,7 @@ func StartForkFaultRead(t *testing.T, address *byte) *ForkFaultReader {
 				if result.Err != nil {
 					return
 				}
+
 				process, err := os.FindProcess(result.Value)
 				require.NoError(t, err)
 				fixture.process = process
@@ -59,6 +52,14 @@ func StartForkFaultRead(t *testing.T, address *byte) *ForkFaultReader {
 		_, _ = fixture.process.Wait()
 	})
 	return fixture
+}
+
+// ForkFaultReader owns the result pipe and reaping for a native fork fixture.
+type ForkFaultReader struct {
+	fork    <-chan ReadResult[int]
+	reader  *os.File
+	process *os.Process
+	reaped  bool
 }
 
 // Read returns the child's observed byte and reaps the child.

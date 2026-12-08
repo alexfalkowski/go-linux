@@ -13,8 +13,10 @@ import (
 // decode accepts only bytes read from our own group: fd fields are owned live
 // descriptors, never arbitrary user input. Keep this boundary private.
 func (g *Group) decode(p []byte) ([]*Event, error) {
-	var events []*Event
-	var decodeErr error
+	var (
+		events    []*Event
+		decodeErr error
+	)
 	for len(p) >= unix.FAN_EVENT_METADATA_LEN {
 		length := int(binary.NativeEndian.Uint32(p[:4]))
 		if length < unix.FAN_EVENT_METADATA_LEN || length > len(p) {
@@ -25,6 +27,7 @@ func (g *Group) decode(p []byte) ([]*Event, error) {
 			p = nil
 			break
 		}
+
 		event, err := g.decodeEvent(p[:length])
 		events = append(events, event)
 		decodeErr = errors.Join(decodeErr, err)
@@ -50,9 +53,10 @@ func (g *Group) decode(p []byte) ([]*Event, error) {
 func (g *Group) decodeEvent(p []byte) (*Event, error) {
 	fd := int(int32(binary.NativeEndian.Uint32(p[16:20]))) //nolint:gosec // Preserve the signed Linux fd field, including FAN_NOFD.
 	event := &Event{
-		group: g, fd: fd,
-		Mask: Mask(binary.NativeEndian.Uint64(p[8:16])),
-		PID:  int(int32(binary.NativeEndian.Uint32(p[20:24]))), //nolint:gosec // Preserve the signed Linux pid field.
+		group: g,
+		fd:    fd,
+		Mask:  Mask(binary.NativeEndian.Uint64(p[8:16])),
+		PID:   int(int32(binary.NativeEndian.Uint32(p[20:24]))), //nolint:gosec // Preserve the signed Linux pid field.
 	}
 	if fd >= 0 {
 		event.file = os.NewFile(uintptr(fd), "fanotify-event")
@@ -82,10 +86,12 @@ func decodeInfo(p []byte) ([]Info, error) {
 		if len(p) < 4 {
 			return nil, os.ErrInvalid
 		}
+
 		length := int(binary.NativeEndian.Uint16(p[2:4]))
 		if length < 4 || length > len(p) {
 			return nil, os.ErrInvalid
 		}
+
 		info = append(info, Info{Type: p[0], Data: append([]byte(nil), p[4:length]...)})
 		p = p[length:]
 	}

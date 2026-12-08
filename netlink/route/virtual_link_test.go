@@ -111,6 +111,7 @@ func TestVethPeerNameConflictLeavesExistingLinkAndNoNewPair(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("occupied", route.Dummy))
 	original := test.RouteLink(t, conn, "occupied")
@@ -126,6 +127,7 @@ func TestBridgeMembershipCanBeClearedWithoutDeletingThePort(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("bridge0", route.Bridge))
 	bridge := test.RouteLink(t, conn, "bridge0")
@@ -146,6 +148,7 @@ func TestReplacingBridgeMasterCanDetachBeforeRejection(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("bridge0", route.Bridge))
 	bridge := test.RouteLink(t, conn, "bridge0")
@@ -163,6 +166,7 @@ func TestDeletingBridgeDetachesItsVethPort(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("bridge0", route.Bridge))
 	bridge := test.RouteLink(t, conn, "bridge0")
@@ -184,6 +188,7 @@ func TestBridgeForwardsTrafficToAMovedVethEndpoint(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	child, _ := test.NamespaceChild(t, namespace.Network)
 	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "net"))
 	conn := test.Route(t)
@@ -237,6 +242,7 @@ func TestMoveLinkCanSucceedBeforeRenameIsRejected(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	child, _ := test.NamespaceChild(t, namespace.Network)
 	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "net"))
 	conn := test.Route(t)
@@ -257,6 +263,7 @@ func TestVethPairOutlivesConnectionAndDeletesAcrossNamespaces(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	child, _ := test.NamespaceChild(t, namespace.Network)
 	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "net"))
 	conn := test.Route(t)
@@ -282,6 +289,7 @@ func TestVethPeerIsRemovedWhenTargetNamespaceIsDestroyed(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	child, input := test.NamespaceChild(t, namespace.Network)
 	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "net"))
 	conn := test.Route(t)

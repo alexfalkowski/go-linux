@@ -17,6 +17,7 @@ func TestNeighborLifecycleOnPrivateInterface(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("fixture0", route.Dummy))
 	link := test.RouteLink(t, conn, "fixture0")
@@ -78,6 +79,7 @@ func TestMaskedPolicyRuleSelectsPrivateTable(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("default0", route.Dummy))
 	require.NoError(t, conn.AddLink("policy0", route.Dummy))
@@ -138,6 +140,7 @@ func TestDeleteRuleKeepsCompetingMaskedRule(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	masked := route.RuleConfig{
 		Family: route.IPv4, Priority: 100, Action: route.RuleNOP,
@@ -233,6 +236,7 @@ func TestNeighborListenerSkipsSharedBridgeForwardingRecords(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddLink("bridge0", route.Bridge))
 	require.NoError(t, conn.AddVeth(route.VethConfig{Name: "port0", PeerName: "peer0"}))
@@ -252,6 +256,7 @@ func TestRuleGotoReportsUnresolvedTarget(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	config := route.RuleConfig{
 		Family: route.IPv4, Priority: 100, Action: route.RuleGoto, GotoPriority: 200, Flags: route.RuleInvert,
@@ -285,6 +290,7 @@ func TestRejectedNeighborAddCanLeaveCacheEntry(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	require.NoError(t, conn.AddVeth(route.VethConfig{Name: "fixture0", PeerName: "peer0"}))
 	link := test.RouteLink(t, conn, "fixture0")

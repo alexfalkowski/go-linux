@@ -9,6 +9,45 @@ import (
 	"time"
 )
 
+// ParseCounters decodes a cgroup flat-keyed unsigned counter snapshot, such as
+// cpu.stat, memory.stat, memory.events, or pids.events. Unknown keys are kept.
+// Empty input, duplicate keys, nondecimal or overflowing values, and records
+// with other than two fields match os.ErrInvalid and return no partial result.
+// Blank lines are ignored. Keys and units retain the named Linux file's meaning.
+func ParseCounters(data []byte) (map[string]uint64, error) {
+	values, err := parseFlatRecords[string](data, decimal)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) == 0 {
+		return nil, os.ErrInvalid
+	}
+	return values, nil
+}
+
+// ParseEvents decodes cgroup.events. populated and frozen must each be present
+// exactly once with a 0 or 1 value. Other unsigned fields are preserved. Invalid
+// input matches os.ErrInvalid and returns a zero Event. ParseCounters supplies
+// the flat-keyed parsing rules.
+func ParseEvents(data []byte) (Event, error) {
+	values, err := ParseCounters(data)
+	if err != nil {
+		return Event{}, err
+	}
+
+	populated, hasPopulated := values["populated"]
+	frozen, hasFrozen := values["frozen"]
+	missingState := !hasPopulated || !hasFrozen
+	invalidState := populated > 1 || frozen > 1
+	if missingState || invalidState {
+		return Event{}, os.ErrInvalid
+	}
+
+	delete(values, "populated")
+	delete(values, "frozen")
+	return Event{Populated: populated == 1, Frozen: frozen == 1, Other: values}, nil
+}
+
 // Limit is a nonnegative resource quantity, or Max. Its text representation is
 // the cgroup decimal/max format. Values below Max are invalid. Finite values
 // above int64 are outside this API's supported range.
@@ -81,6 +120,7 @@ func (b CPUBandwidth) MarshalText() ([]byte, error) {
 		if quotaTooSmall || fractionalQuota {
 			return nil, os.ErrInvalid
 		}
+
 		quota = strconv.FormatInt(b.Quota.Microseconds(), 10)
 	}
 	return []byte(quota + " " + strconv.FormatInt(b.Period.Microseconds(), 10)), nil
@@ -109,6 +149,7 @@ func (b *CPUBandwidth) UnmarshalText(data []byte) error {
 		if err != nil || value > maxQuota {
 			return os.ErrInvalid
 		}
+
 		quota = time.Duration(value) * time.Microsecond
 	}
 
@@ -121,22 +162,6 @@ func (b *CPUBandwidth) UnmarshalText(data []byte) error {
 	return nil
 }
 
-// ParseCounters decodes a cgroup flat-keyed unsigned counter snapshot, such as
-// cpu.stat, memory.stat, memory.events, or pids.events. Unknown keys are kept.
-// Empty input, duplicate keys, nondecimal or overflowing values, and records
-// with other than two fields match os.ErrInvalid and return no partial result.
-// Blank lines are ignored. Keys and units retain the named Linux file's meaning.
-func ParseCounters(data []byte) (map[string]uint64, error) {
-	values, err := parseFlatRecords[string](data, decimal)
-	if err != nil {
-		return nil, err
-	}
-	if len(values) == 0 {
-		return nil, os.ErrInvalid
-	}
-	return values, nil
-}
-
 func parseFlatRecords[K ~string, V any](data []byte, parse func(string) (V, error)) (map[K]V, error) {
 	values := make(map[K]V)
 	for line := range strings.SplitSeq(string(data), "\n") {
@@ -147,6 +172,7 @@ func parseFlatRecords[K ~string, V any](data []byte, parse func(string) (V, erro
 		if len(fields) != 2 {
 			return nil, os.ErrInvalid
 		}
+
 		key := K(fields[0])
 		if _, exists := values[key]; exists {
 			return nil, os.ErrInvalid
@@ -156,32 +182,10 @@ func parseFlatRecords[K ~string, V any](data []byte, parse func(string) (V, erro
 		if err != nil {
 			return nil, err
 		}
+
 		values[key] = value
 	}
 	return values, nil
-}
-
-// ParseEvents decodes cgroup.events. populated and frozen must each be present
-// exactly once with a 0 or 1 value. Other unsigned fields are preserved. Invalid
-// input matches os.ErrInvalid and returns a zero Event. ParseCounters supplies
-// the flat-keyed parsing rules.
-func ParseEvents(data []byte) (Event, error) {
-	values, err := ParseCounters(data)
-	if err != nil {
-		return Event{}, err
-	}
-
-	populated, hasPopulated := values["populated"]
-	frozen, hasFrozen := values["frozen"]
-	missingState := !hasPopulated || !hasFrozen
-	invalidState := populated > 1 || frozen > 1
-	if missingState || invalidState {
-		return Event{}, os.ErrInvalid
-	}
-
-	delete(values, "populated")
-	delete(values, "frozen")
-	return Event{Populated: populated == 1, Frozen: frozen == 1, Other: values}, nil
 }
 
 func decimal(text string) (uint64, error) {
@@ -192,6 +196,7 @@ func decimal(text string) (uint64, error) {
 	if empty || containsNonDigit {
 		return 0, os.ErrInvalid
 	}
+
 	value, err := strconv.ParseUint(text, 10, 64)
 	if err != nil {
 		return 0, os.ErrInvalid
@@ -223,5 +228,6 @@ func percentage(text string) (uint16, error) {
 	if total > 10000 {
 		return 0, os.ErrInvalid
 	}
+
 	return uint16(total), nil
 }

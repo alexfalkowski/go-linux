@@ -15,6 +15,7 @@ func TestAmbientSurvivesOrdinaryExec(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	test.CapabilityExecRules(t)
 	sets := capability.Sets{Permitted: capability.Chown | capability.BPF, Inheritable: capability.Chown | capability.BPF}
@@ -36,6 +37,7 @@ func TestPermittedIsRecomputedOnExec(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	test.CapabilityExecRules(t)
 	sets := capability.Sets{
@@ -56,6 +58,7 @@ func TestBoundingDropSurvivesExec(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	bounded, err := capability.Bounding(capability.BPF)
 	require.NoError(t, err)
@@ -75,6 +78,7 @@ func TestCapabilityExecChild(t *testing.T) {
 	if marker != "capability-exec-ambient" && marker != "capability-exec-empty" && marker != "capability-exec-bounding" {
 		return
 	}
+
 	test.LockThread()
 	sets, err := capability.Current()
 	require.NoError(t, err)

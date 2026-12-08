@@ -1,4 +1,4 @@
-# Mapped regions
+# 🗺️ Mapped regions
 
 Import `github.com/alexfalkowski/go-linux/v2/mmap` for anonymous or file-backed mapped memory. Linux 7.0+ is the baseline; see [verification status](verification.md), [executable examples](../mmap/example_test.go), and [design decisions](agents/accepted-design/mmap.md).
 

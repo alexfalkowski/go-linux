@@ -18,6 +18,7 @@ func Current() (Sets, error) {
 	if err := unix.Capget(&header, &data[0]); err != nil {
 		return Sets{}, os.NewSyscallError("capget", err)
 	}
+
 	return Sets{
 		Permitted:   Set(data[0].Permitted) | Set(data[1].Permitted)<<32,
 		Effective:   Set(data[0].Effective) | Set(data[1].Effective)<<32,

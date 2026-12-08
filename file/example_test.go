@@ -147,6 +147,7 @@ func ExampleStat() {
 		fmt.Println("Direct I/O unsupported")
 		return
 	}
+
 	readAlignment := metadata.DirectIOOffsetAlignment
 	if metadata.Mask&file.MaskDirectIOReadAlignment != 0 && metadata.DirectIOReadOffsetAlignment != 0 {
 		readAlignment = metadata.DirectIOReadOffsetAlignment

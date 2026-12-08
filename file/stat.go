@@ -9,6 +9,47 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Stat queries an open file itself using [statx(2)], including an unlinked file
+// or a Path|NoFollow symlink handle. It wraps StatAt with an empty name and
+// default synchronization. The file is borrowed and its offset is unchanged.
+//
+// [statx(2)]: https://man7.org/linux/man-pages/man2/statx.2.html
+func Stat(file *os.File, mask StatMask) (Metadata, error) {
+	return StatAt(file, "", StatOptions{Mask: mask})
+}
+
+// StatAt queries name relative to dir through [statx(2)]. An empty name selects
+// dir itself (AT_EMPTY_PATH), which may be any open file. A nonempty absolute
+// name ignores the directory anchor; a live, nonnil dir is still required.
+// Ordinary resolution permits .. and intermediate symlinks and mount crossings.
+// Use Open with resolution restrictions followed by Stat for confined lookup.
+//
+// Unknown request masks and invalid Sync values match os.ErrInvalid before
+// borrowing dir. Unsupported requested fields are absent from the returned
+// mask, not an error. Kernel errors retain errno in an os.PathError; all errors
+// return zero Metadata. This call never retries or falls back to stat/fstat.
+//
+// [statx(2)]: https://man7.org/linux/man-pages/man2/statx.2.html
+func StatAt(dir *os.File, name string, options StatOptions) (Metadata, error) {
+	flags, err := statFlags(options)
+	if err != nil {
+		return Metadata{}, &os.PathError{Op: "statx", Path: name, Err: err}
+	}
+	if name == "" {
+		flags |= unix.AT_EMPTY_PATH
+	}
+
+	var stat unix.Statx_t
+	err = control(dir, func(fd int) error {
+		return unix.Statx(fd, name, flags, int(options.Mask), &stat)
+	})
+	if err != nil {
+		return Metadata{}, &os.PathError{Op: "statx", Path: name, Err: err}
+	}
+
+	return metadata(stat), nil
+}
+
 // StatMask identifies requested or returned statx fields. Returned masks can
 // include unrequested or unknown bits; test the returned mask before use.
 type StatMask uint32
@@ -251,47 +292,6 @@ type Metadata struct {
 	AtomicWriteSegmentsMax uint32
 }
 
-// Stat queries an open file itself using [statx(2)], including an unlinked file
-// or a Path|NoFollow symlink handle. It wraps StatAt with an empty name and
-// default synchronization. The file is borrowed and its offset is unchanged.
-//
-// [statx(2)]: https://man7.org/linux/man-pages/man2/statx.2.html
-func Stat(file *os.File, mask StatMask) (Metadata, error) {
-	return StatAt(file, "", StatOptions{Mask: mask})
-}
-
-// StatAt queries name relative to dir through [statx(2)]. An empty name selects
-// dir itself (AT_EMPTY_PATH), which may be any open file. A nonempty absolute
-// name ignores the directory anchor; a live, nonnil dir is still required.
-// Ordinary resolution permits .. and intermediate symlinks and mount crossings.
-// Use Open with resolution restrictions followed by Stat for confined lookup.
-//
-// Unknown request masks and invalid Sync values match os.ErrInvalid before
-// borrowing dir. Unsupported requested fields are absent from the returned
-// mask, not an error. Kernel errors retain errno in an os.PathError; all errors
-// return zero Metadata. This call never retries or falls back to stat/fstat.
-//
-// [statx(2)]: https://man7.org/linux/man-pages/man2/statx.2.html
-func StatAt(dir *os.File, name string, options StatOptions) (Metadata, error) {
-	flags, err := statFlags(options)
-	if err != nil {
-		return Metadata{}, &os.PathError{Op: "statx", Path: name, Err: err}
-	}
-	if name == "" {
-		flags |= unix.AT_EMPTY_PATH
-	}
-
-	var stat unix.Statx_t
-	err = control(dir, func(fd int) error {
-		return unix.Statx(fd, name, flags, int(options.Mask), &stat)
-	})
-	if err != nil {
-		return Metadata{}, &os.PathError{Op: "statx", Path: name, Err: err}
-	}
-
-	return metadata(stat), nil
-}
-
 func statFlags(options StatOptions) (int, error) {
 	const masks = MaskBasic | MaskBirthTime | MaskMountID | MaskUniqueMountID |
 		MaskDirectIOAlignment | MaskDirectIOReadAlignment | MaskSubvolumeID | MaskAtomicWrite
@@ -300,6 +300,7 @@ func statFlags(options StatOptions) (int, error) {
 	if unknownMask || unknownFlags {
 		return 0, os.ErrInvalid
 	}
+
 	switch options.Sync {
 	case SyncDefault, SyncForce, SyncDont:
 	default:
@@ -314,12 +315,25 @@ func metadata(stat unix.Statx_t) Metadata {
 		BirthTime:  statTime(stat.Btime, stat.Mask&unix.STATX_BTIME != 0),
 		ChangeTime: statTime(stat.Ctime, stat.Mask&unix.STATX_CTIME != 0),
 		ModifyTime: statTime(stat.Mtime, stat.Mask&unix.STATX_MTIME != 0),
-		Attributes: Attributes(stat.Attributes), AttributesMask: Attributes(stat.Attributes_mask),
-		Inode: stat.Ino, Size: stat.Size, Blocks: stat.Blocks, MountID: stat.Mnt_id,
-		Mask: StatMask(stat.Mask), BlockSize: stat.Blksize, Links: stat.Nlink,
-		UID: stat.Uid, GID: stat.Gid, Mode: fileMode(stat.Mode),
-		DeviceMajor: stat.Dev_major, DeviceMinor: stat.Dev_minor,
-		RdevMajor: stat.Rdev_major, RdevMinor: stat.Rdev_minor,
+
+		Attributes:     Attributes(stat.Attributes),
+		AttributesMask: Attributes(stat.Attributes_mask),
+		Mask:           StatMask(stat.Mask),
+		Inode:          stat.Ino,
+		Links:          stat.Nlink,
+		Mode:           fileMode(stat.Mode),
+		UID:            stat.Uid,
+		GID:            stat.Gid,
+
+		Size:        stat.Size,
+		Blocks:      stat.Blocks,
+		BlockSize:   stat.Blksize,
+		MountID:     stat.Mnt_id,
+		DeviceMajor: stat.Dev_major,
+		DeviceMinor: stat.Dev_minor,
+		RdevMajor:   stat.Rdev_major,
+		RdevMinor:   stat.Rdev_minor,
+
 		SubvolumeID:                 stat.Subvol,
 		DirectIOMemoryAlignment:     stat.Dio_mem_align,
 		DirectIOOffsetAlignment:     stat.Dio_offset_align,
@@ -335,6 +349,7 @@ func statTime(stamp unix.StatxTimestamp, valid bool) time.Time {
 	if !valid {
 		return time.Time{}
 	}
+
 	return time.Unix(stamp.Sec, int64(stamp.Nsec)).UTC()
 }
 

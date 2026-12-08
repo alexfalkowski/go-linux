@@ -22,6 +22,7 @@ func TestUnshareChangesCallingThread(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	for name, kind := range map[string]namespace.Type{
 		"mnt":    namespace.Mount,
 		"cgroup": namespace.Cgroup,
@@ -62,6 +63,7 @@ func TestUnshareChangesFutureChildren(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	for name, kind := range map[string]namespace.Type{"pid": namespace.PID, "time": namespace.Time} {
 		t.Run(name, func(t *testing.T) {
 			original := test.Namespace(t, kind)
@@ -122,6 +124,7 @@ func TestEnterChangesCallingThread(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	for name, kind := range map[string]namespace.Type{
 		"cgroup": namespace.Cgroup,
 		"ipc":    namespace.IPC,
@@ -154,6 +157,7 @@ func TestEnterMountRequiresPrivateFilesystemState(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	original := test.Namespace(t, namespace.Mount)
 	child, _ := test.NamespaceChild(t, namespace.Mount)
 	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "mnt"))
@@ -179,6 +183,7 @@ func TestEnterPIDChangesFutureChildren(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	original := test.Namespace(t, namespace.PID)
 	child, _ := test.NamespaceChild(t, namespace.PID)
 	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "pid"))
@@ -202,6 +207,7 @@ func TestEnterTimeRequiresSingleThread(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	original := test.Namespace(t, namespace.Time)
 	child, _ := test.NamespaceChild(t, namespace.Time)
 	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "time"))
@@ -220,6 +226,7 @@ func TestNamespacePanicCleanup(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	original := test.Namespace(t, namespace.Network)
 	uts := test.Namespace(t, namespace.UTS)
 	before := test.Descriptors(t)
@@ -258,6 +265,7 @@ func TestUserNamespaceHierarchy(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	user := test.Namespace(t, namespace.User)
 	process, _ := test.NamespaceChild(t, namespace.User)
 	child := test.OpenNamespace(t, test.NamespacePath(process.Process.Pid, "user"))
@@ -278,6 +286,7 @@ func TestUserNamespaceTransitionsRequireSingleThread(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	original := test.Namespace(t, namespace.User)
 	child, _ := test.NamespaceChild(t, namespace.User)
 	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "user"))
@@ -297,6 +306,7 @@ func TestPIDNamespaceHierarchySurvivesChildExit(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	original := test.Namespace(t, namespace.PID)
 	user := test.Namespace(t, namespace.User)
 	child, input := test.NamespaceChild(t, namespace.PID)
@@ -323,6 +333,7 @@ func TestEnterRequiresTargetPrivilege(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	// This network namespace belongs to an ancestor user namespace, where
 	// the fixture's private user namespace grants no CAP_SYS_ADMIN.
 	original := test.Namespace(t, namespace.Network)
@@ -344,6 +355,7 @@ func TestRelatedNamespacesWithoutAvailableDescriptors(t *testing.T) {
 	if !test.NamespaceProcess(t) {
 		return
 	}
+
 	child, _ := test.NamespaceChild(t, namespace.PID)
 	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "pid"))
 	release := test.ExhaustDescriptors(t)

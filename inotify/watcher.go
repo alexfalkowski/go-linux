@@ -27,6 +27,7 @@ func New() (*Watcher, error) {
 		file.Close()
 		return nil, err
 	}
+
 	return &Watcher{file: file}, nil
 }
 
@@ -58,6 +59,7 @@ func (w *Watcher) AddWatch(path string, mask Mask) (WatchID, error) {
 	if w.file == nil {
 		return 0, os.ErrInvalid
 	}
+
 	const allowed = AllEvents | OnlyDir | DontFollow | ExclUnlink | MaskCreate | MaskAdd | OneShot
 	unknownBits := mask&^allowed != 0
 	missingEvents := mask&AllEvents == 0
@@ -75,8 +77,10 @@ func (w *Watcher) AddWatch(path string, mask Mask) (WatchID, error) {
 		return 0, err
 	}
 
-	var id int
-	var callErr error
+	var (
+		id      int
+		callErr error
+	)
 	err = conn.Control(func(fd uintptr) {
 		id, callErr = unix.InotifyAddWatch(int(fd), path, uint32(mask))
 	})
@@ -87,6 +91,7 @@ func (w *Watcher) AddWatch(path string, mask Mask) (WatchID, error) {
 	if callErr != nil {
 		return 0, &os.PathError{Op: "inotify_add_watch", Path: path, Err: callErr}
 	}
+
 	return WatchID(id), nil //nolint:gosec // Linux watch descriptors are signed 32-bit values.
 }
 
@@ -139,6 +144,7 @@ func (w *Watcher) Read(p []byte) (int, error) {
 	if len(p) < unix.SizeofInotifyEvent {
 		return 0, &os.PathError{Op: "read", Path: "inotify", Err: unix.EINVAL}
 	}
+
 	return w.file.Read(p)
 }
 
@@ -151,6 +157,7 @@ func (w *Watcher) ReadEvents(p []byte) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseEvents(p[:n])
 }
 
@@ -167,13 +174,16 @@ func (w *Watcher) ReadEvents(p []byte) ([]Event, error) {
 // The caller still owns and closes the watcher. Buffered events can be yielded
 // after Close; its error appears when the next kernel read is attempted.
 func (w *Watcher) Events() iter.Seq2[Event, error] {
-	var buffer [4096]byte
-	var events []Event
-	var err error
+	var (
+		buffer [4096]byte
+		events []Event
+		err    error
+	)
 	return func(yield func(Event, error) bool) {
 		if err != nil {
 			return
 		}
+
 		for {
 			if len(events) == 0 {
 				events, err = w.ReadEvents(buffer[:])

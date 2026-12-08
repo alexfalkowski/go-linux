@@ -3,7 +3,6 @@
 package socket_test
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"testing"
@@ -15,9 +14,9 @@ import (
 )
 
 func TestPassedFilesRemainUsableAfterSenderCloses(t *testing.T) {
-	for _, mode := range []socket.Kind{socket.Datagram, socket.SeqPacket} {
-		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			a, b := test.MessagePair(t, mode)
+	for _, scenario := range messageSocketKinds {
+		t.Run(scenario.name, func(t *testing.T) {
+			a, b := test.MessagePair(t, scenario.kind)
 			file := test.TempFile(t, 16)
 			test.WriteAt(t, file, 0, "shared contents")
 

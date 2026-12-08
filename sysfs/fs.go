@@ -11,12 +11,14 @@ import (
 	"github.com/prometheus/procfs/sysfs"
 )
 
-// ErrParse identifies malformed selected sysfs values, including range overflow.
-// Errors include the source path without copying attribute contents.
-var ErrParse = errors.New("invalid sysfs data")
+var (
+	// ErrParse identifies malformed selected sysfs values, including range overflow.
+	// Errors include the source path without copying attribute contents.
+	ErrParse = errors.New("invalid sysfs data")
 
-// ErrLimit identifies an attribute larger than the 1-MiB read limit.
-var ErrLimit = errors.New("sysfs attribute exceeds read limit")
+	// ErrLimit identifies an attribute larger than the 1-MiB read limit.
+	ErrLimit = errors.New("sysfs attribute exceeds read limit")
+)
 
 // Open checks root and returns a descriptor-free filesystem view. root must
 // name a directory; empty and nondirectory roots match os.ErrInvalid. Relative
@@ -39,6 +41,7 @@ func Open(root string) (*FS, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &FS{root: path, fs: native}, nil
 }
 
@@ -56,6 +59,7 @@ func (fs *FS) BlockDevices() ([]string, error) {
 	if fs == nil || fs.root == "" {
 		return nil, os.ErrInvalid
 	}
+
 	return directories(filepath.Join(fs.root, "class/block"))
 }
 
@@ -82,6 +86,7 @@ func (fs *FS) BlockDevice(name string) (*BlockDevice, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &BlockDevice{path: path}, nil
 }
 
@@ -93,6 +98,7 @@ func (fs *FS) NetworkInterface(name string) (*NetworkInterface, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &NetworkInterface{path: path}, nil
 }
 
@@ -100,6 +106,7 @@ func (fs *FS) devicePath(class, name string) (string, error) {
 	if fs == nil || fs.root == "" || !validName(name) {
 		return "", os.ErrInvalid
 	}
+
 	path := filepath.Join(fs.root, "class", class, name)
 	if err := directory(path); err != nil {
 		return "", err

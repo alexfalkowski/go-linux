@@ -10,13 +10,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Operation describes one request for [Queue.SubmitLinked]. Construct it with
-// the corresponding package function. The zero value is invalid. Resource
-// borrowing and validation take place at submission.
-type Operation struct {
-	prepare func(q *Queue, maxBytes int) (submission, error)
-}
-
 // ReadAt describes a positional read with the contract of [Queue.SubmitReadAt].
 func ReadAt(file *os.File, buffer []byte, offset int64) Operation {
 	return Operation{prepare: func(q *Queue, maxBytes int) (submission, error) {
@@ -68,6 +61,18 @@ func Sync(file *os.File, mode SyncMode) Operation {
 	}}
 }
 
+// Operation describes one request for [Queue.SubmitLinked]. Construct it with
+// the corresponding package function. The zero value is invalid. Resource
+// borrowing and validation take place at submission.
+type Operation struct {
+	prepare func(q *Queue, maxBytes int) (submission, error)
+}
+
+type submission struct {
+	request *request
+	entry   submissionEntry
+}
+
 // SubmitLinked submits at least two operations as one Linux soft-link chain.
 // Each operation uses one queue slot and produces a separate completion.
 // Linux executes linked operations in order, with link timeouts running
@@ -94,6 +99,7 @@ func (q *Queue) SubmitLinked(operations ...Operation) ([]RequestID, error) {
 	if len(operations) < 2 {
 		return nil, os.ErrInvalid
 	}
+
 	if err := q.checkCapacity(len(operations)); err != nil {
 		return nil, err
 	}
@@ -102,11 +108,13 @@ func (q *Queue) SubmitLinked(operations ...Operation) ([]RequestID, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	consumed, err := q.ring.submit(entries)
 	if err != nil {
 		ids := q.trackLinked(entries[:consumed], requests[:consumed])
 		return ids, errors.Join(err, releaseRequests(requests[consumed:]))
 	}
+
 	return q.trackLinked(entries, requests), nil
 }
 
@@ -117,6 +125,7 @@ func (q *Queue) stageLinked(operations []Operation) ([]submissionEntry, []*reque
 		if operation.prepare == nil {
 			return nil, nil, errors.Join(os.ErrInvalid, releaseRequests(requests))
 		}
+
 		hasSuccessor := index < len(operations)-1
 		var maxBytes int
 		if hasSuccessor {
@@ -129,6 +138,7 @@ func (q *Queue) stageLinked(operations []Operation) ([]submissionEntry, []*reque
 		if err != nil {
 			return nil, nil, errors.Join(err, releaseRequests(requests))
 		}
+
 		requests = append(requests, staged.request)
 		previousCanHaveTimeout := index > 0 && entries[index-1].opcode != opLinkTimeout
 		if staged.entry.opcode == opLinkTimeout && !previousCanHaveTimeout {
@@ -147,6 +157,7 @@ func (q *Queue) trackLinked(entries []submissionEntry, requests []*request) []Re
 	if len(entries) == 0 {
 		return nil
 	}
+
 	ids := make([]RequestID, len(entries))
 	for index, entry := range entries {
 		id := RequestID(entry.userData)
@@ -155,11 +166,6 @@ func (q *Queue) trackLinked(entries []submissionEntry, requests []*request) []Re
 	}
 	q.nextID = ids[len(ids)-1]
 	return ids
-}
-
-type submission struct {
-	request *request
-	entry   submissionEntry
 }
 
 func releaseRequests(requests []*request) error {

@@ -242,6 +242,7 @@ func TestAddRouteWithPathsExample(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	test.RouteDummy(t, test.Route(t), "uplink0")
 	require.Equal(t, "added 192.0.2.0/24 via nexthop 42\n", test.ExampleOutput(t, ExampleConn_AddRouteWithPaths))
 }

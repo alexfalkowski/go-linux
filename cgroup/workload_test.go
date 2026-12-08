@@ -36,7 +36,9 @@ func TestFreezePausesDescendantUntilThaw(t *testing.T) {
 	watcher := test.CgroupWatcher(t, group)
 
 	require.NoError(t, requester.Freeze())
-	t.Cleanup(func() { require.NoError(t, group.Thaw()) })
+	t.Cleanup(func() {
+		require.NoError(t, group.Thaw())
+	})
 	require.NoError(t, requester.Close())
 	require.True(t, test.Value(t, group.FreezeRequested))
 

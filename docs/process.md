@@ -1,4 +1,4 @@
-# process
+# ⚙️ process
 
 `github.com/alexfalkowski/go-linux/v2/process` adds Linux orphan adoption and wait-any reaping for a dedicated worker supervisor or PID namespace init.
 

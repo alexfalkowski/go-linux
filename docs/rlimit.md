@@ -1,4 +1,4 @@
-# Process resource limits
+# 📏 Process resource limits
 
 Use `rlimit` to inspect resource limits or constrain a worker before it starts
 its workload. For example, a supervisor can start an `os/exec.Cmd` whose child

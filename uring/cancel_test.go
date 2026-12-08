@@ -66,6 +66,7 @@ func TestCancelProbeDenialLeavesTargetAvailable(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 1)
 	target, err := queue.SubmitReadAt(file, make([]byte, 1), 0)
@@ -87,6 +88,7 @@ func TestCancelRaceKeepsBothOutcomes(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.CancellationIO) {
 		return
 	}
+
 	file := test.TempFile(t, 1)
 	before := test.Descriptors(t)
 	queue := test.IOUringQueue(t, 1, testenv.CancellationIO)
@@ -130,6 +132,7 @@ func TestCancelRetainsResourcesUntilTargetCompletion(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.CancellationIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.CancellationIO)
 	file := test.TempFile(t, 1)
 	before := test.Descriptors(t)
@@ -164,6 +167,7 @@ func TestCancelWakesBlockedWaitAtFullIODepth(t *testing.T) {
 	if !test.IOUringWorkerLimitProcess(t, testenv.CancellationIO) {
 		return
 	}
+
 	file := test.TempFile(t, 1)
 	before := test.Descriptors(t)
 	queue := test.IOUringQueue(t, 1, testenv.CancellationIO)

@@ -19,6 +19,7 @@ func TestForkNotificationResolvesChildFaultAtIndependentAddressSpace(t *testing.
 	if !test.UserfaultFDForkProcess(t) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	parent := test.FaultHandler(t, userfaultfd.ForkEvents|userfaultfd.ExactAddress|userfaultfd.ThreadID)
@@ -65,6 +66,7 @@ func TestClosingParentLeavesChildResolutionAvailable(t *testing.T) {
 	if !test.UserfaultFDForkProcess(t) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	parent := test.FaultHandler(t, userfaultfd.ForkEvents)
@@ -94,6 +96,7 @@ func TestClosedChildRejectsReadDeadline(t *testing.T) {
 	if !test.UserfaultFDForkProcess(t) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	parent := test.FaultHandler(t, userfaultfd.ForkEvents)
@@ -116,6 +119,7 @@ func TestForkAdoptionFailureClosesChildDescriptor(t *testing.T) {
 	if !test.UserfaultFDForkProcess(t) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	parent := test.FaultHandler(t, userfaultfd.ForkEvents)
@@ -171,6 +175,7 @@ func TestExampleChildCopy(t *testing.T) {
 	if !test.UserfaultFDForkProcess(t) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	parent := test.FaultHandler(t, userfaultfd.ForkEvents)

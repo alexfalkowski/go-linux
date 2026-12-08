@@ -37,19 +37,6 @@ const DontWake ResolutionFlags = 1
 // page atomically. The registration must support write protection.
 const ResolveWriteProtected ResolutionFlags = 1 << 1
 
-// Registration identifies a registered range in a Handler. Its methods
-// are safe for concurrent use. Do not copy it. Its zero value owns nothing and
-// error-returning operations match os.ErrInvalid. After Unregister or handler
-// Close, operations that change the registration match os.ErrClosed. The same
-// applies after all its pages are unmapped or a relocation drops the registration.
-type Registration struct {
-	handler    *Handler
-	layout     *mapping.Layout
-	tracked    *mapping.Range
-	operations Operations
-	modes      RegistrationModes
-}
-
 // Register subscribes to missing-page faults within an owned mapping.
 // It is equivalent to RegisterWithModes with Missing.
 func (h *Handler) Register(region *mmap.Region, offset, length int) (*Registration, error) {
@@ -91,10 +78,12 @@ func (h *Handler) RegisterWithModes(region *mmap.Region, offset, length int, mod
 	if err := h.stateError(); err != nil {
 		return nil, err
 	}
+
 	validModes := modes != 0 && modes & ^(Missing|WriteProtect|Minor) == 0
 	if region == nil || !validModes {
 		return nil, os.ErrInvalid
 	}
+
 	data := layout.Bytes()
 	if !validRange(len(data), offset, length) {
 		return nil, os.ErrInvalid
@@ -105,6 +94,7 @@ func (h *Handler) RegisterWithModes(region *mmap.Region, offset, length int, mod
 	if h.registrationOverlaps(layout, span) {
 		return nil, os.NewSyscallError("UFFDIO_REGISTER", unix.EBUSY)
 	}
+
 	request := registerRequest{span: span, mode: modes}
 	if err := h.ioctl(ioctlRegister, unsafe.Pointer(&request)); err != nil {
 		closeFile, err = h.rollbackRegistration(span, err)
@@ -163,6 +153,36 @@ func (h *Handler) rollbackRegistration(span addressRange, cause error) (bool, er
 	return false, registerErr
 }
 
+// Caller holds controlMu. A changing mapping's previous address can overlap a
+// new, independent allocation. Prefer a known active overlap when checking both.
+func (h *Handler) checkCopySource(source addressRange) error {
+	var overlapErr error
+	for registration := range h.registrations {
+		start, length, stable := registration.tracked.Bounds()
+		if source.overlaps(addressRange{start: start, length: length}) {
+			if stable {
+				return os.ErrInvalid
+			}
+
+			overlapErr = unix.EAGAIN
+		}
+	}
+	return overlapErr
+}
+
+// Registration identifies a registered range in a Handler. Its methods
+// are safe for concurrent use. Do not copy it. Its zero value owns nothing and
+// error-returning operations match os.ErrInvalid. After Unregister or handler
+// Close, operations that change the registration match os.ErrClosed. The same
+// applies after all its pages are unmapped or a relocation drops the registration.
+type Registration struct {
+	handler    *Handler
+	layout     *mapping.Layout
+	tracked    *mapping.Range
+	operations Operations
+	modes      RegistrationModes
+}
+
 // Operations returns the kernel's resolution mask for this range. The
 // snapshot remains available after teardown. The zero registration returns zero.
 func (r *Registration) Operations() Operations {
@@ -180,6 +200,7 @@ func (r *Registration) Unregister() (err error) {
 	if r.handler == nil {
 		return os.ErrInvalid
 	}
+
 	h := r.handler
 	r.lock()
 	closeFile := false
@@ -193,6 +214,7 @@ func (r *Registration) Unregister() (err error) {
 	if err := r.stateError(); err != nil {
 		return err
 	}
+
 	span := r.span()
 	if err := h.ioctl(ioctlUnregister, unsafe.Pointer(&span)); err != nil {
 		return os.NewSyscallError("UFFDIO_UNREGISTER", err)
@@ -234,6 +256,7 @@ func (r *Registration) Copy(offset int, src []byte, flags ResolutionFlags) (int,
 	if r.handler == nil {
 		return 0, os.ErrInvalid
 	}
+
 	h := r.handler
 	r.lock()
 	defer r.unlock()
@@ -242,6 +265,7 @@ func (r *Registration) Copy(offset int, src []byte, flags ResolutionFlags) (int,
 	if err != nil {
 		return 0, err
 	}
+
 	// The kernel ABI embeds the source as an integer. Pin a Go allocation
 	// across the ioctl so the runtime cannot move stack-backed source bytes.
 	var pin runtime.Pinner
@@ -251,23 +275,8 @@ func (r *Registration) Copy(offset int, src []byte, flags ResolutionFlags) (int,
 	if err := h.checkCopySource(source); err != nil {
 		return 0, err
 	}
-	return copyPages(h.file, span, source.start, flags)
-}
 
-// Caller holds controlMu. A changing mapping's previous address can overlap a
-// new, independent allocation. Prefer a known active overlap when checking both.
-func (h *Handler) checkCopySource(source addressRange) error {
-	var overlapErr error
-	for registration := range h.registrations {
-		start, length, stable := registration.tracked.Bounds()
-		if source.overlaps(addressRange{start: start, length: length}) {
-			if stable {
-				return os.ErrInvalid
-			}
-			overlapErr = unix.EAGAIN
-		}
-	}
-	return overlapErr
+	return copyPages(h.file, span, source.start, flags)
 }
 
 // Zero populates missing pages with zeros. It accepts DontWake. The range,
@@ -276,6 +285,7 @@ func (r *Registration) Zero(offset, length int, flags ResolutionFlags) (int, err
 	if r.handler == nil {
 		return 0, os.ErrInvalid
 	}
+
 	r.lock()
 	defer r.unlock()
 
@@ -283,6 +293,7 @@ func (r *Registration) Zero(offset, length int, flags ResolutionFlags) (int, err
 	if err != nil {
 		return 0, err
 	}
+
 	return zeroPages(r.handler.file, span, flags)
 }
 
@@ -294,6 +305,7 @@ func (r *Registration) Continue(offset, length int, flags ResolutionFlags) (int,
 	if r.handler == nil {
 		return 0, os.ErrInvalid
 	}
+
 	r.lock()
 	defer r.unlock()
 
@@ -301,6 +313,7 @@ func (r *Registration) Continue(offset, length int, flags ResolutionFlags) (int,
 	if err != nil {
 		return 0, err
 	}
+
 	return continuePages(r.handler.file, span, flags)
 }
 
@@ -324,20 +337,6 @@ func (r *Registration) ClearWriteProtection(offset, length int, flags Resolution
 	return r.writeProtect(offset, length, mode, flags & ^DontWake)
 }
 
-func (r *Registration) writeProtect(offset, length int, mode uint64, invalidFlags ResolutionFlags) error {
-	if r.handler == nil {
-		return os.ErrInvalid
-	}
-	r.lock()
-	defer r.unlock()
-
-	span, err := r.resolutionRange(offset, length, OpWriteProtect, invalidFlags)
-	if err != nil {
-		return err
-	}
-	return protectPages(r.handler.file, span, mode)
-}
-
 // Wake resumes fault waiters in the page-aligned range after a resolution
 // with DontWake. Wake leaves page contents and protection unchanged. An
 // unresolved access may fault again.
@@ -345,6 +344,7 @@ func (r *Registration) Wake(offset, length int) error {
 	if r.handler == nil {
 		return os.ErrInvalid
 	}
+
 	r.lock()
 	defer r.unlock()
 
@@ -352,7 +352,24 @@ func (r *Registration) Wake(offset, length int) error {
 	if err != nil {
 		return err
 	}
+
 	return wakePages(r.handler.file, span)
+}
+
+func (r *Registration) writeProtect(offset, length int, mode uint64, invalidFlags ResolutionFlags) error {
+	if r.handler == nil {
+		return os.ErrInvalid
+	}
+
+	r.lock()
+	defer r.unlock()
+
+	span, err := r.resolutionRange(offset, length, OpWriteProtect, invalidFlags)
+	if err != nil {
+		return err
+	}
+
+	return protectPages(r.handler.file, span, mode)
 }
 
 // Both population ioctls use the same mode bits and require the registered
@@ -368,6 +385,7 @@ func (r *Registration) resolutionRange(offset, length int, operations Operations
 	if err := r.stateError(); err != nil {
 		return addressRange{}, err
 	}
+
 	span := r.span()
 	size := int(span.length) //nolint:gosec // The length is bounded by the mapping.
 	if invalidFlags != 0 || !validRange(size, offset, length) {
@@ -376,6 +394,7 @@ func (r *Registration) resolutionRange(offset, length int, operations Operations
 	if r.operations&operations != operations {
 		return addressRange{}, unix.EOPNOTSUPP
 	}
+
 	start := span.start + uint64(offset) //nolint:gosec // validRange bounds offset to the registration.
 	sizeBytes := uint64(length)          //nolint:gosec // validRange bounds length to the registration.
 	return addressRange{start: start, length: sizeBytes}, nil

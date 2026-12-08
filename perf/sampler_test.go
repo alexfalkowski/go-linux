@@ -120,6 +120,7 @@ func TestSamplerCloseRetriesOnlyTheFailedUnmap(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.RecordChildCoverage(t)
 
 	mappings := test.PerfMappingCount(t)
@@ -151,6 +152,7 @@ func TestSamplerCloseStopsAnEnabledEventWhenUnmapFails(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.RecordChildCoverage(t)
 	test.LockThread()
 
@@ -185,8 +187,10 @@ func TestSamplerDrainsInOrderAcrossRingWrap(t *testing.T) {
 	require.False(t, found)
 
 	ringSize := os.Getpagesize()
-	var bytesRead int
-	var previous uint64
+	var (
+		bytesRead int
+		previous  uint64
+	)
 	for range ringSize/(batchSize*40) + 2 {
 		test.SamplePageFaults(t, sampler, pages)
 		samples := 0
@@ -274,6 +278,7 @@ func TestOpenSamplerClosesEventWhenMappingFails(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.RecordChildCoverage(t)
 	test.LockThread()
 	before := test.PerfDescriptors(t)
@@ -296,6 +301,7 @@ func TestOpenSamplerLeavesNoResourcesWhenPollRegistrationFails(t *testing.T) {
 		require.NoError(t, err, "%s", output)
 		return
 	}
+
 	test.RecordChildCoverage(t)
 	test.RefusePollRegistration(t)
 	mappings := test.PerfMappingCount(t)

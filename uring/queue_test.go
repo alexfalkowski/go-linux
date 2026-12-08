@@ -179,6 +179,7 @@ func TestCloseDrainsAndReleasesDescriptors(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	file := test.TempFile(t, 0)
 	before := test.Descriptors(t)
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
@@ -201,6 +202,7 @@ func TestCloseCanRaceWait(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 1)
 	buffer := make([]byte, 1)
@@ -224,6 +226,7 @@ func TestSubmissionDescriptorExhaustionLeavesQueueEmpty(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 1)
 	test.ExhaustDescriptors(t)
@@ -240,6 +243,7 @@ func TestRejectedSubmissionLeavesQueueReusable(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 2, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	rejected := []byte("rejected")
@@ -267,6 +271,7 @@ func TestCloseRetriesOnlyTheMappingThatFailed(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	before := test.IOUringMappingCount(t)
 	descriptors := test.Descriptors(t)
 	const depth = 16

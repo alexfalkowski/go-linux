@@ -21,9 +21,11 @@ func TestNewRejectsUnknownFeature(t *testing.T) {
 }
 
 func TestZeroOwners(t *testing.T) {
-	var handler userfaultfd.Handler
-	var child userfaultfd.ChildHandler
-	var registration userfaultfd.Registration
+	var (
+		handler      userfaultfd.Handler
+		child        userfaultfd.ChildHandler
+		registration userfaultfd.Registration
+	)
 
 	_, err := handler.ReadEvent()
 	require.ErrorIs(t, err, os.ErrInvalid)
@@ -39,6 +41,7 @@ func TestForkNegotiationRefusedWithoutPtraceCapability(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	test.LockThread()
 	require.NoError(t, capability.SetCurrent(capability.Sets{}))
 	before := test.FaultDescriptors(t)
@@ -55,6 +58,7 @@ func TestFaultOnlyReadLeavesMappingNotificationQueued(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, features)
@@ -76,6 +80,7 @@ func TestHandlerCloseReleasesPendingUnmapAndUnregister(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, features)
@@ -95,6 +100,7 @@ func TestNegotiationFailureClosesDescriptor(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	test.LockThread()
 	test.RefuseFaultNegotiation(t)
 	before := test.FaultDescriptors(t)
@@ -110,6 +116,7 @@ func TestReadDeadlineInterruptsPendingEventRead(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	handler := test.FaultHandler(t, 0)
 	pending := test.StartRead(t, handler.ReadEvent)
 
@@ -121,6 +128,7 @@ func TestReadDeadlineExpiresWhileCopyIsPending(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -143,6 +151,7 @@ func TestCloseInterruptsPendingEventRead(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	handler := test.FaultHandler(t, 0)
 	pending := test.StartRead(t, handler.ReadEvent)
 

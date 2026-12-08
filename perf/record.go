@@ -61,6 +61,26 @@ const RecordThrottle RecordType = unix.PERF_RECORD_THROTTLE
 // RecordUnthrottle reports that Linux resumed the throttled event.
 const RecordUnthrottle RecordType = unix.PERF_RECORD_UNTHROTTLE
 
+// DecodeRecord decodes exactly one native-endian record from a forward ring
+// with the given sample fields and no sample_id_all trailers. For data from
+// another producer, supply its sample layout and interpret timestamps in its
+// clock domain. A short header or record matches io.ErrUnexpectedEOF. Unknown
+// sample fields, trailing bytes, and inconsistent layouts match os.ErrInvalid.
+// Returned data is independent of the input.
+func DecodeRecord(data []byte, fields SampleFields) (Record, error) {
+	if fields & ^supportedSampleFields != 0 {
+		return Record{}, os.ErrInvalid
+	}
+
+	record, err := decodeRecord(data, fields)
+	if err != nil {
+		return Record{}, err
+	}
+
+	record.Payload = bytes.Clone(record.Payload)
+	return record, nil
+}
+
 // RecordHeader preserves the complete Linux perf_event_header.
 type RecordHeader struct {
 	// Type identifies the record and may be an unknown Linux value.
@@ -142,25 +162,6 @@ type Record struct {
 	Header RecordHeader
 }
 
-// DecodeRecord decodes exactly one native-endian record from a forward ring
-// with the given sample fields and no sample_id_all trailers. For data from
-// another producer, supply its sample layout and interpret timestamps in its
-// clock domain. A short header or record matches io.ErrUnexpectedEOF. Unknown
-// sample fields, trailing bytes, and inconsistent layouts match os.ErrInvalid.
-// Returned data is independent of the input.
-func DecodeRecord(data []byte, fields SampleFields) (Record, error) {
-	if fields & ^supportedSampleFields != 0 {
-		return Record{}, os.ErrInvalid
-	}
-
-	record, err := decodeRecord(data, fields)
-	if err != nil {
-		return Record{}, err
-	}
-	record.Payload = bytes.Clone(record.Payload)
-	return record, nil
-}
-
 // decodeRecord borrows the payload of unknown records. Its caller either owns
 // the input or copies the payload before returning it.
 func decodeRecord(data []byte, fields SampleFields) (Record, error) {
@@ -174,10 +175,12 @@ func decodeRecord(data []byte, fields SampleFields) (Record, error) {
 	if header.Type != RecordSample {
 		return decodeControlRecord(record, payload)
 	}
+
 	sample, err := decodeSample(payload, fields)
 	if err != nil {
 		return Record{}, err
 	}
+
 	record.Sample = sample
 	return record, nil
 }
@@ -188,16 +191,19 @@ func decodeControlRecord(record Record, payload []byte) (Record, error) {
 		if len(payload) != 2*wordSize {
 			return Record{}, os.ErrInvalid
 		}
+
 		record.Lost = Lost{ID: readWord(payload, 0), Count: readWord(payload, 1)}
 	case RecordLostSamples:
 		if len(payload) != wordSize {
 			return Record{}, os.ErrInvalid
 		}
+
 		record.Lost = Lost{Count: readWord(payload, 0)}
 	case RecordThrottle, RecordUnthrottle:
 		if len(payload) != 3*wordSize {
 			return Record{}, os.ErrInvalid
 		}
+
 		record.Throttle = Throttle{Time: readWord(payload, 0), ID: readWord(payload, 1), StreamID: readWord(payload, 2)}
 	default:
 		record.Payload = payload
@@ -209,6 +215,7 @@ func decodeRecordHeader(data []byte) (RecordHeader, error) {
 	if len(data) < recordHeaderSize {
 		return RecordHeader{}, io.ErrUnexpectedEOF
 	}
+
 	size := binary.NativeEndian.Uint16(data[6:])
 	if int(size) > len(data) {
 		return RecordHeader{}, io.ErrUnexpectedEOF
@@ -216,6 +223,7 @@ func decodeRecordHeader(data []byte) (RecordHeader, error) {
 	if size < recordHeaderSize || int(size) < len(data) {
 		return RecordHeader{}, os.ErrInvalid
 	}
+
 	return RecordHeader{
 		Type: RecordType(binary.NativeEndian.Uint32(data)),
 		Misc: binary.NativeEndian.Uint16(data[4:]),
@@ -262,6 +270,7 @@ func decodeSample(data []byte, fields SampleFields) (Sample, error) {
 		}
 		return sample, nil
 	}
+
 	return decodeCallchain(sample, data)
 }
 

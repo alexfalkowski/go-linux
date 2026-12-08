@@ -18,6 +18,7 @@ func TestPollDoesNotCheckReadinessInline(t *testing.T) {
 	if !test.IOUringWorkerLimitProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	reader, writer := test.Pipe(t)
 	_, err := writer.WriteString("ready")
@@ -122,6 +123,7 @@ func TestCancelStopsPendingPollBeforeQueueClose(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.CancellationIO) {
 		return
 	}
+
 	reader, _ := test.Pipe(t)
 	before := test.Descriptors(t)
 	queue := test.IOUringQueue(t, 1, testenv.CancellationIO)
@@ -137,6 +139,7 @@ func TestCancelStopsPendingPollBeforeWorkerCleanup(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.CancellationIO) {
 		return
 	}
+
 	reader, _ := test.Pipe(t)
 	file := test.TempFile(t, 0)
 	before := test.Descriptors(t)
@@ -189,6 +192,7 @@ func TestRefusedPollReleasesItsDuplicate(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	reader, writer := test.Pipe(t)
 	before := test.Descriptors(t)

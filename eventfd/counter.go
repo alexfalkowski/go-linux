@@ -146,6 +146,7 @@ func (c *Counter) Register(poller *epoll.Poller, interests epoll.Events) (*epoll
 	if poller == nil {
 		return nil, os.ErrInvalid
 	}
+
 	return poller.Add(c.file(), interests)
 }
 

@@ -102,6 +102,7 @@ func MountAttributesName(attributes mount.Attributes) string {
 	if len(names) == 0 {
 		return "no restrictions"
 	}
+
 	return strings.Join(names, ", ")
 }
 
@@ -138,6 +139,7 @@ func MountOpenError(name string) error {
 	if err != nil {
 		return err
 	}
+
 	unix.Close(fd)
 	return nil
 }
@@ -148,6 +150,7 @@ func MountCloneError(path string) error {
 	if err != nil {
 		return err
 	}
+
 	unix.Close(fd)
 	return nil
 }

@@ -95,16 +95,19 @@ func TestConcurrentDeviceReadsReturnIndependentResults(t *testing.T) {
 				results <- err
 				return
 			}
+
 			_, err = network.Info()
 			if err != nil {
 				results <- err
 				return
 			}
+
 			data, err := block.ReadAttribute("future")
 			if err != nil {
 				results <- err
 				return
 			}
+
 			data[0] = 'x'
 			results <- nil
 		}()

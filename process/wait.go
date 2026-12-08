@@ -12,19 +12,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Exit is the termination status of one reaped child.
-type Exit struct {
-	// PID is the child's numeric ID in the caller's PID namespace. It can be
-	// reused as soon as the child is reaped.
-	PID int
-	// Code is the normal exit code (0 through 255), or -1 for signal termination.
-	Code int
-	// Signal is the terminating signal, or zero for normal exit.
-	Signal syscall.Signal
-	// CoreDump reports Linux's CLD_DUMPED status. A core file may be unavailable.
-	CoreDump bool
-}
-
 // Wait blocks until an eligible child exits and reaps that child. Both normal
 // exit and signal termination return a status and nil error. If there are no
 // eligible children, it returns ECHILD. Errors return a zero Exit. Syscall
@@ -53,14 +40,29 @@ func TryWait() (Exit, bool, error) {
 	return exit, exit.PID != 0, nil
 }
 
+// Exit is the termination status of one reaped child.
+type Exit struct {
+	// PID is the child's numeric ID in the caller's PID namespace. It can be
+	// reused as soon as the child is reaped.
+	PID int
+	// Code is the normal exit code (0 through 255), or -1 for signal termination.
+	Code int
+	// Signal is the terminating signal, or zero for normal exit.
+	Signal syscall.Signal
+	// CoreDump reports Linux's CLD_DUMPED status. A core file may be unavailable.
+	CoreDump bool
+}
+
 func wait(options int) (Exit, error) {
 	var info unix.Siginfo
 	if err := unix.Waitid(unix.P_ALL, 0, &info, options, nil); err != nil {
 		return Exit{}, os.NewSyscallError("waitid", err)
 	}
+
 	hasStatus := info.Signo != 0
 	if hasStatus && !waitstatus.IsTerminal(info.Code) {
 		return Exit{}, fmt.Errorf("waitid returned nonterminal status %d: %w", info.Code, errors.ErrUnsupported)
 	}
+
 	return Exit(waitstatus.Decode(&info)), nil
 }

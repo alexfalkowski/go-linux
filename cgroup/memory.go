@@ -121,6 +121,7 @@ func (g *Group) ReclaimMemory(bytes uint64, swappiness ReclaimSwappiness) error 
 		if swappiness < 0 || swappiness > 200 {
 			return &os.PathError{Op: "write", Path: name, Err: os.ErrInvalid}
 		}
+
 		command = append(command, " swappiness="...)
 		command = strconv.AppendInt(command, int64(swappiness), 10)
 	}
@@ -138,5 +139,6 @@ func (g *Group) ReclaimMemory(bytes uint64, swappiness ReclaimSwappiness) error 
 	if n != len(command) {
 		return errors.Join(&os.PathError{Op: "write", Path: name, Err: io.ErrShortWrite}, file.Close())
 	}
+
 	return file.Close()
 }

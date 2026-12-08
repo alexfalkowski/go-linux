@@ -22,9 +22,9 @@ import (
 var _ io.Closer = (*socket.Conn)(nil)
 
 func TestPairsPreserveMessagesAndExposeDiscardedTails(t *testing.T) {
-	for _, mode := range []socket.Kind{socket.Datagram, socket.SeqPacket} {
-		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			a, b := test.MessagePair(t, mode)
+	for _, scenario := range messageSocketKinds {
+		t.Run(scenario.name, func(t *testing.T) {
+			a, b := test.MessagePair(t, scenario.kind)
 			require.Equal(t, socket.UnixAddress{}, test.Value(t, a.LocalAddress), "pairs begin unnamed")
 
 			for _, contents := range []string{"long message", "next", ""} {
@@ -52,9 +52,9 @@ func TestPairsPreserveMessagesAndExposeDiscardedTails(t *testing.T) {
 }
 
 func TestEmptyBuffersConsumeOneMessageAndReportTruncation(t *testing.T) {
-	for _, mode := range []socket.Kind{socket.Datagram, socket.SeqPacket} {
-		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			a, b := test.MessagePair(t, mode)
+	for _, scenario := range messageSocketKinds {
+		t.Run(scenario.name, func(t *testing.T) {
+			a, b := test.MessagePair(t, scenario.kind)
 			for _, payload := range []string{"discard", "\x00", ""} {
 				_, err := a.Send([]byte(payload), nil)
 				require.NoError(t, err)
@@ -589,8 +589,17 @@ func TestPollRegistrationFailureReturnsNoSocketsAndClosesDescriptors(t *testing.
 		require.Equal(t, before, test.DescriptorCount(t), "failed poll registration must close the Netlink socket")
 		return
 	}
+
 	ctx, command := test.Command(t, t.Name(), child)
 	output, err := command.CombinedOutput()
 	require.NoError(t, ctx.Err())
 	require.NoError(t, err, "poll-registration subprocess: %s", output)
+}
+
+var messageSocketKinds = [...]struct {
+	name string
+	kind socket.Kind
+}{
+	{name: "datagram", kind: socket.Datagram},
+	{name: "sequenced packet", kind: socket.SeqPacket},
 }

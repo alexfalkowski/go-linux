@@ -34,6 +34,7 @@ func (operation SemaphoreOperation) native() (semaphoreOperation, error) {
 	if operation.Index > math.MaxUint16 || unknownFlags != 0 {
 		return semaphoreOperation{}, os.ErrInvalid
 	}
+
 	var flags int16
 	if operation.Flags&SemaphoreNowait != 0 {
 		flags |= ipcNowait

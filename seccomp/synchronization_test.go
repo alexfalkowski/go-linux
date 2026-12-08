@@ -14,6 +14,7 @@ func TestCallingThreadLeavesExistingThreadUnrestricted(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, queryExistingThread := test.ProcessGroupThread(t, nil)
 	filter := test.SeccompErrnoFilter(t, test.ProcessGroupSyscall, test.ErrPermissionDenied)
@@ -33,6 +34,7 @@ func TestAllThreadsRestrictsExistingThread(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	_, queryExistingThread := test.ProcessGroupThread(t, nil)
 	filter := test.SeccompErrnoFilter(t, test.ProcessGroupSyscall, test.ErrPermissionDenied)
@@ -52,6 +54,7 @@ func TestSynchronizationConflictDoesNotAttachFilter(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	independent := test.SeccompFilter(t, []seccomp.Instruction{{Code: seccomp.Return, K: uint32(seccomp.Allow)}})
 	refusingThread, _ := test.ProcessGroupThread(t, independent)

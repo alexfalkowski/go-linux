@@ -70,6 +70,7 @@ func TestFlockChild(t *testing.T) {
 	if len(args) < 3 || args[len(args)-3] != "flock-child" {
 		return
 	}
+
 	f := test.OpenFile(t, args[len(args)-1])
 
 	switch args[len(args)-2] {

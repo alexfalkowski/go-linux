@@ -202,11 +202,13 @@ func NetlinkLink(message netlink.Message) (string, bool, error) {
 	if message.Header.Type != unix.RTM_NEWLINK || len(message.Data) < unix.SizeofIfInfomsg {
 		return "", false, os.ErrInvalid
 	}
+
 	up := binary.NativeEndian.Uint32(message.Data[8:])&unix.IFF_UP != 0
 	attributes, err := netlink.UnmarshalAttributes(message.Data[unix.SizeofIfInfomsg:])
 	if err != nil {
 		return "", false, err
 	}
+
 	for _, attribute := range attributes {
 		if attribute.ID() == unix.IFLA_IFNAME {
 			name, err := attribute.String()

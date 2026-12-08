@@ -29,35 +29,6 @@ func ParseRoute(message netlink.Message) (Route, error) {
 	return parseRoute(message, installedRouteReply)
 }
 
-func parseRoute(message netlink.Message, mode routeReplyMode) (Route, error) {
-	wrongType := message.Header.Type != unix.RTM_NEWROUTE && message.Header.Type != unix.RTM_DELROUTE
-	shortHeader := len(message.Data) < unix.SizeofRtMsg
-	if wrongType || shortHeader {
-		return Route{}, netlink.ErrMalformed
-	}
-
-	data := message.Data
-	family := Family(data[0])
-	if !family.valid() {
-		return Route{}, netlink.ErrMalformed
-	}
-
-	attributes, err := nativeAttributes(data[unix.SizeofRtMsg:],
-		unix.RTA_DST, unix.RTA_SRC, unix.RTA_GATEWAY, unix.RTA_OIF, unix.RTA_IIF, unix.RTA_TABLE, unix.RTA_PRIORITY)
-	if err != nil {
-		return Route{}, err
-	}
-
-	route := Route{
-		Table: Table(data[4]), Protocol: Protocol(data[5]), Scope: Scope(data[6]), Type: RouteType(data[7]),
-		Flags: RouteFlags(binary.NativeEndian.Uint32(data[8:])), TOS: data[3], Attributes: attributes,
-	}
-	if err := route.decodeAttributes(family, data[1], data[2], mode); err != nil {
-		return Route{}, err
-	}
-	return route, nil
-}
-
 // Route is an observed routing table entry. NextHops decodes extended path
 // attributes. Index and Gateway describe only the top-level attributes.
 type Route struct {
@@ -89,6 +60,38 @@ type Route struct {
 	Type RouteType
 	// TOS preserves rtm_tos.
 	TOS uint8
+}
+
+func (r *Route) decodeAttributes(family Family, destinationBits, sourceBits uint8, mode routeReplyMode) error {
+	var destination netip.Addr
+	if family == IPv4 {
+		destination = netip.IPv4Unspecified()
+	} else {
+		destination = netip.IPv6Unspecified()
+	}
+
+	var (
+		source               netip.Addr
+		preferredSourceCount int
+		err                  error
+	)
+	for _, attribute := range r.Attributes {
+		switch attribute.ID() {
+		case unix.RTA_DST:
+			destination, err = parseIP(attribute.Data, family)
+		case unix.RTA_SRC:
+			source, err = parseIP(attribute.Data, family)
+		case unix.RTA_PREFSRC:
+			preferredSourceCount++
+			err = r.decodePreferredSource(attribute, family, mode, preferredSourceCount)
+		default:
+			err = r.decodeAttribute(attribute, family)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return r.setPrefixes(destination, source, destinationBits, sourceBits)
 }
 
 func (r *Route) decodeAttribute(attribute netlink.Attribute, family Family) error {
@@ -123,18 +126,36 @@ func (r *Route) decodePreferredSource(attribute netlink.Attribute, family Family
 	if attribute.Type&netlink.NetworkByteOrder != 0 {
 		return netlink.ErrMalformed
 	}
+
 	address, err := parseIP(attribute.Data, family)
 	if err != nil {
 		return err
 	}
+
 	// Linux can emit both the selected and configured source for resolved
 	// IPv6 output. The configured source takes precedence, so they agree.
 	kernelPair := family == IPv6 && mode == resolvedRouteReply && count == 2 && address == r.PreferredSource
 	if count > 1 && !kernelPair {
 		return netlink.ErrMalformed
 	}
+
 	r.PreferredSource = address
 	return nil
+}
+
+func (r *Route) setPrefixes(destination, source netip.Addr, destinationBits, sourceBits uint8) error {
+	var err error
+	r.Destination, err = parsePrefix(destination, destinationBits)
+	if err != nil {
+		return err
+	}
+
+	if !source.IsValid() && sourceBits == 0 {
+		return nil
+	}
+
+	r.Source, err = parsePrefix(source, sourceBits)
+	return err
 }
 
 // RouteConfig describes a bounded, single-next-hop IP route. It cannot replay
@@ -164,6 +185,48 @@ type RouteConfig struct {
 	Type RouteType
 }
 
+func (c RouteConfig) validate() error {
+	invalidDestination := !c.Destination.IsValid() || c.Destination != c.Destination.Masked()
+	invalidIndex := c.Index < 0 || (c.Index != 0 && !validIndex(c.Index))
+	if invalidDestination || invalidIndex {
+		return os.ErrInvalid
+	}
+
+	family := ipFamily(c.Destination.Addr())
+	invalidAddress := !validIP(c.Destination.Addr(), family)
+	invalidGateway := !validOptionalIP(c.Gateway, family)
+	invalidSource := !validOptionalIP(c.PreferredSource, family)
+	if invalidAddress || invalidGateway || invalidSource {
+		return os.ErrInvalid
+	}
+
+	return c.validateType()
+}
+
+func (c RouteConfig) validateType() error {
+	switch c.Type {
+	case 0, Unicast, Local, Blackhole, Unreachable, Prohibit:
+	default:
+		return os.ErrInvalid
+	}
+	return nil
+}
+
+func (c RouteConfig) normalized(kind uint16) RouteConfig {
+	if c.Table == 0 {
+		c.Table = MainTable
+	}
+	if kind == unix.RTM_NEWROUTE {
+		if c.Protocol == 0 {
+			c.Protocol = BootProtocol
+		}
+		if c.Type == 0 {
+			c.Type = Unicast
+		}
+	}
+	return c
+}
+
 // Routes dumps one IP family's routing tables with RTM_GETROUTE. Family must
 // be IPv4 or IPv6. Errors return nil, never partial/interrupted lists. Dumps
 // include advanced forms through Route.Attributes, not only mutable forms.
@@ -185,6 +248,7 @@ func (c *Conn) Routes(family Family) ([]Route, error) {
 		if !matchesFamily {
 			return Route{}, netlink.ErrUnexpectedReply
 		}
+
 		return ParseRoute(message)
 	})
 }
@@ -244,90 +308,35 @@ func (c *Conn) route(kind uint16, flags netlink.Flags, config RouteConfig, paths
 	if err != nil {
 		return err
 	}
+
 	return c.execute(kind, flags, data)
 }
 
-func (r *Route) decodeAttributes(family Family, destinationBits, sourceBits uint8, mode routeReplyMode) error {
-	var destination netip.Addr
-	if family == IPv4 {
-		destination = netip.IPv4Unspecified()
-	} else {
-		destination = netip.IPv6Unspecified()
+func parseRoute(message netlink.Message, mode routeReplyMode) (Route, error) {
+	wrongType := message.Header.Type != unix.RTM_NEWROUTE && message.Header.Type != unix.RTM_DELROUTE
+	shortHeader := len(message.Data) < unix.SizeofRtMsg
+	if wrongType || shortHeader {
+		return Route{}, netlink.ErrMalformed
 	}
 
-	var source netip.Addr
-	var preferredSourceCount int
-	var err error
-	for _, attribute := range r.Attributes {
-		switch attribute.ID() {
-		case unix.RTA_DST:
-			destination, err = parseIP(attribute.Data, family)
-		case unix.RTA_SRC:
-			source, err = parseIP(attribute.Data, family)
-		case unix.RTA_PREFSRC:
-			preferredSourceCount++
-			err = r.decodePreferredSource(attribute, family, mode, preferredSourceCount)
-		default:
-			err = r.decodeAttribute(attribute, family)
-		}
-		if err != nil {
-			return err
-		}
+	data := message.Data
+	family := Family(data[0])
+	if !family.valid() {
+		return Route{}, netlink.ErrMalformed
 	}
-	return r.setPrefixes(destination, source, destinationBits, sourceBits)
-}
 
-func (r *Route) setPrefixes(destination, source netip.Addr, destinationBits, sourceBits uint8) error {
-	var err error
-	r.Destination, err = parsePrefix(destination, destinationBits)
+	attributes, err := nativeAttributes(data[unix.SizeofRtMsg:],
+		unix.RTA_DST, unix.RTA_SRC, unix.RTA_GATEWAY, unix.RTA_OIF, unix.RTA_IIF, unix.RTA_TABLE, unix.RTA_PRIORITY)
 	if err != nil {
-		return err
+		return Route{}, err
 	}
 
-	if !source.IsValid() && sourceBits == 0 {
-		return nil
+	route := Route{
+		Table: Table(data[4]), Protocol: Protocol(data[5]), Scope: Scope(data[6]), Type: RouteType(data[7]),
+		Flags: RouteFlags(binary.NativeEndian.Uint32(data[8:])), TOS: data[3], Attributes: attributes,
 	}
-	r.Source, err = parsePrefix(source, sourceBits)
-	return err
-}
-
-func (c RouteConfig) validate() error {
-	invalidDestination := !c.Destination.IsValid() || c.Destination != c.Destination.Masked()
-	invalidIndex := c.Index < 0 || (c.Index != 0 && !validIndex(c.Index))
-	if invalidDestination || invalidIndex {
-		return os.ErrInvalid
+	if err := route.decodeAttributes(family, data[1], data[2], mode); err != nil {
+		return Route{}, err
 	}
-
-	family := ipFamily(c.Destination.Addr())
-	invalidAddress := !validIP(c.Destination.Addr(), family)
-	invalidGateway := !validOptionalIP(c.Gateway, family)
-	invalidSource := !validOptionalIP(c.PreferredSource, family)
-	if invalidAddress || invalidGateway || invalidSource {
-		return os.ErrInvalid
-	}
-	return c.validateType()
-}
-
-func (c RouteConfig) validateType() error {
-	switch c.Type {
-	case 0, Unicast, Local, Blackhole, Unreachable, Prohibit:
-	default:
-		return os.ErrInvalid
-	}
-	return nil
-}
-
-func (c RouteConfig) normalized(kind uint16) RouteConfig {
-	if c.Table == 0 {
-		c.Table = MainTable
-	}
-	if kind == unix.RTM_NEWROUTE {
-		if c.Protocol == 0 {
-			c.Protocol = BootProtocol
-		}
-		if c.Type == 0 {
-			c.Type = Unicast
-		}
-	}
-	return c
+	return route, nil
 }

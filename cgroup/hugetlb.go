@@ -13,6 +13,36 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ParseHugeTLBNUMAStat decodes the unsigned key=value byte counters from one
+// hugetlb numa_stat record. The total key is required. Invalid input matches
+// os.ErrInvalid and returns no partial result. Unknown keys are preserved.
+func ParseHugeTLBNUMAStat(data []byte) (map[string]uint64, error) {
+	line := strings.TrimSpace(string(data))
+	if strings.ContainsRune(line, '\n') {
+		return nil, os.ErrInvalid
+	}
+
+	counters := make(map[string]uint64)
+	for field := range strings.FieldsSeq(line) {
+		key, value, found := strings.Cut(field, "=")
+		_, duplicate := counters[key]
+		if !found || key == "" || duplicate {
+			return nil, os.ErrInvalid
+		}
+
+		count, err := decimal(value)
+		if err != nil {
+			return nil, err
+		}
+
+		counters[key] = count
+	}
+	if _, ok := counters["total"]; !ok {
+		return nil, os.ErrInvalid
+	}
+	return counters, nil
+}
+
 // HugePageSize identifies a HugeTLB page size in bytes. Valid sizes are powers
 // of two of at least 1 KiB. HugeTLBPageSizes lists the sizes exposed by a group.
 type HugePageSize uint64
@@ -48,10 +78,12 @@ func (g *Group) HugeTLBPageSizes() ([]HugePageSize, error) {
 		if err != nil && err != io.EOF {
 			return nil, err
 		}
+
 		for _, entry := range entries {
 			if !entry.Type().IsRegular() {
 				continue
 			}
+
 			if size, ok := hugePageSizeFromCurrentFile(entry.Name()); ok {
 				sizes = append(sizes, size)
 			}
@@ -71,6 +103,7 @@ func (g *Group) HugeTLBMax(size HugePageSize, charge HugePageCharge) (Limit, err
 	if err != nil {
 		return 0, err
 	}
+
 	return g.limit(name)
 }
 
@@ -83,6 +116,7 @@ func (g *Group) SetHugeTLBMax(size HugePageSize, charge HugePageCharge, limit Li
 	if err != nil {
 		return err
 	}
+
 	return g.setLimit(name, limit)
 }
 
@@ -93,6 +127,7 @@ func (g *Group) HugeTLBCurrent(size HugePageSize, charge HugePageCharge) (uint64
 	if err != nil {
 		return 0, err
 	}
+
 	return g.number(name)
 }
 
@@ -104,6 +139,7 @@ func (g *Group) HugeTLBEvents(size HugePageSize) (map[string]uint64, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return g.counters(name)
 }
 
@@ -114,6 +150,7 @@ func (g *Group) HugeTLBEventsLocal(size HugePageSize) (map[string]uint64, error)
 	if err != nil {
 		return nil, err
 	}
+
 	return g.counters(name)
 }
 
@@ -125,44 +162,20 @@ func (g *Group) HugeTLBNUMAStat(size HugePageSize) (map[string]uint64, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	data, err := g.read(name)
 	if err != nil {
 		return nil, err
 	}
-	return ParseHugeTLBNUMAStat(data)
-}
 
-// ParseHugeTLBNUMAStat decodes the unsigned key=value byte counters from one
-// hugetlb numa_stat record. The total key is required. Invalid input matches
-// os.ErrInvalid and returns no partial result. Unknown keys are preserved.
-func ParseHugeTLBNUMAStat(data []byte) (map[string]uint64, error) {
-	line := strings.TrimSpace(string(data))
-	if strings.ContainsRune(line, '\n') {
-		return nil, os.ErrInvalid
-	}
-	counters := make(map[string]uint64)
-	for field := range strings.FieldsSeq(line) {
-		key, value, found := strings.Cut(field, "=")
-		_, duplicate := counters[key]
-		if !found || key == "" || duplicate {
-			return nil, os.ErrInvalid
-		}
-		count, err := decimal(value)
-		if err != nil {
-			return nil, err
-		}
-		counters[key] = count
-	}
-	if _, ok := counters["total"]; !ok {
-		return nil, os.ErrInvalid
-	}
-	return counters, nil
+	return ParseHugeTLBNUMAStat(data)
 }
 
 func hugeTLBFile(size HugePageSize, charge HugePageCharge, suffix string) (string, error) {
 	if size < 1<<10 || size&(size-1) != 0 {
 		return "", os.ErrInvalid
 	}
+
 	switch charge {
 	case HugePageFault:
 	case HugePageReservation:
@@ -190,6 +203,7 @@ func hugePageSizeFromCurrentFile(name string) (HugePageSize, bool) {
 	if !prefixed || !suffixed || len(label) < 3 {
 		return 0, false
 	}
+
 	number, unit := label[:len(label)-2], label[len(label)-2:]
 	var multiplier uint64
 	switch unit {
@@ -209,5 +223,6 @@ func hugePageSizeFromCurrentFile(name string) (HugePageSize, bool) {
 	if value > math.MaxUint64/multiplier {
 		return 0, false
 	}
+
 	return HugePageSize(value * multiplier), true
 }

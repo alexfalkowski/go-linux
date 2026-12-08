@@ -1,4 +1,4 @@
-# Resolve page faults with userfaultfd
+# 🧩 Resolve page faults with userfaultfd
 
 Use `userfaultfd` to restore pages from a checkpoint into a [mapping](mmap.md).
 For ordinary Go readers, populate each page with `Copy` or `Zero` before
@@ -12,6 +12,15 @@ mapping inside a cgo call. The Go runtime can run garbage collection while that
 worker waits in the kernel. A fault inside Go code can instead stall a
 stop-the-world pause and the resolver needed to complete the fault. This can
 happen even with a spare scheduler P or a resolver locked to an OS thread.
+
+```text
+Native worker                Linux                     Go resolver
+Access a missing page -----> Pause the access -------> ReadEvent
+Resume the access <--------- Release the waiter <----- Copy or Zero
+```
+
+With `DontWake`, the resolver calls `Wake` on the resolved range to release the
+waiter.
 
 1. Create a private anonymous `mmap.Region` with read and write permissions.
    Leave pages untouched until they are registered. Use `os.Getpagesize()` to
@@ -31,9 +40,8 @@ happen even with a spare scheduler P or a resolver locked to an OS thread.
 4. Resolve with `registration.Copy` using bytes stored outside the registered
    ranges, or with `registration.Zero`. Check the byte count even on error.
    A collision after some pages were populated can return positive progress
-   with `EAGAIN`. If `DontWake` was set, call `Wake` for the resolved range.
-   A signal can cause a waiter to retry before `Wake`. Waking an unresolved
-   access can cause a new fault.
+   with `EAGAIN`. A signal can cause a waiter to retry before `Wake`. Waking
+   an unresolved access can cause a new fault.
 
 Coordinate `Resize`, `Close`, protection changes, and advice with all users
 of the affected views. Keep the resolver, its stack, and its source data

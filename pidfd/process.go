@@ -34,6 +34,7 @@ func Open(pid int) (*Process, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "pidfd_open", Path: "pidfd", Err: err}
 	}
+
 	return Adopt(os.NewFile(uintptr(fd), "pidfd"))
 }
 
@@ -51,8 +52,10 @@ func OpenProcess(process *os.Process) (*Process, error) {
 		return nil, os.ErrInvalid
 	}
 
-	var fd int
-	var duplicateErr error
+	var (
+		fd           int
+		duplicateErr error
+	)
 	err := process.WithHandle(func(handle uintptr) {
 		fd, duplicateErr = unix.FcntlInt(handle, unix.F_DUPFD_CLOEXEC, 0)
 	})
@@ -62,6 +65,7 @@ func OpenProcess(process *os.Process) (*Process, error) {
 	if duplicateErr != nil {
 		return nil, os.NewSyscallError("fcntl", duplicateErr)
 	}
+
 	return Adopt(os.NewFile(uintptr(fd), "pidfd"))
 }
 
@@ -86,6 +90,7 @@ func Adopt(file *os.File) (*Process, error) {
 	if file == nil {
 		return nil, os.ErrInvalid
 	}
+
 	process := &Process{file: file}
 	err := process.control("adopt", func(fd int) error {
 		var stat unix.Statfs_t
@@ -103,6 +108,7 @@ func Adopt(file *os.File) (*Process, error) {
 		if flags&(unix.PIDFD_THREAD|unix.O_PATH) != 0 {
 			return os.ErrInvalid
 		}
+
 		flags, err = unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
 		if err != nil {
 			return err
@@ -122,6 +128,7 @@ func Adopt(file *os.File) (*Process, error) {
 		file.Close()
 		return nil, err
 	}
+
 	process.wake = wake
 	return process, nil
 }
@@ -154,6 +161,7 @@ func (p *Process) Signal(signal syscall.Signal) error {
 		if signal < 0 || signal > math.MaxInt32 {
 			return unix.EINVAL
 		}
+
 		return unix.PidfdSendSignal(fd, signal, nil, 0)
 	})
 }
@@ -208,6 +216,7 @@ func (p *Process) WaitReady() error {
 		if err != nil {
 			return err
 		}
+
 		var pollErr error
 		err = conn.Control(func(wakeFD uintptr) {
 			// Linux descriptor allocation is bounded by the signed-int fd ABI.
@@ -221,6 +230,7 @@ func (p *Process) WaitReady() error {
 					pollErr = os.ErrClosed
 					return
 				}
+
 				_, pollErr = unix.Poll(fds, -1)
 				if errors.Is(pollErr, unix.EINTR) {
 					continue

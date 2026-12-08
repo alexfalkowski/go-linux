@@ -75,6 +75,7 @@ func ExampleRuleset_Restrict() {
 		fmt.Println("write denied")
 		return
 	}
+
 	writer.Close()
 	panic("expected Landlock write denial")
 }

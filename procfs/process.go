@@ -53,6 +53,7 @@ func (p *Process) Stat() (ProcessStat, error) {
 	if len(native.State) != 1 || !validIdentity || !validCounts {
 		return ProcessStat{}, parseError(path)
 	}
+
 	return ProcessStat{
 		Name: native.Comm, State: native.State, ParentPID: native.PPID,
 		ProcessGroupID: native.PGRP, SessionID: native.Session, Threads: native.NumThreads,

@@ -74,6 +74,7 @@ func (l *Listener) JoinGroup(group uint32) error {
 	if invalidGroup || l.conn == nil {
 		return os.ErrInvalid
 	}
+
 	return l.conn.JoinGroup(group)
 }
 
@@ -84,6 +85,7 @@ func (l *Listener) LeaveGroup(group uint32) error {
 	if invalidGroup || l.conn == nil {
 		return os.ErrInvalid
 	}
+
 	return l.conn.LeaveGroup(group)
 }
 
@@ -93,6 +95,7 @@ func (l *Listener) SetReadDeadline(deadline time.Time) error {
 	if l.conn == nil {
 		return os.ErrInvalid
 	}
+
 	return l.conn.SetReadDeadline(deadline)
 }
 
@@ -102,5 +105,6 @@ func (l *Listener) Close() error {
 	if l.conn == nil {
 		return os.ErrInvalid
 	}
+
 	return l.conn.Close()
 }

@@ -38,6 +38,15 @@ type CPUTime struct {
 	GuestNice float64
 }
 
+func (cpu CPUTime) valid() bool {
+	for _, value := range [...]float64{cpu.User, cpu.Nice, cpu.System, cpu.Idle, cpu.IOWait, cpu.IRQ, cpu.SoftIRQ, cpu.Steal, cpu.Guest, cpu.GuestNice} {
+		if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+			return false
+		}
+	}
+	return true
+}
+
 // SystemStat contains selected system-wide /proc/stat counters. The proc mount
 // need not virtualize these values to the caller's cgroup or CPU affinity.
 type SystemStat struct {
@@ -57,25 +66,6 @@ type SystemStat struct {
 	ProcessesBlocked uint64
 }
 
-// Stat reads basic CPU and process counters from [proc_stat(5)]. At least one
-// per-CPU record is required; unreported individual counters remain zero.
-// Each result owns its CPU map and may be changed independently of other reads.
-//
-// [proc_stat(5)]: https://man7.org/linux/man-pages/man5/proc_stat.5.html
-func (fs *FS) Stat() (SystemStat, error) {
-	if fs == nil || fs.root == "" {
-		return SystemStat{}, os.ErrInvalid
-	}
-
-	path := filepath.Join(fs.root, "stat")
-	native, err := read(path, fs.fs.Stat)
-	if err != nil {
-		return SystemStat{}, err
-	}
-
-	return systemStat(path, native)
-}
-
 // MemoryInfo contains basic RAM and swap quantities in bytes. These are system
 // observations, not cgroup limits or the memory available to this process alone.
 type MemoryInfo struct {
@@ -93,6 +83,25 @@ type MemoryInfo struct {
 	SwapTotal uint64
 	// SwapFree is unused swap capacity; zero is a valid value.
 	SwapFree uint64
+}
+
+// Stat reads basic CPU and process counters from [proc_stat(5)]. At least one
+// per-CPU record is required; unreported individual counters remain zero.
+// Each result owns its CPU map and may be changed independently of other reads.
+//
+// [proc_stat(5)]: https://man7.org/linux/man-pages/man5/proc_stat.5.html
+func (fs *FS) Stat() (SystemStat, error) {
+	if fs == nil || fs.root == "" {
+		return SystemStat{}, os.ErrInvalid
+	}
+
+	path := filepath.Join(fs.root, "stat")
+	native, err := read(path, fs.fs.Stat)
+	if err != nil {
+		return SystemStat{}, err
+	}
+
+	return systemStat(path, native)
 }
 
 // Memory reads [proc_meminfo(5)] and converts Linux kB (1024 bytes) to bytes.
@@ -135,26 +144,29 @@ func (fs *FS) Memory() (MemoryInfo, error) {
 		}
 	}
 	return MemoryInfo{
-		Total: *native.MemTotalBytes, Free: *native.MemFreeBytes, Available: *native.MemAvailableBytes,
-		Buffers: *native.BuffersBytes, Cached: *native.CachedBytes, SwapTotal: *native.SwapTotalBytes, SwapFree: *native.SwapFreeBytes,
+		Total:     *native.MemTotalBytes,
+		Free:      *native.MemFreeBytes,
+		Available: *native.MemAvailableBytes,
+		Buffers:   *native.BuffersBytes,
+		Cached:    *native.CachedBytes,
+		SwapTotal: *native.SwapTotalBytes,
+		SwapFree:  *native.SwapFreeBytes,
 	}, nil
 }
 
 func cpuTime(native procfs.CPUStat) CPUTime {
 	return CPUTime{
-		User: native.User, Nice: native.Nice, System: native.System, Idle: native.Idle,
-		IOWait: native.Iowait, IRQ: native.IRQ, SoftIRQ: native.SoftIRQ, Steal: native.Steal,
-		Guest: native.Guest, GuestNice: native.GuestNice,
+		User:      native.User,
+		Nice:      native.Nice,
+		System:    native.System,
+		Idle:      native.Idle,
+		IOWait:    native.Iowait,
+		IRQ:       native.IRQ,
+		SoftIRQ:   native.SoftIRQ,
+		Steal:     native.Steal,
+		Guest:     native.Guest,
+		GuestNice: native.GuestNice,
 	}
-}
-
-func (cpu CPUTime) valid() bool {
-	for _, value := range [...]float64{cpu.User, cpu.Nice, cpu.System, cpu.Idle, cpu.IOWait, cpu.IRQ, cpu.SoftIRQ, cpu.Steal, cpu.Guest, cpu.GuestNice} {
-		if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
-			return false
-		}
-	}
-	return true
 }
 
 func systemStat(path string, native procfs.Stat) (SystemStat, error) {
@@ -180,7 +192,12 @@ func systemStat(path string, native procfs.Stat) (SystemStat, error) {
 		bootTime = time.Unix(int64(native.BootTime), 0).UTC()
 	}
 	return SystemStat{
-		CPUs: cpus, BootTime: bootTime, Total: total, ContextSwitches: native.ContextSwitches,
-		ProcessesCreated: native.ProcessCreated, ProcessesRunning: native.ProcessesRunning, ProcessesBlocked: native.ProcessesBlocked,
+		CPUs:             cpus,
+		BootTime:         bootTime,
+		Total:            total,
+		ContextSwitches:  native.ContextSwitches,
+		ProcessesCreated: native.ProcessCreated,
+		ProcessesRunning: native.ProcessesRunning,
+		ProcessesBlocked: native.ProcessesBlocked,
 	}, nil
 }

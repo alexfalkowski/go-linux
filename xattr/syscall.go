@@ -49,6 +49,7 @@ func valueAt(call uintptr, fd int, path, name string, value []byte, mode SetMode
 	if errno != 0 {
 		return 0, errno
 	}
+
 	return int(n), nil
 }
 
@@ -63,6 +64,7 @@ func listAt(fd int, path string, buffer []byte, options PathOptions) (int, error
 	if errno != 0 {
 		return 0, errno
 	}
+
 	return int(n), nil
 }
 

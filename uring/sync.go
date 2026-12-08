@@ -28,6 +28,7 @@ func (q *Queue) prepareSync(file *os.File, mode SyncMode) (submission, error) {
 	if file == nil || !validMode {
 		return submission{}, os.ErrInvalid
 	}
+
 	if err := q.checkCapacity(1); err != nil {
 		return submission{}, err
 	}

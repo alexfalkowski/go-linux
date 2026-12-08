@@ -1,4 +1,4 @@
-# Support and compatibility
+# 🧭 Support and compatibility
 
 The library exposes Linux mechanisms through typed Go operations. The [package index](../README.md#-packages) links each facility's usage guide; those guides and GoDoc own detailed prerequisites, ownership, concurrency, errors, and omissions. [Verification](verification.md) records observed environments, and [verification limits](verification-limits.md) records missing execution evidence.
 

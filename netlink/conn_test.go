@@ -254,6 +254,7 @@ func TestNetlinkCreationFailureLeavesNoOwner(t *testing.T) {
 		require.NoError(t, conn.Close())
 		return
 	}
+
 	ctx, command := test.Command(t, t.Name(), "netlink-exhaustion")
 	output, err := command.CombinedOutput()
 	require.NoError(t, ctx.Err())
@@ -271,6 +272,7 @@ func TestNetlinkControlFailuresReleaseAcquiredSocket(t *testing.T) {
 		require.Equal(t, before, test.Descriptors(t), "failed setup must close the acquired socket")
 		return
 	}
+
 	name := t.Name()
 	for _, operation := range []string{"bind", "extended ACK", "capped ACK", "strict check", "address"} {
 		t.Run(operation, func(t *testing.T) {

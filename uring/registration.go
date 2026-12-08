@@ -63,6 +63,11 @@ var (
 	_ [136]byte = [unsafe.Sizeof(operationProbe{})]byte{}
 )
 
+type fixedBuffer struct {
+	pin  runtime.Pinner
+	data []byte
+}
+
 // RegisterFiles installs a fixed table of regular files indexed from zero.
 // A nil entry reserves an empty slot. The table needs at least one slot.
 // Linux owns a reference to each registered file, so callers may close their
@@ -84,6 +89,7 @@ func (q *Queue) RegisterFiles(files []*os.File) error {
 	if q.files != 0 {
 		return unix.EBUSY
 	}
+
 	if err := q.ring.probeFixedIO(); err != nil {
 		return err
 	}
@@ -92,6 +98,7 @@ func (q *Queue) RegisterFiles(files []*os.File) error {
 	if err != nil {
 		return err
 	}
+
 	_, err = q.ring.register(registerFiles, unsafe.Pointer(&fds[0]), uintptr(len(fds)))
 	if err != nil {
 		return errors.Join(err, closeStagedFiles(fds))
@@ -118,10 +125,12 @@ func (q *Queue) UpdateFiles(first int, files []*os.File) (int, error) {
 	if err := q.checkFixedUpdate(first, len(files), q.files); err != nil {
 		return 0, err
 	}
+
 	fds, err := stageFixedFiles(files)
 	if err != nil {
 		return 0, err
 	}
+
 	offset := uint32(first) //nolint:gosec // checkFixedUpdate bounds first to a file slot.
 	update := filesUpdate{offset: offset, data: uint64(uintptr(unsafe.Pointer(&fds[0])))}
 	n, err := q.ring.register(updateFiles, unsafe.Pointer(&update), uintptr(len(fds)))
@@ -168,6 +177,7 @@ func (q *Queue) RegisterBuffers(buffers [][]byte) error {
 	if q.buffers != nil {
 		return unix.EBUSY
 	}
+
 	if err := q.ring.probeFixedIO(); err != nil {
 		return err
 	}
@@ -176,6 +186,7 @@ func (q *Queue) RegisterBuffers(buffers [][]byte) error {
 	if err != nil {
 		return err
 	}
+
 	if _, err := q.ring.register(registerBuffers, unsafe.Pointer(&vectors[0]), uintptr(len(vectors))); err != nil {
 		releaseFixedBuffers(fixed)
 		return err
@@ -200,10 +211,12 @@ func (q *Queue) UpdateBuffers(first int, buffers [][]byte) (int, error) {
 	if err := q.checkFixedUpdate(first, len(buffers), len(q.buffers)); err != nil {
 		return 0, err
 	}
+
 	fixed, vectors, err := pinFixedBuffers(buffers)
 	if err != nil {
 		return 0, err
 	}
+
 	offset := uint32(first)       //nolint:gosec // checkFixedUpdate bounds first to a buffer slot.
 	count := uint32(len(vectors)) //nolint:gosec // checkFixedUpdate bounds the slice length to the buffer table.
 	update := buffersUpdate{
@@ -264,10 +277,12 @@ func (q *Queue) prepareFixed(fileSlot, bufferSlot, length int, offset int64, max
 	if !validSlots || length <= 0 || length > maxBytes || offset < 0 {
 		return submission{}, os.ErrInvalid
 	}
+
 	fixed := q.buffers[bufferSlot]
 	if fixed == nil || length > len(fixed.data) {
 		return submission{}, os.ErrInvalid
 	}
+
 	if err := q.checkCapacity(1); err != nil {
 		return submission{}, err
 	}
@@ -283,10 +298,6 @@ func (q *Queue) prepareFixed(fileSlot, bufferSlot, length int, offset int64, max
 	return submission{entry: entry}, nil
 }
 
-func slotInTable(slot, slots int) bool {
-	return slot >= 0 && slot < slots
-}
-
 func (q *Queue) checkFixedUpdate(first, count, slots int) error {
 	if slots == 0 {
 		return unix.ENXIO
@@ -300,6 +311,46 @@ func (q *Queue) checkFixedUpdate(first, count, slots int) error {
 	return nil
 }
 
+func (r *ring) probeFixedIO() error {
+	if r.fixedIOProbed {
+		return nil
+	}
+
+	if err := r.probeOpcodes(opReadFixed, opWriteFixed); err != nil {
+		return err
+	}
+
+	r.fixedIOProbed = true
+	return nil
+}
+
+func (r *ring) probeOpcodes(opcodes ...uint8) error {
+	var probe operationProbe
+	if _, err := r.register(registerProbe, unsafe.Pointer(&probe), uintptr(len(probe.operations))); err != nil {
+		return err
+	}
+
+	for _, opcode := range opcodes {
+		if opcode >= probe.length || probe.operations[opcode].flags&probeSupported == 0 {
+			return os.NewSyscallError("io_uring_register probe", unix.EOPNOTSUPP)
+		}
+	}
+	return nil
+}
+
+func (r *ring) register(operation uintptr, arg unsafe.Pointer, size uintptr) (int, error) {
+	n, _, errno := unix.Syscall6(unix.SYS_IO_URING_REGISTER, uintptr(r.fd), operation, uintptr(arg), size, 0, 0)
+	if errno != 0 {
+		return 0, os.NewSyscallError("io_uring_register", errno)
+	}
+
+	return int(n), nil
+}
+
+func slotInTable(slot, slots int) bool {
+	return slot >= 0 && slot < slots
+}
+
 func stageFixedFiles(files []*os.File) ([]int32, error) {
 	fds := make([]int32, len(files))
 	for index, file := range files {
@@ -307,10 +358,12 @@ func stageFixedFiles(files []*os.File) ([]int32, error) {
 			fds[index] = -1
 			continue
 		}
+
 		fd, err := duplicateRegularFile(file)
 		if err != nil {
 			return nil, errors.Join(err, closeStagedFiles(fds[:index]))
 		}
+
 		fds[index] = int32(fd) //nolint:gosec // Linux descriptors are signed 32-bit integers.
 	}
 	return fds, nil
@@ -326,11 +379,6 @@ func closeStagedFiles(fds []int32) error {
 	return closeErr
 }
 
-type fixedBuffer struct {
-	pin  runtime.Pinner
-	data []byte
-}
-
 func pinFixedBuffers(buffers [][]byte) ([]*fixedBuffer, []unix.Iovec, error) {
 	fixed := make([]*fixedBuffer, len(buffers))
 	vectors := make([]unix.Iovec, len(buffers))
@@ -342,6 +390,7 @@ func pinFixedBuffers(buffers [][]byte) ([]*fixedBuffer, []unix.Iovec, error) {
 			releaseFixedBuffers(fixed[:index])
 			return nil, nil, os.ErrInvalid
 		}
+
 		entry := &fixedBuffer{data: buffer}
 		entry.pin.Pin(&buffer[0])
 		activePins.Store(entry, struct{}{})
@@ -359,36 +408,4 @@ func releaseFixedBuffers(buffers []*fixedBuffer) {
 			activePins.Delete(buffer)
 		}
 	}
-}
-
-func (r *ring) probeFixedIO() error {
-	if r.fixedIOProbed {
-		return nil
-	}
-	if err := r.probeOpcodes(opReadFixed, opWriteFixed); err != nil {
-		return err
-	}
-	r.fixedIOProbed = true
-	return nil
-}
-
-func (r *ring) probeOpcodes(opcodes ...uint8) error {
-	var probe operationProbe
-	if _, err := r.register(registerProbe, unsafe.Pointer(&probe), uintptr(len(probe.operations))); err != nil {
-		return err
-	}
-	for _, opcode := range opcodes {
-		if opcode >= probe.length || probe.operations[opcode].flags&probeSupported == 0 {
-			return os.NewSyscallError("io_uring_register probe", unix.EOPNOTSUPP)
-		}
-	}
-	return nil
-}
-
-func (r *ring) register(operation uintptr, arg unsafe.Pointer, size uintptr) (int, error) {
-	n, _, errno := unix.Syscall6(unix.SYS_IO_URING_REGISTER, uintptr(r.fd), operation, uintptr(arg), size, 0, 0)
-	if errno != 0 {
-		return 0, os.NewSyscallError("io_uring_register", errno)
-	}
-	return int(n), nil
 }

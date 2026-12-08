@@ -89,10 +89,12 @@ func waitForQueueOperation(t *testing.T, threadID, identifier, number int, opera
 		if err != nil {
 			return false
 		}
+
 		fields := strings.Fields(string(data))
 		if len(fields) < 2 || fields[0] != strconv.Itoa(number) {
 			return false
 		}
+
 		argument, err := strconv.ParseInt(fields[1], 0, 64)
 		return err == nil && argument == int64(identifier)
 	}, 5*time.Second, time.Millisecond, "%s must be waiting in the kernel", operation)

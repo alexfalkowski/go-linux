@@ -18,6 +18,7 @@ func TestRequestSearchesCredentialRingsInOrder(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	process, err := keyring.Process.Ensure()
@@ -56,6 +57,7 @@ func TestRequestLinksToExplicitDestination(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	destination, err := session.New("workload")
@@ -82,6 +84,7 @@ func TestKeyTimeoutExpiresEveryLinkAndCanBeCleared(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	nested, err := session.New("workload")
@@ -113,6 +116,7 @@ func TestMoveConflictPreservesBothLinksUntilReplacement(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	source, err := session.New("source")
@@ -140,6 +144,7 @@ func TestRestrictLinksAllowsClearAndRetainsOtherRings(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	workload, err := session.New("workload")
@@ -168,6 +173,7 @@ func TestReadsKernelKeyringCapabilitiesAndKeySecurityLabel(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
+
 	session, err := keyring.NewSession()
 	test.RequireKeyQuota(t, err)
 	key, err := session.Add(keyring.User, "worker-credential", []byte{1})
@@ -185,27 +191,75 @@ func TestReadsKernelKeyringCapabilitiesAndKeySecurityLabel(t *testing.T) {
 	require.Equal(t, test.NativeKeySecurityLabel(t, key), label)
 }
 
-func TestKeyringControlsRejectInvalidInputs(t *testing.T) {
-	_, err := keyring.Request("", "name", 0)
+func TestRequestRejectsInvalidInputs(t *testing.T) {
+	for _, scenario := range []struct {
+		name        string
+		kind        keyring.Type
+		description string
+		destination keyring.RingID
+	}{
+		{name: "empty type", description: "name"},
+		{name: "NUL in type", kind: "user\x00other", description: "name"},
+		{name: "NUL in description", kind: keyring.User, description: "name\x00other"},
+		{name: "negative destination", kind: keyring.User, description: "name", destination: -1},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			_, err := keyring.Request(scenario.kind, scenario.description, scenario.destination)
+
+			require.ErrorIs(t, err, os.ErrInvalid)
+		})
+	}
+}
+
+func TestKeyTimeoutRejectsInvalidInputs(t *testing.T) {
+	for _, scenario := range []struct {
+		name    string
+		key     keyring.KeyID
+		timeout time.Duration
+	}{
+		{name: "invalid key"},
+		{name: "negative timeout", key: 1, timeout: -time.Second},
+		{name: "fractional second", key: 1, timeout: time.Second + time.Millisecond},
+		{name: "above Linux limit", key: 1, timeout: (math.MaxUint32 + 1) * time.Second},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			require.ErrorIs(t, scenario.key.SetTimeout(scenario.timeout), os.ErrInvalid)
+		})
+	}
+}
+
+func TestSecurityLabelRejectsZeroKey(t *testing.T) {
+	_, err := keyring.KeyID(0).SecurityLabel()
+
 	require.ErrorIs(t, err, os.ErrInvalid)
-	_, err = keyring.Request(keyring.Type("user\x00other"), "name", 0)
-	require.ErrorIs(t, err, os.ErrInvalid)
-	_, err = keyring.Request(keyring.User, "name\x00other", 0)
-	require.ErrorIs(t, err, os.ErrInvalid)
-	_, err = keyring.Request(keyring.User, "name", -1)
-	require.ErrorIs(t, err, os.ErrInvalid)
-	require.ErrorIs(t, keyring.KeyID(0).SetTimeout(0), os.ErrInvalid)
-	require.ErrorIs(t, keyring.KeyID(1).SetTimeout(-time.Second), os.ErrInvalid)
-	require.ErrorIs(t, keyring.KeyID(1).SetTimeout(time.Second+time.Millisecond), os.ErrInvalid)
-	require.ErrorIs(t, keyring.KeyID(1).SetTimeout((math.MaxUint32+1)*time.Second), os.ErrInvalid)
-	_, err = keyring.KeyID(0).SecurityLabel()
-	require.ErrorIs(t, err, os.ErrInvalid)
-	require.ErrorIs(t, keyring.RingID(0).Clear(), os.ErrInvalid)
-	require.ErrorIs(t, keyring.RingID(0).RestrictLinks(), os.ErrInvalid)
-	require.ErrorIs(t, keyring.RingID(1).Move(2, 3, keyring.MoveMode(2)), os.ErrInvalid)
-	require.ErrorIs(t, keyring.RingID(1).Move(2, 0, keyring.MoveReplace), os.ErrInvalid)
-	require.ErrorIs(t, keyring.RingID(1).Move(0, 3, keyring.MoveReplace), os.ErrInvalid)
-	require.ErrorIs(t, keyring.RingID(0).Move(2, 3, keyring.MoveReplace), os.ErrInvalid)
+}
+
+func TestRingLinkControlsRejectZeroRing(t *testing.T) {
+	var ring keyring.RingID
+
+	require.ErrorIs(t, ring.Clear(), os.ErrInvalid)
+	require.ErrorIs(t, ring.RestrictLinks(), os.ErrInvalid)
+}
+
+func TestMoveRejectsInvalidInputs(t *testing.T) {
+	for _, scenario := range []struct {
+		name        string
+		source      keyring.RingID
+		key         keyring.KeyID
+		destination keyring.RingID
+		mode        keyring.MoveMode
+	}{
+		{name: "unknown mode", source: 1, key: 2, destination: 3, mode: 2},
+		{name: "zero destination", source: 1, key: 2},
+		{name: "zero key", source: 1, destination: 3},
+		{name: "zero source", key: 2, destination: 3},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			err := scenario.source.Move(scenario.key, scenario.destination, scenario.mode)
+
+			require.ErrorIs(t, err, os.ErrInvalid)
+		})
+	}
 }
 
 func TestCapabilitiesReportOnlySetBits(t *testing.T) {

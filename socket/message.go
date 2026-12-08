@@ -19,22 +19,6 @@ const Truncated MessageFlags = unix.MSG_TRUNC
 // ControlTruncated means ancillary data was discarded by Linux (MSG_CTRUNC).
 const ControlTruncated MessageFlags = unix.MSG_CTRUNC
 
-// Message describes one consumed message. Payload bytes are in Receive's buffer.
-// On any error Files is nil: the receiver never owns error-path cleanup.
-type Message struct {
-	// From is the sender, or nil for an unnamed connected peer.
-	From Address
-	// Credentials contains kernel-validated SCM_CREDENTIALS, or nil when absent.
-	Credentials *Credentials
-	// Files are new caller-owned, close-on-exec references from SCM_RIGHTS.
-	// They share offsets/status flags with the sender and must each be closed.
-	Files []*os.File
-	// N is the number of bytes copied into Receive's payload buffer.
-	N int
-	// Flags contains Linux output flags; inspect Truncated even on success.
-	Flags MessageFlags
-}
-
 // Credentials contains Linux process credentials. IDs are interpreted in the
 // receiving process's namespaces; they are observations, not authorization.
 type Credentials struct {
@@ -126,10 +110,12 @@ func (c *Conn) Receive(p []byte, maxFiles int) (Message, error) {
 	}
 
 	control := make([]byte, size)
-	var message Message
-	var from Address
-	var controlN, flags int
-	var callErr error
+	var (
+		message         Message
+		from            Address
+		controlN, flags int
+		callErr         error
+	)
 	err := c.raw.Read(func(fd uintptr) bool {
 		message.N, controlN, flags, from, callErr = receiveMessage(int(fd), p, control)
 		return !errors.Is(callErr, unix.EAGAIN)
@@ -137,6 +123,7 @@ func (c *Conn) Receive(p []byte, maxFiles int) (Message, error) {
 	if err != nil {
 		return Message{}, c.pollError("recvmsg", err)
 	}
+
 	message.Flags, message.From = MessageFlags(flags), from
 	if err := message.decodeControl(control[:controlN]); err != nil {
 		return message.withoutFiles(), socketError("recvmsg", err)
@@ -151,8 +138,10 @@ func (c *Conn) Receive(p []byte, maxFiles int) (Message, error) {
 }
 
 func (c *Conn) writeMessage(p, control []byte, address Address) (int, error) {
-	var n int
-	var callErr error
+	var (
+		n       int
+		callErr error
+	)
 	addressed := address != nil
 	err := c.raw.Write(func(fd uintptr) bool {
 		n, callErr = sendMessage(int(fd), p, control, address)
@@ -185,6 +174,22 @@ func (c *Conn) sendAddress(to Address) (Address, error) {
 	return nil, os.ErrInvalid
 }
 
+// Message describes one consumed message. Payload bytes are in Receive's buffer.
+// On any error Files is nil: the receiver never owns error-path cleanup.
+type Message struct {
+	// From is the sender, or nil for an unnamed connected peer.
+	From Address
+	// Credentials contains kernel-validated SCM_CREDENTIALS, or nil when absent.
+	Credentials *Credentials
+	// Files are new caller-owned, close-on-exec references from SCM_RIGHTS.
+	// They share offsets/status flags with the sender and must each be closed.
+	Files []*os.File
+	// N is the number of bytes copied into Receive's payload buffer.
+	N int
+	// Flags contains Linux output flags; inspect Truncated even on success.
+	Flags MessageFlags
+}
+
 func (m *Message) decodeControl(control []byte) error {
 	for len(control) >= unix.CmsgLen(0) {
 		header, data, rest, err := unix.ParseOneSocketControlMessage(control)
@@ -204,6 +209,7 @@ func (m *Message) decodeControl(control []byte) error {
 			if err != nil {
 				return err
 			}
+
 			for _, fd := range fds {
 				m.Files = append(m.Files, os.NewFile(uintptr(fd), "socket-right"))
 			}
@@ -212,6 +218,7 @@ func (m *Message) decodeControl(control []byte) error {
 			if err != nil {
 				return err
 			}
+
 			m.Credentials = &Credentials{PID: credentials.Pid, UID: credentials.Uid, GID: credentials.Gid}
 		}
 	}
@@ -244,8 +251,10 @@ func duplicateFiles(files []*os.File) ([]int, error) {
 			return nil, err
 		}
 
-		var fd int
-		var callErr error
+		var (
+			fd      int
+			callErr error
+		)
 		err = raw.Control(func(original uintptr) {
 			fd, callErr = unix.FcntlInt(original, unix.F_DUPFD_CLOEXEC, 0)
 		})
@@ -256,6 +265,7 @@ func duplicateFiles(files []*os.File) ([]int, error) {
 			}
 			return nil, callErr
 		}
+
 		fds = append(fds, fd)
 	}
 	return fds, nil
@@ -269,8 +279,10 @@ func closeDescriptors(fds []int) {
 
 func sendMessage(fd int, p, control []byte, to Address) (int, error) {
 	for {
-		var n int
-		var err error
+		var (
+			n   int
+			err error
+		)
 		if address, ok := to.(UnixAddress); ok && address.Interpretation == LiteralPathname {
 			n, err = sendPathnameMessage(fd, p, control, address.Name)
 		} else {

@@ -20,10 +20,11 @@ const FileChildNumber = 3
 // FileChildMode selects the child process's ptrace visibility.
 type FileChildMode string
 
-const (
-	DumpableFileChild    FileChildMode = "pidfd-file-child"
-	NonDumpableFileChild FileChildMode = "pidfd-nondumpable-file-child"
-)
+// DumpableFileChild leaves the fixture's native dumpable setting in effect.
+const DumpableFileChild FileChildMode = "pidfd-file-child"
+
+// NonDumpableFileChild clears the dumpable setting before announcing readiness.
+const NonDumpableFileChild FileChildMode = "pidfd-nondumpable-file-child"
 
 // RequireFileChildDuplication selects the namespace profile and checks whether
 // Linux permits native file duplication from a separate, dumpable child.

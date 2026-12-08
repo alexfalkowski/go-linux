@@ -46,6 +46,7 @@ func (c *Conn) MoveLink(index int, target *namespace.Handle, move LinkMove) erro
 	if err != nil {
 		return err
 	}
+
 	return c.execute(unix.RTM_SETLINK, 0, data)
 }
 
@@ -58,8 +59,10 @@ func (c *Conn) duplicateNetworkNamespace(target *namespace.Handle) (int, error) 
 
 	// Hold an independent namespace reference through the serialized exchange.
 	// Control pins the original only while inspecting and duplicating it.
-	var duplicate int
-	var callErr error
+	var (
+		duplicate int
+		callErr   error
+	)
 	err = raw.Control(func(fd uintptr) {
 		if namespaceRef.Kind() != unix.CLONE_NEWNET {
 			callErr = os.ErrInvalid
@@ -69,11 +72,13 @@ func (c *Conn) duplicateNetworkNamespace(target *namespace.Handle) (int, error) 
 			callErr = os.ErrClosed
 			return
 		}
+
 		newFD, err := unix.FcntlInt(fd, unix.F_DUPFD_CLOEXEC, 0)
 		if err != nil {
 			callErr = os.NewSyscallError("fcntl", err)
 			return
 		}
+
 		duplicate = newFD
 	})
 	if err != nil {

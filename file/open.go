@@ -8,6 +8,48 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Open opens name relative to dir using [openat2(2)] and returns an owned
+// standard file. The caller must close the result. No resource is returned or
+// retained on failure. The descriptor is atomically close-on-exec.
+//
+// A live, nonnil dir is required even for absolute names. Without InRoot,
+// absolute names ignore the anchor; ordinary relative names can escape it.
+// Names are passed unchanged, preserving trailing slashes and symlink/.. rules.
+// Unknown bits, invalid access modes or Perm, conflicting Beneath/InRoot, and
+// incompatible Path flags match os.ErrInvalid before borrowing dir. Remaining
+// constraints are checked by Linux. Kernel failures retain errno, including
+// EAGAIN for Cached or a confinement race, EXDEV for escapes/crossings, and
+// ELOOP for prohibited traversal. No retry or weaker fallback is performed.
+//
+// Blocking special-file opens can occupy an OS thread and cannot be interrupted
+// by closing dir. Returned files retain os.File's I/O and deadline contracts.
+// Name returns the supplied name, which need not identify the file from cwd.
+//
+// [openat2(2)]: https://man7.org/linux/man-pages/man2/openat2.2.html
+func Open(dir *os.File, name string, options OpenOptions) (*os.File, error) {
+	mode, err := openMode(options)
+	if err != nil {
+		return nil, &os.PathError{Op: "openat2", Path: name, Err: err}
+	}
+
+	how := unix.OpenHow{
+		Flags:   uint64(options.Flags) | unix.O_CLOEXEC,
+		Mode:    mode,
+		Resolve: uint64(options.Resolve),
+	}
+	var fd int
+	err = control(dir, func(anchor int) error {
+		var callErr error
+		fd, callErr = unix.Openat2(anchor, name, &how)
+		return callErr
+	})
+	if err != nil {
+		return nil, &os.PathError{Op: "openat2", Path: name, Err: err}
+	}
+
+	return os.NewFile(uintptr(fd), name), nil
+}
+
 // OpenFlags selects the supported openat2 access and creation flags.
 // Combine flags with |, using exactly one access mode (ReadOnly is zero).
 type OpenFlags uint64
@@ -106,45 +148,6 @@ type OpenOptions struct {
 
 	// Resolve restricts this lookup; zero does not provide confinement.
 	Resolve Resolve
-}
-
-// Open opens name relative to dir using [openat2(2)] and returns an owned
-// standard file. The caller must close the result. No resource is returned or
-// retained on failure. The descriptor is atomically close-on-exec.
-//
-// A live, nonnil dir is required even for absolute names. Without InRoot,
-// absolute names ignore the anchor; ordinary relative names can escape it.
-// Names are passed unchanged, preserving trailing slashes and symlink/.. rules.
-// Unknown bits, invalid access modes or Perm, conflicting Beneath/InRoot, and
-// incompatible Path flags match os.ErrInvalid before borrowing dir. Remaining
-// constraints are checked by Linux. Kernel failures retain errno, including
-// EAGAIN for Cached or a confinement race, EXDEV for escapes/crossings, and
-// ELOOP for prohibited traversal. No retry or weaker fallback is performed.
-//
-// Blocking special-file opens can occupy an OS thread and cannot be interrupted
-// by closing dir. Returned files retain os.File's I/O and deadline contracts.
-// Name returns the supplied name, which need not identify the file from cwd.
-//
-// [openat2(2)]: https://man7.org/linux/man-pages/man2/openat2.2.html
-func Open(dir *os.File, name string, options OpenOptions) (*os.File, error) {
-	mode, err := openMode(options)
-	if err != nil {
-		return nil, &os.PathError{Op: "openat2", Path: name, Err: err}
-	}
-
-	var fd int
-	err = control(dir, func(anchor int) error {
-		var callErr error
-		fd, callErr = unix.Openat2(anchor, name, &unix.OpenHow{
-			Flags: uint64(options.Flags) | unix.O_CLOEXEC, Mode: mode, Resolve: uint64(options.Resolve),
-		})
-		return callErr
-	})
-	if err != nil {
-		return nil, &os.PathError{Op: "openat2", Path: name, Err: err}
-	}
-
-	return os.NewFile(uintptr(fd), name), nil
 }
 
 func openMode(options OpenOptions) (uint64, error) {

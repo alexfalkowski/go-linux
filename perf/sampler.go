@@ -37,50 +37,12 @@ type SamplingConfig struct {
 	RingPages int
 }
 
-// OpenSampler acquires one disabled sampling event and its writable forward
-// ring. Sample and throttle timestamps use Linux CLOCK_MONOTONIC. The caller
-// owns the sampler and must close it. Invalid settings match os.ErrInvalid.
-// Direct syscall errors preserve Linux errno. If Go cannot register the
-// descriptor for polling, the error matches os.ErrNoDeadline. OpenSampler
-// releases any acquired resources on failure.
-func OpenSampler(target Target, config SamplingConfig) (*Sampler, error) {
-	pid, cpu, err := target.coordinates()
-	if err != nil {
-		return nil, os.NewSyscallError("perf_event_open", err)
-	}
-	attr, err := config.attributes()
-	if err != nil {
-		return nil, os.NewSyscallError("perf_event_open", err)
-	}
-	pages := config.RingPages
-	if pages == 0 {
-		pages = 8
-	}
-	validPages := pages > 0 && pages <= MaxRingPages && pages&(pages-1) == 0
-	if !validPages {
-		return nil, os.NewSyscallError("perf_event_open", os.ErrInvalid)
-	}
-
-	fd, err := openEvent(attr, pid, cpu, -1, unix.PERF_ATTR_SIZE_VER3)
-	if err != nil {
-		return nil, err
-	}
-	file, err := openSamplerFile(fd)
-	if err != nil {
-		return nil, err
-	}
-	ring, err := mapRecordRing(fd, pages)
-	if err != nil {
-		return nil, errors.Join(err, file.Close())
-	}
-	return &Sampler{file: file, ring: ring, fd: fd, fields: config.Fields}, nil
-}
-
 func (config SamplingConfig) attributes() (unix.PerfEventAttr, error) {
 	attr, err := config.Event.attributes()
 	if err != nil {
 		return unix.PerfEventAttr{}, err
 	}
+
 	validPeriod := config.Period > 0 && config.Period <= math.MaxInt64
 	validFields := config.Fields & ^supportedSampleFields == 0
 	if !validPeriod || !validFields || config.Event.Flags&Inherit != 0 {
@@ -104,16 +66,48 @@ func (config SamplingConfig) attributes() (unix.PerfEventAttr, error) {
 	return attr, nil
 }
 
-// openSamplerFile consumes fd and verifies runtime poller registration.
-func openSamplerFile(fd int) (*os.File, error) {
-	if err := unix.SetNonblock(fd, true); err != nil {
-		return nil, errors.Join(os.NewSyscallError("perf_event nonblock", err), os.NewSyscallError("perf_event close", unix.Close(fd)))
+// OpenSampler acquires one disabled sampling event and its writable forward
+// ring. Sample and throttle timestamps use Linux CLOCK_MONOTONIC. The caller
+// owns the sampler and must close it. Invalid settings match os.ErrInvalid.
+// Direct syscall errors preserve Linux errno. If Go cannot register the
+// descriptor for polling, the error matches os.ErrNoDeadline. OpenSampler
+// releases any acquired resources on failure.
+func OpenSampler(target Target, config SamplingConfig) (*Sampler, error) {
+	pid, cpu, err := target.coordinates()
+	if err != nil {
+		return nil, os.NewSyscallError("perf_event_open", err)
 	}
-	file := os.NewFile(uintptr(fd), "perf_event")
-	if err := file.SetReadDeadline(time.Time{}); err != nil {
+
+	attr, err := config.attributes()
+	if err != nil {
+		return nil, os.NewSyscallError("perf_event_open", err)
+	}
+
+	pages := config.RingPages
+	if pages == 0 {
+		pages = 8
+	}
+	validPages := pages > 0 && pages <= MaxRingPages && pages&(pages-1) == 0
+	if !validPages {
+		return nil, os.NewSyscallError("perf_event_open", os.ErrInvalid)
+	}
+
+	fd, err := openEvent(attr, pid, cpu, -1, unix.PERF_ATTR_SIZE_VER3)
+	if err != nil {
+		return nil, err
+	}
+
+	file, err := openSamplerFile(fd)
+	if err != nil {
+		return nil, err
+	}
+
+	ring, err := mapRecordRing(fd, pages)
+	if err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
-	return file, nil
+
+	return &Sampler{file: file, ring: ring, fd: fd, fields: config.Fields}, nil
 }
 
 // Sampler owns a disabled or enabled sampling event and its record ring. Its
@@ -149,6 +143,7 @@ func (s *Sampler) ID() (uint64, error) {
 	if err := s.stateError(); err != nil {
 		return 0, err
 	}
+
 	return eventID(s.fd)
 }
 
@@ -162,6 +157,7 @@ func (s *Sampler) TryReadRecord() (Record, bool, error) {
 	if err := s.stateError(); err != nil {
 		return Record{}, false, err
 	}
+
 	return s.ring.read(s.fields)
 }
 
@@ -177,12 +173,16 @@ func (s *Sampler) ReadRecord() (Record, error) {
 	if s.file == nil {
 		return Record{}, os.ErrInvalid
 	}
+
 	conn, err := s.file.SyscallConn()
 	if err != nil {
 		return Record{}, err
 	}
-	var record Record
-	var readErr error
+
+	var (
+		record  Record
+		readErr error
+	)
 	err = conn.Read(func(uintptr) bool {
 		var ready bool
 		record, ready, readErr = s.TryReadRecord()
@@ -195,6 +195,7 @@ func (s *Sampler) ReadRecord() (Record, error) {
 		if s.closed {
 			return Record{}, os.ErrClosed
 		}
+
 		return Record{}, err
 	}
 	return record, readErr
@@ -209,6 +210,7 @@ func (s *Sampler) SetReadDeadline(deadline time.Time) error {
 	if err := s.stateError(); err != nil {
 		return err
 	}
+
 	return s.file.SetReadDeadline(deadline)
 }
 
@@ -237,10 +239,12 @@ func (s *Sampler) Close() error {
 		if !closeFile {
 			return err
 		}
+
 		// The surviving mapping keeps the event alive after descriptor close.
 		disableErr := os.NewSyscallError("PERF_EVENT_IOC_DISABLE", unix.IoctlSetInt(s.fd, unix.PERF_EVENT_IOC_DISABLE, 0))
 		return errors.Join(err, disableErr, s.file.Close())
 	}
+
 	s.ring = recordRing{}
 	if closeFile {
 		// File.Close wakes RawConn.Read and can wait for a callback that takes s.mu.
@@ -256,6 +260,7 @@ func (s *Sampler) control(request uint) error {
 	if err := s.stateError(); err != nil {
 		return err
 	}
+
 	return os.NewSyscallError("perf_event ioctl", unix.IoctlSetInt(s.fd, request, 0))
 }
 
@@ -270,12 +275,6 @@ func (s *Sampler) stateError() error {
 	return nil
 }
 
-type recordRing struct {
-	metadata *unix.PerfEventMmapPage
-	mapping  []byte
-	data     []byte
-}
-
 func mapRecordRing(fd, pages int) (recordRing, error) {
 	pageSize := os.Getpagesize()
 	length := (1 + pages) * pageSize
@@ -283,6 +282,7 @@ func mapRecordRing(fd, pages int) (recordRing, error) {
 	if err != nil {
 		return recordRing{}, os.NewSyscallError("perf_event mmap", err)
 	}
+
 	page := mapping[:pageSize]
 	metadata := (*unix.PerfEventMmapPage)(unsafe.Pointer(&page[0]))
 	data := mapping[pageSize:]
@@ -290,7 +290,14 @@ func mapRecordRing(fd, pages int) (recordRing, error) {
 	if metadata.Data_offset != uint64(len(page)) || metadata.Data_size != uint64(len(data)) {
 		return recordRing{}, errors.Join(os.NewSyscallError("perf_event mmap layout", unix.EIO), os.NewSyscallError("perf_event munmap", unix.Munmap(mapping)))
 	}
+
 	return recordRing{mapping: mapping, data: data, metadata: metadata}, nil
+}
+
+type recordRing struct {
+	metadata *unix.PerfEventMmapPage
+	mapping  []byte
+	data     []byte
 }
 
 // read runs under the sampler lock. Go's atomic load acquires the published
@@ -316,6 +323,7 @@ func (ring *recordRing) read(fields SampleFields) (Record, bool, error) {
 	if size < recordHeaderSize || uint64(size) > available {
 		return Record{}, false, os.NewSyscallError("perf_event ring size", unix.EIO)
 	}
+
 	data := make([]byte, int(size))
 	ring.copyAt(data, tail)
 	atomic.StoreUint64(&ring.metadata.Data_tail, tail+uint64(size))
@@ -335,4 +343,17 @@ func (ring *recordRing) copyAt(destination []byte, position uint64) {
 
 func (ring *recordRing) unmap() error {
 	return os.NewSyscallError("perf_event munmap", unix.Munmap(ring.mapping))
+}
+
+// openSamplerFile consumes fd and verifies runtime poller registration.
+func openSamplerFile(fd int) (*os.File, error) {
+	if err := unix.SetNonblock(fd, true); err != nil {
+		return nil, errors.Join(os.NewSyscallError("perf_event nonblock", err), os.NewSyscallError("perf_event close", unix.Close(fd)))
+	}
+
+	file := os.NewFile(uintptr(fd), "perf_event")
+	if err := file.SetReadDeadline(time.Time{}); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
 }

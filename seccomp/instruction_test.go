@@ -32,6 +32,7 @@ func TestComparisonsSelectBothBranches(t *testing.T) {
 			if !test.SeccompProcess(t) {
 				return
 			}
+
 			test.LockThread()
 			filter := test.SeccompFilter(t, []seccomp.Instruction{
 				{Code: seccomp.LoadWord, K: seccomp.SyscallOffset},
@@ -58,6 +59,7 @@ func TestAndAndJumpPreserveInstructionSemantics(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompFilter(t, []seccomp.Instruction{
 		{Code: seccomp.LoadWord, K: seccomp.SyscallOffset},
@@ -81,6 +83,7 @@ func TestGuardRestoresZeroAccumulator(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompFilter(t, []seccomp.Instruction{
 		{Code: seccomp.JumpEqual, K: 0, Jt: 1},

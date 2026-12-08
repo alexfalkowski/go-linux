@@ -62,20 +62,22 @@ const Done uint16 = unix.NLMSG_DONE
 // Overrun reports lost messages (NLMSG_OVERRUN).
 const Overrun uint16 = unix.NLMSG_OVERRUN
 
-// ErrMalformed identifies invalid message, attribute, or control framing.
-var ErrMalformed = errors.New("netlink: malformed message")
+var (
+	// ErrMalformed identifies invalid message, attribute, or control framing.
+	ErrMalformed = errors.New("netlink: malformed message")
 
-// ErrDumpInterrupted means a dump may omit objects or be inconsistent.
-var ErrDumpInterrupted = errors.New("netlink: dump interrupted")
+	// ErrDumpInterrupted means a dump may omit objects or be inconsistent.
+	ErrDumpInterrupted = errors.New("netlink: dump interrupted")
 
-// ErrTruncated means a consumed datagram exceeded the configured receive size.
-var ErrTruncated = errors.New("netlink: truncated datagram")
+	// ErrTruncated means a consumed datagram exceeded the configured receive size.
+	ErrTruncated = errors.New("netlink: truncated datagram")
 
-// ErrLimit means a response exceeded its configured accumulation bound.
-var ErrLimit = errors.New("netlink: response limit exceeded")
+	// ErrLimit means a response exceeded its configured accumulation bound.
+	ErrLimit = errors.New("netlink: response limit exceeded")
 
-// ErrUnexpectedReply identifies a sender, sequence, port, or control mismatch.
-var ErrUnexpectedReply = errors.New("netlink: unexpected reply")
+	// ErrUnexpectedReply identifies a sender, sequence, port, or control mismatch.
+	ErrUnexpectedReply = errors.New("netlink: unexpected reply")
+)
 
 // MarshalMessages encodes complete messages with native-endian headers and
 // four-byte alignment. Lengths are derived from Data; padding is zeroed. Values
@@ -88,10 +90,12 @@ func MarshalMessages(messages []Message) ([]byte, error) {
 		if wireOverflow || sliceOverflow {
 			return nil, os.ErrInvalid
 		}
+
 		n := align(unix.NLMSG_HDRLEN + len(message.Data))
 		if n > math.MaxInt-size {
 			return nil, os.ErrInvalid
 		}
+
 		size += n
 	}
 
@@ -133,6 +137,7 @@ func UnmarshalMessages(data []byte) ([]Message, error) {
 		if align(n) > len(data) {
 			return nil, ErrMalformed
 		}
+
 		data = data[align(n):]
 	}
 	return messages, nil

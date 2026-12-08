@@ -248,8 +248,10 @@ func (f *File) fcntl(op string, command, argument int) (int, error) {
 		return 0, err
 	}
 
-	var result int
-	var callErr error
+	var (
+		result  int
+		callErr error
+	)
 	err = conn.Control(func(fd uintptr) {
 		result, callErr = unix.FcntlInt(fd, command, argument)
 	})

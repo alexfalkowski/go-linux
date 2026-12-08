@@ -15,6 +15,7 @@ func TestFilterSurvivesOrdinaryExec(t *testing.T) {
 	if !test.SeccompProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	filter := test.SeccompSyscallFilter(t, test.ProcessGroupSyscall, uint32(seccomp.Errno)|uint32(test.ErrPermissionDenied))
 	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
@@ -30,6 +31,7 @@ func TestExecChild(t *testing.T) {
 	if os.Args[len(os.Args)-1] != "seccomp-exec" {
 		return
 	}
+
 	test.LockThread()
 
 	_, err := test.ProcessGroup(0)

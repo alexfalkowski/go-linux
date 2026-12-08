@@ -62,6 +62,7 @@ func TestNonblockingQueueHoldsOnlyItsExplicitEpollWatch(t *testing.T) {
 	if !test.IPCNamespace(t) {
 		return
 	}
+
 	queue := newQueue(t, queueName(), mqueue.CreateOptions{
 		Open: mqueue.OpenOptions{Blocking: mqueue.Nonblocking}, Permissions: 0o600,
 	})

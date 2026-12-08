@@ -17,6 +17,7 @@ func TestSetIOPriorityConfiguresAndResetsCallingThread(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	thread := test.LockThread()
 	want := sched.IOPriority{Class: sched.IOBestEffort, Level: 6, Hint: 2}
 
@@ -39,6 +40,7 @@ func TestSetProcessGroupIOPriorityTargetsMemberThreads(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	member := sched.ThreadID(test.LockThread())
 	group := sched.ProcessGroupID(os.Getpid())
 	want := sched.IOPriority{Class: sched.IOIdle}
@@ -68,6 +70,7 @@ func TestProcessGroupIOPriorityReturnsBestMemberPriority(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	test.LockThread()
 	group := sched.ProcessGroupID(os.Getpid())
 	require.NoError(t, group.SetIOPriority(sched.IOPriority{Class: sched.IOIdle}))
@@ -92,6 +95,7 @@ func TestSetThreadIOPriorityTargetsExplicitThread(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	member := sched.ThreadID(test.LockThread())
 	want := sched.IOPriority{Class: sched.IOBestEffort, Level: 2}
 
@@ -114,6 +118,7 @@ func TestSetIOPriorityAppliesRealtimeClass(t *testing.T) {
 	if !test.SchedulingProcess(t) {
 		return
 	}
+
 	thread := test.LockThread()
 	want := sched.IOPriority{Class: sched.IORealTime, Level: 3}
 

@@ -6,16 +6,16 @@ package nsfd
 
 import "os"
 
+// New stores the adopted file and its verified namespace type.
+func New(file *os.File, kind int) *Handle {
+	return &Handle{file: file, kind: kind}
+}
+
 // Handle holds the file and verified type behind a namespace owner. The public
 // owner defines its own methods and keeps the file inaccessible outside this module.
 type Handle struct {
 	file *os.File
 	kind int
-}
-
-// New stores the adopted file and its verified namespace type.
-func New(file *os.File, kind int) *Handle {
-	return &Handle{file: file, kind: kind}
 }
 
 // File returns the owner file for internal lifetime-protected operations.

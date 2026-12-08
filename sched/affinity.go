@@ -9,11 +9,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ThreadID is a numeric Linux thread ID in the caller's PID namespace. It can
-// be reused after a thread exits. Explicit operations require a positive ID
-// representable as a signed 32-bit Linux pid_t.
-type ThreadID int
-
 // CurrentThreadID returns the ID of the calling OS thread. Lock the goroutine
 // to its thread before obtaining the ID if subsequent work relies on that
 // association.
@@ -35,6 +30,11 @@ func Affinity() (CPUSet, error) {
 func SetAffinity(set CPUSet) error {
 	return setAffinity(0, set)
 }
+
+// ThreadID is a numeric Linux thread ID in the caller's PID namespace. It can
+// be reused after a thread exits. Explicit operations require a positive ID
+// representable as a signed 32-bit Linux pid_t.
+type ThreadID int
 
 // Affinity reports the effective CPU set of thread. An invalid ID matches
 // [os.ErrInvalid]. Linux reports ESRCH if the ID has no live thread.
@@ -69,6 +69,7 @@ func getAffinity(thread ThreadID) (CPUSet, error) {
 			if err == unix.EINVAL && capacity < maxCPUs {
 				continue
 			}
+
 			return CPUSet{}, os.NewSyscallError("sched_getaffinity", err)
 		}
 

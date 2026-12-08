@@ -18,6 +18,7 @@ func TestRoutesFollowReferencedNexthopGroupReplacement(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	first := test.RouteDummy(t, conn, "uplink0")
 	second := test.RouteDummy(t, conn, "uplink1")
@@ -73,6 +74,7 @@ func TestNexthopDeletionRemovesDependentIPv6Route(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	index := test.RouteDummy(t, conn, "uplink0")
 	require.NoError(t, conn.AddAddress(route.AddressConfig{
@@ -117,6 +119,7 @@ func TestNexthopsDumpIncludesBlackholeAndGroupObjects(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	index := test.RouteDummy(t, conn, "uplink0")
 	loopback := test.RouteLink(t, conn, "lo")
@@ -145,6 +148,7 @@ func TestNexthopListenerSkipsResilientBucketUpdates(t *testing.T) {
 	if !test.NetworkNamespace(t) {
 		return
 	}
+
 	conn := test.Route(t)
 	first := test.RouteDummy(t, conn, "uplink0")
 	second := test.RouteDummy(t, conn, "uplink1")

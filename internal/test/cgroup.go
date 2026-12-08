@@ -151,61 +151,6 @@ func CgroupPIDsEventsAreLocal(t *testing.T, path string) bool {
 	return cgroupMountHasOption(t, path, "pids_localevents")
 }
 
-func cgroupMountHasOption(t *testing.T, path, option string) bool {
-	t.Helper()
-	_, mountID := MountIdentity(t, path)
-	fs, err := procfs.Open("/proc")
-	require.NoError(t, err)
-	process, err := fs.Process(os.Getpid())
-	require.NoError(t, err)
-	mounts, err := process.Mounts()
-	require.NoError(t, err)
-
-	for _, mount := range mounts {
-		if mount.ID == int(mountID) {
-			require.Equal(t, "cgroup2", mount.Filesystem)
-			_, present := mount.SuperOptions[option]
-			return present
-		}
-	}
-	require.FailNow(t, "cgroup mount is missing from mountinfo")
-	return false
-}
-
-func cgroupDelegation(t *testing.T) string {
-	t.Helper()
-	options, err := testenv.FromEnvironment()
-	require.NoError(t, err)
-	if options.Profile != "cgroup" {
-		t.Skip("live cgroup mutations require profile=cgroup delegation=/absolute/delegated/path")
-	}
-	if options.Delegation == "" {
-		require.False(t, options.Required(), "profile=cgroup requires delegation=/absolute/delegated/path")
-		t.Skip("profile=cgroup has no explicitly delegated subtree")
-	}
-	return options.Delegation
-}
-
-func newDelegatedCgroup(t *testing.T, path string) (*cgroup.Group, string) {
-	t.Helper()
-	parent, err := cgroup.Open(path)
-	require.NoError(t, err)
-	Cleanup(t, parent)
-	controllers, err := parent.SubtreeControl()
-	require.NoError(t, err)
-	for _, controller := range []cgroup.Controller{cgroup.CPU, cgroup.Memory, cgroup.PIDs} {
-		require.Contains(t, controllers, controller, "delegator must enable the selected controller for children")
-	}
-	name := "go-linux-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	group, err := parent.New(name)
-	require.NoError(t, err, "create test-owned child inside explicit delegation")
-	t.Cleanup(func() {
-		require.NoError(t, parent.Remove(name), "test-owned subtree must be empty after cleanup")
-	})
-	Cleanup(t, group)
-	return group, name
-}
-
 // ThreadedCgroup creates a test-owned threaded child for native topology checks.
 func ThreadedCgroup(t *testing.T) *cgroup.Group {
 	t.Helper()
@@ -223,19 +168,6 @@ func ThreadedCgroup(t *testing.T) *cgroup.Group {
 	require.Equal(t, len(threaded), written)
 	require.NoError(t, control.Close())
 	return child
-}
-
-func openCgroupDirectory(t *testing.T, path string) *os.File {
-	t.Helper()
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	require.NoError(t, err)
-	directory := os.NewFile(uintptr(fd), path)
-	Cleanup(t, directory)
-
-	var stat unix.Statfs_t
-	require.NoError(t, unix.Fstatfs(fd, &stat))
-	require.EqualValues(t, unix.CGROUP2_SUPER_MAGIC, stat.Type, "the fixture directory must be on cgroup v2")
-	return directory
 }
 
 // CgroupChild creates a child and registers handle/directory cleanup in order.
@@ -349,6 +281,7 @@ func CgroupWorkloadChild(t *testing.T) {
 	if mode != "cgroup-cpu" && mode != "cgroup-memory" {
 		return
 	}
+
 	time.AfterFunc(15*time.Second, func() {
 		os.Exit(125)
 	})
@@ -411,4 +344,72 @@ func CgroupIOFixture(t *testing.T) (string, cgroup.Device) {
 	require.NoError(t, unix.Stat(options.CgroupIODevice, &stat))
 	require.EqualValues(t, unix.S_IFBLK, stat.Mode&unix.S_IFMT)
 	return options.CgroupIODevice, cgroup.Device{Major: unix.Major(stat.Rdev), Minor: unix.Minor(stat.Rdev)}
+}
+
+func cgroupMountHasOption(t *testing.T, path, option string) bool {
+	t.Helper()
+	_, mountID := MountIdentity(t, path)
+	fs, err := procfs.Open("/proc")
+	require.NoError(t, err)
+	process, err := fs.Process(os.Getpid())
+	require.NoError(t, err)
+	mounts, err := process.Mounts()
+	require.NoError(t, err)
+
+	for _, mount := range mounts {
+		if mount.ID == int(mountID) {
+			require.Equal(t, "cgroup2", mount.Filesystem)
+			_, present := mount.SuperOptions[option]
+			return present
+		}
+	}
+	require.FailNow(t, "cgroup mount is missing from mountinfo")
+	return false
+}
+
+func cgroupDelegation(t *testing.T) string {
+	t.Helper()
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	if options.Profile != "cgroup" {
+		t.Skip("live cgroup mutations require profile=cgroup delegation=/absolute/delegated/path")
+	}
+	if options.Delegation == "" {
+		require.False(t, options.Required(), "profile=cgroup requires delegation=/absolute/delegated/path")
+		t.Skip("profile=cgroup has no explicitly delegated subtree")
+	}
+	return options.Delegation
+}
+
+func newDelegatedCgroup(t *testing.T, path string) (*cgroup.Group, string) {
+	t.Helper()
+	parent, err := cgroup.Open(path)
+	require.NoError(t, err)
+	Cleanup(t, parent)
+	controllers, err := parent.SubtreeControl()
+	require.NoError(t, err)
+	for _, controller := range []cgroup.Controller{cgroup.CPU, cgroup.Memory, cgroup.PIDs} {
+		require.Contains(t, controllers, controller, "delegator must enable the selected controller for children")
+	}
+	name := "go-linux-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	group, err := parent.New(name)
+	require.NoError(t, err, "create test-owned child inside explicit delegation")
+	t.Cleanup(func() {
+		require.NoError(t, parent.Remove(name), "test-owned subtree must be empty after cleanup")
+	})
+	Cleanup(t, group)
+	return group, name
+}
+
+func openCgroupDirectory(t *testing.T, path string) *os.File {
+	t.Helper()
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	require.NoError(t, err)
+	directory := os.NewFile(uintptr(fd), path)
+	Cleanup(t, directory)
+
+	var stat unix.Statfs_t
+	require.NoError(t, unix.Fstatfs(fd, &stat))
+	require.EqualValues(t, unix.CGROUP2_SUPER_MAGIC, stat.Type, "the fixture directory must be on cgroup v2")
+	return directory
 }

@@ -130,6 +130,7 @@ func (r *Region) Advise(advice Advice) error {
 	if err := r.stateError(); err != nil {
 		return &os.PathError{Op: "madvise", Path: "mmap", Err: err}
 	}
+
 	switch advice {
 	case Normal, Random, Sequential, WillNeed, DontNeed,
 		Free, Remove, DontFork, DoFork, WipeOnFork, KeepOnFork, DontDump, DoDump,

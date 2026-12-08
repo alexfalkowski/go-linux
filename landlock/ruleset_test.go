@@ -183,6 +183,7 @@ func TestCreationUnderDescriptorExhaustionReturnsNoOwner(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	test.ExhaustDescriptors(t)
 
 	ruleset, err := landlock.New(landlock.Config{HandledFS: landlock.ReadFile})
@@ -196,6 +197,7 @@ func TestAddPathUsesPathHandleForFIFO(t *testing.T) {
 	if !test.LandlockProcess(t) {
 		return
 	}
+
 	path := test.FIFO(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
 

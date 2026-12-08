@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
-	"github.com/alexfalkowski/go-linux/v2/internal/test/faultaccess"
 	"github.com/alexfalkowski/go-linux/v2/mmap"
 	"github.com/alexfalkowski/go-linux/v2/userfaultfd"
 	"github.com/stretchr/testify/require"
@@ -19,6 +18,7 @@ func TestFaultReadRacingWithMappingClosePreservesIdentity(t *testing.T) {
 	if !test.UserfaultFDProcess(t, 0) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	handler := test.FaultHandler(t, 0)
@@ -26,13 +26,17 @@ func TestFaultReadRacingWithMappingClosePreservesIdentity(t *testing.T) {
 	require.NoError(t, err)
 
 	data := region.Bytes()
-	worker := test.StartFault(t, handler, func() byte { return faultaccess.ReadByte(&data[0]) })
+	worker := test.StartFaultRead(t, handler, &data[0])
 	test.RequireFaultNotificationReady(t)
 
-	var group sync.WaitGroup
-	var event userfaultfd.Event
-	var readErr error
-	group.Go(func() { event, readErr = handler.ReadEvent() })
+	var (
+		group   sync.WaitGroup
+		event   userfaultfd.Event
+		readErr error
+	)
+	group.Go(func() {
+		event, readErr = handler.ReadEvent()
+	})
 
 	_, err = registration.Zero(0, page, 0)
 	require.NoError(t, err)
@@ -53,6 +57,7 @@ func TestCopyFromReusedAddressCanRetryAfterUnmap(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	options := mmap.Options{Protection: mmap.Read | mmap.Write}
 	target := test.Anonymous(t, page, options)
@@ -89,6 +94,7 @@ func TestRemapRetainsRegistrationAtDestination(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	pageBytes := uint64(page) //nolint:gosec // The system page size is positive.
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
@@ -97,7 +103,9 @@ func TestRemapRetainsRegistrationAtDestination(t *testing.T) {
 	registration, err := handler.Register(region, 0, page)
 	require.NoError(t, err)
 
-	resize := test.Start(t, func() error { return region.Resize(2 * page) })
+	resize := test.Start(t, func() error {
+		return region.Resize(2 * page)
+	})
 	remap, err := handler.ReadNotification()
 	require.NoError(t, err)
 	require.Equal(t, userfaultfd.Remap, remap.Kind)
@@ -112,7 +120,7 @@ func TestRemapRetainsRegistrationAtDestination(t *testing.T) {
 	require.NotEqual(t, old, destination)
 	require.Equal(t, userfaultfd.MappingEvent{Start: uint64(old), Length: pageBytes, Destination: uint64(destination)}, remap.Mapping)
 
-	read := test.StartFault(t, handler, func() byte { return faultaccess.ReadByte(&data[page]) })
+	read := test.StartFaultRead(t, handler, &data[page])
 	fault, err := handler.ReadNotification()
 	require.NoError(t, err)
 	require.Equal(t, userfaultfd.PageFault, fault.Kind)
@@ -132,6 +140,7 @@ func TestUnregisterDuringRemapReleasesDestination(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	old := test.BlockMappingGrowth(t, region.Bytes())
@@ -139,7 +148,9 @@ func TestUnregisterDuringRemapReleasesDestination(t *testing.T) {
 	registration, err := handler.Register(region, 0, page)
 	require.NoError(t, err)
 
-	resize := test.Start(t, func() error { return region.Resize(2 * page) })
+	resize := test.Start(t, func() error {
+		return region.Resize(2 * page)
+	})
 	test.RequireFaultNotificationReady(t)
 	unregister := test.Start(t, registration.Unregister)
 	event, err := handler.ReadNotification()
@@ -159,6 +170,7 @@ func TestRelocationWithoutRemapEventsRetiresRegistration(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, 2*page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	// Free the trailing page for the guard that forces relocation.
@@ -172,7 +184,9 @@ func TestRelocationWithoutRemapEventsRetiresRegistration(t *testing.T) {
 	registration, err := handler.Register(region, 0, page)
 	require.NoError(t, err)
 
-	resize := test.Start(t, func() error { return region.Resize(2 * page) })
+	resize := test.Start(t, func() error {
+		return region.Resize(2 * page)
+	})
 	event, err := handler.ReadNotification()
 	require.NoError(t, err)
 	require.Equal(t, userfaultfd.Unmap, event.Kind)
@@ -191,6 +205,7 @@ func TestRegistrationCanChangeBetweenDiscardNotifications(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	region := test.Anonymous(t, 3*page, mmap.Options{Protection: mmap.Read | mmap.Write})
 	base := uint64(test.MappingAddress(region.Bytes()))
@@ -200,7 +215,9 @@ func TestRegistrationCanChangeBetweenDiscardNotifications(t *testing.T) {
 	_, err = handler.Register(region, 2*page, page)
 	require.NoError(t, err)
 
-	discard := test.Start(t, func() error { return region.Advise(mmap.DontNeed) })
+	discard := test.Start(t, func() error {
+		return region.Advise(mmap.DontNeed)
+	})
 	event, err := handler.ReadNotification()
 	require.NoError(t, err)
 	require.Equal(t, userfaultfd.Remove, event.Kind)
@@ -233,6 +250,7 @@ func TestRemoveDiscardsPagesAndPreservesRegistration(t *testing.T) {
 			if !test.UserfaultFDProcess(t, scenario.features) {
 				return
 			}
+
 			page := os.Getpagesize()
 			pageBytes := uint64(page) //nolint:gosec // The system page size is positive.
 			var region *mmap.Region
@@ -247,14 +265,16 @@ func TestRemoveDiscardsPagesAndPreservesRegistration(t *testing.T) {
 			registration, err := handler.Register(region, 0, page)
 			require.NoError(t, err)
 
-			discard := test.Start(t, func() error { return region.Advise(scenario.advice) })
+			discard := test.Start(t, func() error {
+				return region.Advise(scenario.advice)
+			})
 			remove, err := handler.ReadNotification()
 			require.NoError(t, err)
 			require.Equal(t, userfaultfd.Remove, remove.Kind)
 			require.Equal(t, userfaultfd.MappingEvent{Start: uint64(test.MappingAddress(data)), Length: pageBytes}, remove.Mapping)
 			require.NoError(t, test.Receive(t, discard))
 
-			read := test.StartFault(t, handler, func() byte { return faultaccess.ReadByte(&data[0]) })
+			read := test.StartFaultRead(t, handler, &data[0])
 			fault, err := handler.ReadNotification()
 			require.NoError(t, err)
 			require.Equal(t, userfaultfd.PageFault, fault.Kind)
@@ -274,6 +294,7 @@ func TestUnmapClipsSurvivingRegistrationAndRetiresRemovedRange(t *testing.T) {
 	if !test.UserfaultFDProcess(t, features) {
 		return
 	}
+
 	page := os.Getpagesize()
 	pageBytes := uint64(page) //nolint:gosec // The system page size is positive.
 	region := test.Anonymous(t, 3*page, mmap.Options{Protection: mmap.Read | mmap.Write})
@@ -284,7 +305,9 @@ func TestUnmapClipsSurvivingRegistrationAndRetiresRemovedRange(t *testing.T) {
 	removed, err := handler.Register(region, 2*page, page)
 	require.NoError(t, err)
 
-	resize := test.Start(t, func() error { return region.Resize(page) })
+	resize := test.Start(t, func() error {
+		return region.Resize(page)
+	})
 	shrink, err := handler.ReadNotification()
 	require.NoError(t, err)
 	require.Equal(t, userfaultfd.Unmap, shrink.Kind)

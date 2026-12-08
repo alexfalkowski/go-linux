@@ -19,6 +19,7 @@ func ABI() (int, error) {
 	if errno != 0 {
 		return 0, os.NewSyscallError("landlock_create_ruleset version", errno)
 	}
+
 	return int(version), nil
 }
 
@@ -51,6 +52,7 @@ func New(config Config) (*Ruleset, error) {
 	if errno != 0 {
 		return nil, os.NewSyscallError("landlock_create_ruleset", errno)
 	}
+
 	return &Ruleset{file: os.NewFile(fd, "landlock"), config: config, abi: version}, nil
 }
 

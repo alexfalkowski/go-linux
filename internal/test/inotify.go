@@ -3,7 +3,9 @@
 package test
 
 import (
+	"bytes"
 	"encoding/binary"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -59,4 +61,34 @@ func InotifyRecord(event inotify.Event) []byte {
 	binary.NativeEndian.PutUint32(record[12:16], uint32(length))
 	copy(record[16:], event.Name)
 	return record
+}
+
+// MalformedInotifyRecord is one invalid input for the inotify event decoder.
+type MalformedInotifyRecord struct {
+	// Name identifies the malformed field or framing.
+	Name string
+	// Record contains the malformed bytes.
+	Record []byte
+}
+
+// MalformedInotifyRecords prepares invalid variants of a complete record with
+// a nonempty name. The original record is left unchanged.
+func MalformedInotifyRecords(valid []byte) []MalformedInotifyRecord {
+	oversized := bytes.Clone(valid)
+	binary.NativeEndian.PutUint32(oversized[12:16], math.MaxUint32)
+
+	unterminated := bytes.Clone(valid)
+	copy(unterminated[16:], bytes.Repeat([]byte{'x'}, len(unterminated)-16))
+
+	badPadding := bytes.Clone(valid)
+	badPadding[len(badPadding)-1] = 'x'
+
+	return []MalformedInotifyRecord{
+		{Name: "short header", Record: valid[:15]},
+		{Name: "short name", Record: valid[:len(valid)-1]},
+		{Name: "oversized name", Record: oversized},
+		{Name: "missing terminator", Record: unterminated},
+		{Name: "nonzero padding", Record: badPadding},
+		{Name: "trailing fragment", Record: append(bytes.Clone(valid), 1)},
+	}
 }

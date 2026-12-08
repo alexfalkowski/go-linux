@@ -96,6 +96,7 @@ func New(clock Clock) (*Timer, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "timerfd_create", Path: "timerfd", Err: err}
 	}
+
 	fd, err := unix.TimerfdCreate(int(id), unix.TFD_CLOEXEC|unix.TFD_NONBLOCK)
 	if err != nil {
 		return nil, &os.PathError{Op: "timerfd_create", Path: "timerfd", Err: err}
@@ -107,6 +108,7 @@ func New(clock Clock) (*Timer, error) {
 		file.Close()
 		return nil, err
 	}
+
 	return &Timer{file: file, clock: clock}, nil
 }
 
@@ -142,6 +144,7 @@ func (t *Timer) SetAfter(initial, interval time.Duration) (State, error) {
 	if initial < 0 || interval < 0 {
 		return State{}, &os.PathError{Op: "timerfd_settime", Path: "timerfd", Err: os.ErrInvalid}
 	}
+
 	return t.set(0, unix.NsecToTimespec(int64(initial)), interval)
 }
 
@@ -161,6 +164,7 @@ func (t *Timer) SetAt(deadline Instant, interval time.Duration, flags SetFlags) 
 	if t.file == nil {
 		return State{}, os.ErrInvalid
 	}
+
 	clockMismatch := deadline.Clock != t.clock
 	negativeInterval := interval < 0
 	unknownFlags := flags & ^CancelOnSet != 0
@@ -201,6 +205,7 @@ func (t *Timer) State() (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+
 	return state("timerfd_gettime", &value)
 }
 
@@ -222,9 +227,9 @@ func (t *Timer) Read(p []byte) (int, error) {
 		return 0, &os.PathError{Op: "read", Path: "timerfd", Err: unix.EINVAL}
 	}
 
-	n, err := t.file.Read(p[:8])
 	// os.File turns a successful zero-byte syscall into EOF. A timerfd has
 	// no permanent EOF; restore its exceptional clock-change result.
+	n, err := t.file.Read(p[:8])
 	if err == io.EOF {
 		return n, nil
 	}
@@ -242,6 +247,7 @@ func (t *Timer) ReadExpirations() (uint64, error) {
 	if n == 0 {
 		return 0, &os.PathError{Op: "read", Path: "timerfd", Err: io.ErrNoProgress}
 	}
+
 	return binary.NativeEndian.Uint64(record[:]), nil
 }
 
@@ -261,6 +267,7 @@ func (t *Timer) Register(poller *epoll.Poller, interests epoll.Events) (*epoll.R
 	if poller == nil {
 		return nil, os.ErrInvalid
 	}
+
 	return poller.Add(t.file, interests)
 }
 
@@ -279,6 +286,7 @@ func (t *Timer) SetReadDeadline(deadline time.Time) error {
 	if err == nil || t.file == nil {
 		return err
 	}
+
 	// New requires polling; deadline setters can then fail only on close.
 	return &os.PathError{Op: "deadline", Path: "timerfd", Err: os.ErrClosed}
 }
@@ -292,6 +300,7 @@ func (t *Timer) set(flags int, initial unix.Timespec, interval time.Duration) (S
 	if err != nil {
 		return State{}, err
 	}
+
 	return state("timerfd_settime", &old)
 }
 

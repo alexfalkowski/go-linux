@@ -16,9 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var _ io.ReaderAt = (*fanotify.Event)(nil)
-
-var _ io.Closer = (*fanotify.Group)(nil)
+var (
+	_ io.ReaderAt = (*fanotify.Event)(nil)
+	_ io.Closer   = (*fanotify.Group)(nil)
+)
 
 func TestInvalidClassesReturnNoResource(t *testing.T) {
 	before := test.Descriptors(t)
@@ -49,9 +50,10 @@ func TestZeroGroupRejectsOperations(t *testing.T) {
 }
 
 func TestZeroGroupIterationYieldsOneTerminalError(t *testing.T) {
-	var group fanotify.Group
-
-	var terminal int
+	var (
+		group    fanotify.Group
+		terminal int
+	)
 	for event, err := range group.Events() {
 		require.Nil(t, event)
 		require.ErrorIs(t, err, os.ErrInvalid)
@@ -124,6 +126,7 @@ func TestShortNotificationBuffersPreserveQueuedEvent(t *testing.T) {
 	if !test.FanotifyNamespace(t) {
 		return
 	}
+
 	group, err := fanotify.New(fanotify.Notification)
 	require.NoError(t, err)
 	test.Cleanup(t, group)
@@ -149,6 +152,7 @@ func TestNotificationEventProvidesFileAccessWithoutPermissionResponse(t *testing
 	if !test.FanotifyNamespace(t) {
 		return
 	}
+
 	group, err := fanotify.New(fanotify.Notification)
 	require.NoError(t, err)
 	test.Cleanup(t, group)
@@ -208,6 +212,7 @@ func TestEventFileSurvivesUnlinkAndGroupClosure(t *testing.T) {
 	if !test.FanotifyNamespace(t) {
 		return
 	}
+
 	group, err := fanotify.New(fanotify.Notification)
 	require.NoError(t, err)
 	test.Cleanup(t, group)
@@ -308,6 +313,7 @@ func TestClosedGroupRejectsOperations(t *testing.T) {
 	if !test.FanotifyNamespace(t) {
 		return
 	}
+
 	group, err := fanotify.New(fanotify.Notification)
 	require.NoError(t, err)
 	test.Cleanup(t, group)
@@ -351,6 +357,7 @@ func TestCloseInterruptsReadersWhileMarksAreFlushed(t *testing.T) {
 	if !test.FanotifyNamespace(t) {
 		return
 	}
+
 	group, err := fanotify.New(fanotify.Notification)
 	require.NoError(t, err)
 	test.Cleanup(t, group)

@@ -17,6 +17,7 @@ func Open(options netlink.Options) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &Conn{conn: conn}, nil
 }
 
@@ -34,6 +35,7 @@ func (c *Conn) Close() error {
 	if c.conn == nil {
 		return os.ErrInvalid
 	}
+
 	return c.conn.Close()
 }
 
@@ -43,6 +45,7 @@ func (c *Conn) SetDeadline(deadline time.Time) error {
 	if c.conn == nil {
 		return os.ErrInvalid
 	}
+
 	return c.conn.SetDeadline(deadline)
 }
 

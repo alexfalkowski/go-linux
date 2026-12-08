@@ -37,6 +37,7 @@ func (r *Registration) Modify(interests Events) error {
 	if p.closed || p.registrations[r.id] != r {
 		return os.ErrClosed
 	}
+
 	return p.control(unix.EPOLL_CTL_MOD, r, interests)
 }
 
@@ -56,6 +57,7 @@ func (r *Registration) Close() error {
 	if p.closed || p.registrations[r.id] != r {
 		return os.ErrClosed
 	}
+
 	if err := p.control(unix.EPOLL_CTL_DEL, r, 0); err != nil {
 		return err
 	}

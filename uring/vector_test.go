@@ -60,6 +60,7 @@ func TestWritevAtRetainsFileAndBackingBuffersUntilCompletion(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	before := test.Descriptors(t)
 	file := test.TempFile(t, 0)
@@ -126,6 +127,7 @@ func TestRefusedWritevAtReleasesFileReference(t *testing.T) {
 	if !test.IOUringProcess(t, testenv.OrdinaryIO) {
 		return
 	}
+
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	file := test.TempFile(t, 0)
 	before := test.Descriptors(t)

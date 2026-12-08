@@ -14,6 +14,22 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Unlink removes name in the calling thread's IPC namespace. Open handles
+// retain the old queue and its messages until their last reference is gone.
+// A new queue can use the name immediately. A missing name returns ENOENT.
+func Unlink(name string) error {
+	path, err := nativeName(name)
+	if err != nil {
+		return &os.PathError{Op: "mq_unlink", Path: name, Err: err}
+	}
+
+	_, _, errno := unix.Syscall(unix.SYS_MQ_UNLINK, uintptr(unsafe.Pointer(path)), 0, 0)
+	if errno != 0 {
+		return &os.PathError{Op: "mq_unlink", Path: name, Err: errno}
+	}
+	return nil
+}
+
 // New exclusively creates name in the calling thread's IPC namespace. The
 // caller owns the returned handle and must close it. The name remains until
 // [Unlink] or namespace teardown. An existing name returns EEXIST and its
@@ -29,12 +45,14 @@ func New(name string, options CreateOptions) (*Queue, error) {
 	if options.Permissions != options.Permissions.Perm() {
 		return nil, &os.PathError{Op: "mq_open", Path: name, Err: os.ErrInvalid}
 	}
+
 	limits := options.Limits
 	var attributes *nativeAttributes
 	if limits != (Limits{}) {
 		if limits.MaxMessages <= 0 || limits.MessageSize <= 0 {
 			return nil, &os.PathError{Op: "mq_open", Path: name, Err: os.ErrInvalid}
 		}
+
 		attributes = &nativeAttributes{maxMessages: limits.MaxMessages, messageSize: limits.MessageSize}
 	}
 	return open(name, flags|unix.O_CREAT|unix.O_EXCL, uint32(options.Permissions), attributes)
@@ -49,22 +67,8 @@ func Open(name string, options OpenOptions) (*Queue, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "mq_open", Path: name, Err: err}
 	}
-	return open(name, flags, 0, nil)
-}
 
-// Unlink removes name in the calling thread's IPC namespace. Open handles
-// retain the old queue and its messages until their last reference is gone.
-// A new queue can use the name immediately. A missing name returns ENOENT.
-func Unlink(name string) error {
-	path, err := nativeName(name)
-	if err != nil {
-		return &os.PathError{Op: "mq_unlink", Path: name, Err: err}
-	}
-	_, _, errno := unix.Syscall(unix.SYS_MQ_UNLINK, uintptr(unsafe.Pointer(path)), 0, 0)
-	if errno != 0 {
-		return &os.PathError{Op: "mq_unlink", Path: name, Err: errno}
-	}
-	return nil
+	return open(name, flags, 0, nil)
 }
 
 // Queue owns a close-on-exec descriptor for a named POSIX message queue.
@@ -93,6 +97,7 @@ func (q *Queue) Close() error {
 	if q.closed {
 		return os.ErrClosed
 	}
+
 	q.closed = true
 	if q.active == 0 {
 		return q.closeDescriptor()
@@ -120,20 +125,8 @@ func (q *Queue) SendTimed(payload []byte, priority Priority, realtime time.Time)
 	if err != nil {
 		return &os.PathError{Op: "mq_timedsend", Path: q.name, Err: err}
 	}
-	return q.send(payload, priority, &timeout)
-}
 
-func (q *Queue) send(payload []byte, priority Priority, timeout *unix.Timespec) error {
-	if err := q.acquire(); err != nil {
-		return err
-	}
-	defer q.release()
-	_, _, errno := unix.Syscall6(unix.SYS_MQ_TIMEDSEND, uintptr(q.fd), uintptr(unsafe.Pointer(unsafe.SliceData(payload))),
-		uintptr(len(payload)), uintptr(priority), uintptr(unsafe.Pointer(timeout)), 0)
-	if errno != 0 {
-		return &os.PathError{Op: "mq_timedsend", Path: q.name, Err: errno}
-	}
-	return nil
+	return q.send(payload, priority, &timeout)
 }
 
 // Receive removes the oldest message of the highest available priority and
@@ -157,21 +150,8 @@ func (q *Queue) ReceiveTimed(buffer []byte, realtime time.Time) (int, Priority, 
 	if err != nil {
 		return 0, 0, &os.PathError{Op: "mq_timedreceive", Path: q.name, Err: err}
 	}
-	return q.receive(buffer, &timeout)
-}
 
-func (q *Queue) receive(buffer []byte, timeout *unix.Timespec) (int, Priority, error) {
-	if err := q.acquire(); err != nil {
-		return 0, 0, err
-	}
-	defer q.release()
-	var priority Priority
-	count, _, errno := unix.Syscall6(unix.SYS_MQ_TIMEDRECEIVE, uintptr(q.fd), uintptr(unsafe.Pointer(unsafe.SliceData(buffer))),
-		uintptr(len(buffer)), uintptr(unsafe.Pointer(&priority)), uintptr(unsafe.Pointer(timeout)), 0)
-	if errno != 0 {
-		return 0, 0, &os.PathError{Op: "mq_timedreceive", Path: q.name, Err: errno}
-	}
-	return int(count), priority, nil
+	return q.receive(buffer, &timeout)
 }
 
 // Register borrows the queue to create an independently owned epoll
@@ -191,6 +171,7 @@ func (q *Queue) Register(poller *epoll.Poller, interests epoll.Events) (*epoll.R
 	if poller == nil {
 		return nil, os.ErrInvalid
 	}
+
 	if err := q.acquire(); err != nil {
 		return nil, err
 	}
@@ -214,7 +195,36 @@ func (q *Queue) SetBlocking(mode BlockingMode) (Attributes, error) {
 	if err != nil {
 		return Attributes{}, &os.PathError{Op: "mq_getsetattr", Path: q.name, Err: err}
 	}
+
 	return q.attributes(&nativeAttributes{flags: flags})
+}
+
+func (q *Queue) send(payload []byte, priority Priority, timeout *unix.Timespec) error {
+	if err := q.acquire(); err != nil {
+		return err
+	}
+	defer q.release()
+	_, _, errno := unix.Syscall6(unix.SYS_MQ_TIMEDSEND, uintptr(q.fd), uintptr(unsafe.Pointer(unsafe.SliceData(payload))),
+		uintptr(len(payload)), uintptr(priority), uintptr(unsafe.Pointer(timeout)), 0)
+	if errno != 0 {
+		return &os.PathError{Op: "mq_timedsend", Path: q.name, Err: errno}
+	}
+	return nil
+}
+
+func (q *Queue) receive(buffer []byte, timeout *unix.Timespec) (int, Priority, error) {
+	if err := q.acquire(); err != nil {
+		return 0, 0, err
+	}
+	defer q.release()
+	var priority Priority
+	count, _, errno := unix.Syscall6(unix.SYS_MQ_TIMEDRECEIVE, uintptr(q.fd), uintptr(unsafe.Pointer(unsafe.SliceData(buffer))),
+		uintptr(len(buffer)), uintptr(unsafe.Pointer(&priority)), uintptr(unsafe.Pointer(timeout)), 0)
+	if errno != 0 {
+		return 0, 0, &os.PathError{Op: "mq_timedreceive", Path: q.name, Err: errno}
+	}
+
+	return int(count), priority, nil
 }
 
 func (q *Queue) attributes(change *nativeAttributes) (Attributes, error) {
@@ -227,6 +237,7 @@ func (q *Queue) attributes(change *nativeAttributes) (Attributes, error) {
 	if errno != 0 {
 		return Attributes{}, &os.PathError{Op: "mq_getsetattr", Path: q.name, Err: errno}
 	}
+
 	return Attributes{
 		Limits:       Limits{MaxMessages: snapshot.maxMessages, MessageSize: snapshot.messageSize},
 		Messages:     snapshot.messages,
@@ -244,6 +255,7 @@ func (q *Queue) acquire() error {
 	if q.closed {
 		return os.ErrClosed
 	}
+
 	q.active++
 	return nil
 }
@@ -270,11 +282,13 @@ func open(name string, flags int, permissions uint32, attributes *nativeAttribut
 	if err != nil {
 		return nil, &os.PathError{Op: "mq_open", Path: name, Err: err}
 	}
+
 	fd, _, errno := unix.Syscall6(unix.SYS_MQ_OPEN, uintptr(unsafe.Pointer(path)), uintptr(flags),
 		uintptr(permissions), uintptr(unsafe.Pointer(attributes)), 0, 0)
 	if errno != 0 {
 		return nil, &os.PathError{Op: "mq_open", Path: name, Err: errno}
 	}
+
 	return &Queue{name: name, fd: int(fd)}, nil
 }
 
@@ -283,6 +297,7 @@ func nativeName(name string) (*byte, error) {
 	if !hasSlash || component == "" || component == "." || component == ".." || strings.Contains(component, "/") {
 		return nil, os.ErrInvalid
 	}
+
 	path, err := unix.BytePtrFromString(component)
 	if err != nil {
 		return nil, os.ErrInvalid

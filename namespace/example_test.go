@@ -21,6 +21,7 @@ func ExampleCurrent() {
 		fmt.Println(err)
 		return
 	}
+
 	fmt.Println(kind == namespace.Network)
 	// Output: true
 }
@@ -44,6 +45,7 @@ func ExampleHandle_Equal() {
 		fmt.Println(err)
 		return
 	}
+
 	fmt.Println(equal)
 	// Output: true
 }

@@ -60,6 +60,7 @@ func TestTryWaitRejectsATraceStop(t *testing.T) {
 	if !test.ProcessSupervisor(t) {
 		return
 	}
+
 	child, input := test.Child(t)
 	test.TraceChild(t, child)
 

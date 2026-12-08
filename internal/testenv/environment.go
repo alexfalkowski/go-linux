@@ -23,6 +23,47 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Check observes the host and probes the selected profile's prerequisites.
+// The namespace probe runs in a bounded subprocess. Check never changes the
+// calling process's namespaces, cgroup, or host policy. Known unavailable
+// prerequisites can be recorded in Skip for optional runs. Unexpected errors
+// and runner identity mismatches always fail. Cgroup discovery checks readable
+// identity and controller files. Live tests verify mutation permissions.
+func Check(options Options) (Report, error) {
+	options, err := normalize(options)
+	if err != nil {
+		return Report{}, err
+	}
+
+	report, err := inspect()
+	if err != nil {
+		return report, err
+	}
+
+	report.Profile = options.Profile
+	if err := checkRunner(report, options); err != nil {
+		return report, err
+	}
+
+	return checkProfile(report, options)
+}
+
+// OpenRDMADevice pins the selected uverbs node and resolves its controller name
+// through sysfs. The caller owns the O_PATH file. Acquisition opens no context.
+func OpenRDMADevice(path string) (*os.File, cgroup.RDMADevice, error) {
+	fd, err := unix.Open(path, unix.O_PATH|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, "", &os.PathError{Op: "open", Path: path, Err: err}
+	}
+
+	name, err := rdmaDeviceName(fd)
+	if err != nil {
+		return nil, "", errors.Join(err, unix.Close(fd))
+	}
+
+	return os.NewFile(uintptr(fd), path), name, nil
+}
+
 // PrerequisitePolicy controls unavailable prerequisites for selected coverage.
 type PrerequisitePolicy uint8
 
@@ -58,6 +99,33 @@ const SkipDmemFixture DmemCoverage = 0
 
 // IncludeDmemFixture exercises charge accounting in a disposable VM.
 const IncludeDmemFixture DmemCoverage = 1
+
+// FromEnvironment reads only the documented GO_LINUX_TEST settings. It
+// validates them without echoing unrecognized inherited values into diagnostics.
+func FromEnvironment() (Options, error) {
+	options := Options{
+		Profile:          os.Getenv("GO_LINUX_TEST_PROFILE"),
+		Architecture:     os.Getenv("GO_LINUX_TEST_ARCH"),
+		Kernel:           os.Getenv("GO_LINUX_TEST_KERNEL"),
+		Delegation:       os.Getenv("GO_LINUX_TEST_CGROUP"),
+		CgroupIODevice:   os.Getenv("GO_LINUX_TEST_CGROUP_IO_DEVICE"),
+		CgroupRDMADevice: os.Getenv("GO_LINUX_TEST_CGROUP_RDMA_DEVICE"),
+	}
+	if value := os.Getenv("GO_LINUX_TEST_REQUIRED"); value != "" {
+		required, err := strconv.ParseBool(value)
+		if err != nil {
+			return Options{}, errors.New("GO_LINUX_TEST_REQUIRED must be a boolean")
+		}
+		if required {
+			options.Prerequisites = FailUnavailable
+		}
+	}
+	if err := options.readCgroupCoverage(); err != nil {
+		return Options{}, err
+	}
+
+	return normalize(options)
+}
 
 // Options selects verification coverage and optional runner identity checks.
 type Options struct {
@@ -109,6 +177,34 @@ type Options struct {
 // Required reports whether unavailable selected prerequisites must fail.
 func (options Options) Required() bool {
 	return options.Prerequisites == FailUnavailable
+}
+
+func (options *Options) readCgroupCoverage() error {
+	switch os.Getenv("GO_LINUX_TEST_CGROUP_HUGETLB_POOL") {
+	case "", "false":
+		options.HugeTLBCoverage = SkipPoolAccounting
+	case "true":
+		options.HugeTLBCoverage = IncludePoolAccounting
+	default:
+		return errors.New("hugetlb-pool must be true or false")
+	}
+	switch os.Getenv("GO_LINUX_TEST_CGROUP_MISC_SEV") {
+	case "", "false":
+		options.MiscCoverage = SkipSEVAccounting
+	case "true":
+		options.MiscCoverage = IncludeSEVAccounting
+	default:
+		return errors.New("misc-sev must be true or false")
+	}
+	switch os.Getenv("GO_LINUX_TEST_CGROUP_DMEM_FIXTURE") {
+	case "", "false":
+		options.DmemCoverage = SkipDmemFixture
+	case "true":
+		options.DmemCoverage = IncludeDmemFixture
+	default:
+		return errors.New("dmem-fixture must be true or false")
+	}
+	return nil
 }
 
 // Report records runner observations, including a namespace creation probe.
@@ -195,82 +291,6 @@ type Report struct {
 	CgroupHugeTLBPool bool `json:"cgroup_hugetlb_pool,omitempty"`
 }
 
-// FromEnvironment reads only the documented GO_LINUX_TEST settings. It
-// validates them without echoing unrecognized inherited values into diagnostics.
-func FromEnvironment() (Options, error) {
-	options := Options{
-		Profile:          os.Getenv("GO_LINUX_TEST_PROFILE"),
-		Architecture:     os.Getenv("GO_LINUX_TEST_ARCH"),
-		Kernel:           os.Getenv("GO_LINUX_TEST_KERNEL"),
-		Delegation:       os.Getenv("GO_LINUX_TEST_CGROUP"),
-		CgroupIODevice:   os.Getenv("GO_LINUX_TEST_CGROUP_IO_DEVICE"),
-		CgroupRDMADevice: os.Getenv("GO_LINUX_TEST_CGROUP_RDMA_DEVICE"),
-	}
-	if value := os.Getenv("GO_LINUX_TEST_REQUIRED"); value != "" {
-		required, err := strconv.ParseBool(value)
-		if err != nil {
-			return Options{}, errors.New("GO_LINUX_TEST_REQUIRED must be a boolean")
-		}
-		if required {
-			options.Prerequisites = FailUnavailable
-		}
-	}
-	if err := options.readCgroupCoverage(); err != nil {
-		return Options{}, err
-	}
-	return normalize(options)
-}
-
-func (options *Options) readCgroupCoverage() error {
-	switch os.Getenv("GO_LINUX_TEST_CGROUP_HUGETLB_POOL") {
-	case "", "false":
-		options.HugeTLBCoverage = SkipPoolAccounting
-	case "true":
-		options.HugeTLBCoverage = IncludePoolAccounting
-	default:
-		return errors.New("hugetlb-pool must be true or false")
-	}
-	switch os.Getenv("GO_LINUX_TEST_CGROUP_MISC_SEV") {
-	case "", "false":
-		options.MiscCoverage = SkipSEVAccounting
-	case "true":
-		options.MiscCoverage = IncludeSEVAccounting
-	default:
-		return errors.New("misc-sev must be true or false")
-	}
-	switch os.Getenv("GO_LINUX_TEST_CGROUP_DMEM_FIXTURE") {
-	case "", "false":
-		options.DmemCoverage = SkipDmemFixture
-	case "true":
-		options.DmemCoverage = IncludeDmemFixture
-	default:
-		return errors.New("dmem-fixture must be true or false")
-	}
-	return nil
-}
-
-// Check observes the host and probes the selected profile's prerequisites.
-// The namespace probe runs in a bounded subprocess. Check never changes the
-// calling process's namespaces, cgroup, or host policy. Known unavailable
-// prerequisites can be recorded in Skip for optional runs. Unexpected errors
-// and runner identity mismatches always fail. Cgroup discovery checks readable
-// identity and controller files. Live tests verify mutation permissions.
-func Check(options Options) (Report, error) {
-	options, err := normalize(options)
-	if err != nil {
-		return Report{}, err
-	}
-	report, err := inspect()
-	if err != nil {
-		return report, err
-	}
-	report.Profile = options.Profile
-	if err := checkRunner(report, options); err != nil {
-		return report, err
-	}
-	return checkProfile(report, options)
-}
-
 func checkProfile(report Report, options Options) (Report, error) {
 	switch options.Profile {
 	case "cgroup":
@@ -308,15 +328,18 @@ func checkNamespaces(report Report, options Options) (Report, error) {
 		if !namespaceUnavailable(err) {
 			return report, fmt.Errorf("namespace prerequisite probe: %w", err)
 		}
+
 		report.NamespaceProbe = "unavailable"
 		if options.Profile == "rootless" {
 			return report, nil
 		}
+
 		reason := fmt.Sprintf("profile=namespaces operation=clone(user,mount,network)+uid/gid-mapping: %v; "+
 			"prerequisite=permitted user namespaces, mappings, and namespace quota", err)
 		if options.Required() {
 			return report, fmt.Errorf("required %s: %w", reason, err)
 		}
+
 		report.Skip = reason
 	} else {
 		report.NamespaceProbe = "available"
@@ -351,6 +374,7 @@ func normalize(options Options) (Options, error) {
 	if options.Prerequisites > FailUnavailable {
 		return Options{}, errors.New("invalid prerequisite policy")
 	}
+
 	return options, checkCgroupOptions(options)
 }
 
@@ -388,6 +412,7 @@ func checkSeccompNotify(report Report, options Options) (Report, error) {
 		if options.Required() {
 			return report, errors.New(reason)
 		}
+
 		report.Skip = reason
 		return report, nil
 	}
@@ -410,6 +435,7 @@ func checkInitialUserCapability(report Report, options Options, required capabil
 		if err := unix.Stat(path, &namespace); err != nil {
 			return report, &os.PathError{Op: "stat", Path: path, Err: err}
 		}
+
 		// USER_NS_INIT_INO from Linux 7.0's include/uapi/linux/nsfs.h.
 		const initialUserNamespaceInode = 0xEFFFFFFD
 		if namespace.Ino == initialUserNamespaceInode {
@@ -421,6 +447,7 @@ func checkInitialUserCapability(report Report, options Options, required capabil
 	if options.Required() {
 		return report, errors.New(reason)
 	}
+
 	report.Skip = reason
 	return report, nil
 }
@@ -431,9 +458,11 @@ func checkDelegation(report Report, options Options) (Report, error) {
 		if options.Required() {
 			return report, errors.New(reason)
 		}
+
 		report.Skip = reason
 		return report, nil
 	}
+
 	group, err := cgroup.Open(options.Delegation)
 	if err != nil {
 		return report, fmt.Errorf("open explicit cgroup delegation: %w", err)
@@ -443,20 +472,24 @@ func checkDelegation(report Report, options Options) (Report, error) {
 	if err != nil {
 		return report, err
 	}
+
 	report.Controllers["delegation/cgroup.controllers"] = fmt.Sprint(controllers)
 	subtree, err := group.SubtreeControl()
 	if err != nil {
 		return report, err
 	}
+
 	report.Controllers["delegation/cgroup.subtree_control"] = fmt.Sprint(subtree)
 	if options.DmemCoverage == IncludeDmemFixture {
 		if !slices.Contains(subtree, cgroup.Dmem) {
 			return report, errors.New("dmem-fixture requires dmem enabled for children of the test delegation")
 		}
+
 		capacity, err := CheckDmemFixture()
 		if err != nil {
 			return report, err
 		}
+
 		report.CgroupDmemCapacity = capacity
 	}
 	return checkCgroupFixtures(report, options, subtree)
@@ -467,19 +500,23 @@ func checkCgroupFixtures(report Report, options Options, subtree []cgroup.Contro
 		if err := checkCgroupIODevice(options.CgroupIODevice); err != nil {
 			return report, err
 		}
+
 		report.CgroupIODevice = options.CgroupIODevice
 	}
 	if options.CgroupRDMADevice != "" {
 		if !slices.Contains(subtree, cgroup.RDMA) {
 			return report, errors.New("rdma-device requires rdma enabled for children of the test delegation")
 		}
+
 		device, name, err := OpenRDMADevice(options.CgroupRDMADevice)
 		if err != nil {
 			return report, err
 		}
+
 		if err := device.Close(); err != nil {
 			return report, err
 		}
+
 		report.CgroupRDMADevice = options.CgroupRDMADevice
 		report.CgroupRDMAName = name
 	}
@@ -487,10 +524,12 @@ func checkCgroupFixtures(report Report, options Options, subtree []cgroup.Contro
 		if !slices.Contains(subtree, cgroup.Misc) {
 			return report, errors.New("misc-sev requires misc enabled for children of the test delegation")
 		}
+
 		capacity, err := checkMiscSEV()
 		if err != nil {
 			return report, err
 		}
+
 		report.CgroupMiscSEVCapacity = capacity
 	}
 	report.CgroupHugeTLBPool = options.HugeTLBCoverage == IncludePoolAccounting
@@ -501,6 +540,7 @@ func checkMiscSEV() (uint64, error) {
 	if runtime.GOARCH != "amd64" {
 		return 0, errors.New("misc-sev requires an amd64 host with AMD SEV")
 	}
+
 	root, err := cgroup.Open("/sys/fs/cgroup")
 	if err != nil {
 		return 0, err
@@ -511,29 +551,18 @@ func checkMiscSEV() (uint64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("misc-sev requires the visible hierarchy root: %w", err)
 	}
+
 	count := capacity[cgroup.MiscSEV]
 	if count < 2 {
 		return 0, errors.New("misc-sev requires at least two configured SEV ASIDs")
 	}
+
 	device, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
 	if err != nil {
 		return 0, fmt.Errorf("misc-sev requires writable /dev/kvm: %w", err)
 	}
-	return count, device.Close()
-}
 
-// OpenRDMADevice pins the selected uverbs node and resolves its controller name
-// through sysfs. The caller owns the O_PATH file. Acquisition opens no context.
-func OpenRDMADevice(path string) (*os.File, cgroup.RDMADevice, error) {
-	fd, err := unix.Open(path, unix.O_PATH|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, "", &os.PathError{Op: "open", Path: path, Err: err}
-	}
-	name, err := rdmaDeviceName(fd)
-	if err != nil {
-		return nil, "", errors.Join(err, unix.Close(fd))
-	}
-	return os.NewFile(uintptr(fd), path), name, nil
+	return count, device.Close()
 }
 
 func rdmaDeviceName(fd int) (cgroup.RDMADevice, error) {
@@ -544,6 +573,7 @@ func rdmaDeviceName(fd int) (cgroup.RDMADevice, error) {
 	if stat.Mode&unix.S_IFMT != unix.S_IFCHR {
 		return "", errors.New("cgroup RDMA fixture must be a uverbs character device")
 	}
+
 	device := fmt.Sprintf("/sys/dev/char/%d:%d", unix.Major(stat.Rdev), unix.Minor(stat.Rdev))
 	subsystem, err := os.Readlink(filepath.Join(device, "subsystem"))
 	if err != nil {
@@ -553,10 +583,12 @@ func rdmaDeviceName(fd int) (cgroup.RDMADevice, error) {
 	if filepath.Base(subsystem) != "infiniband_verbs" {
 		return "", errors.New("cgroup RDMA fixture must belong to the infiniband_verbs subsystem")
 	}
+
 	name, err := os.ReadFile(filepath.Join(device, "ibdev"))
 	if err != nil {
 		return "", fmt.Errorf("read cgroup RDMA fixture identity: %w", err)
 	}
+
 	return cgroup.RDMADevice(strings.TrimSuffix(string(name), "\n")), nil
 }
 
@@ -565,6 +597,7 @@ func checkCgroupIODevice(path string) error {
 	if err != nil {
 		return fmt.Errorf("stat cgroup I/O fixture: %w", err)
 	}
+
 	mode := info.Mode()
 	if mode&os.ModeDevice == 0 || mode&os.ModeCharDevice != 0 {
 		return errors.New("cgroup I/O fixture must be a disposable block device")
@@ -579,6 +612,7 @@ func checkRunner(report Report, options Options) error {
 	if options.Architecture == "" {
 		return nil
 	}
+
 	machines := map[string]string{"arm64": "aarch64", "amd64": "x86_64"}
 	if report.Architecture != options.Architecture || report.Machine != machines[options.Architecture] {
 		return errors.New("execution architecture does not match the requested runner")
@@ -592,6 +626,7 @@ func checkKernel(release, selection string) error {
 	if _, err := fmt.Sscanf(release, "%d.%d", &major, &minor); err != nil {
 		return errors.New("cannot determine kernel major/minor")
 	}
+
 	var accepted bool
 	switch selection {
 	case "7.0":
@@ -619,6 +654,7 @@ func inspect() (Report, error) {
 	if err != nil {
 		return report, err
 	}
+
 	report.Kernel = strings.TrimSpace(string(data))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -626,11 +662,13 @@ func inspect() (Report, error) {
 	if err != nil {
 		return report, fmt.Errorf("uname: %w", err)
 	}
+
 	report.Machine = strings.TrimSpace(string(data))
 	data, err = os.ReadFile("/proc/self/status")
 	if err != nil {
 		return report, err
 	}
+
 	for line := range strings.SplitSeq(string(data), "\n") {
 		key, value, _ := strings.Cut(line, ":")
 		switch key {
@@ -649,6 +687,7 @@ func inspect() (Report, error) {
 	if err != nil {
 		return report, err
 	}
+
 	report.Controllers = inspectControllers()
 
 	return report, nil
@@ -659,12 +698,14 @@ func inspectMounts() (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	mounts := make(map[string]string)
 	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 6 {
 			continue
 		}
+
 		switch fields[4] {
 		case "/", "/proc", "/sys", "/sys/fs/cgroup":
 			_, filesystem, _ := strings.Cut(line, " - ")
@@ -684,6 +725,7 @@ func inspectControllers() map[string]string {
 			controllers[name] = err.Error()
 			continue
 		}
+
 		controllers[name] = strings.TrimSpace(string(data))
 	}
 

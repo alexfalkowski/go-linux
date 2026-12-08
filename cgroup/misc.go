@@ -12,6 +12,39 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ParseMiscCounters decodes misc.capacity, misc.current, or misc.peak. It keeps
+// all resource names and accepts empty snapshots. Duplicate keys, malformed
+// records, and nondecimal or overflowing counts match os.ErrInvalid and return
+// no partial snapshot.
+func ParseMiscCounters(data []byte) (map[MiscResource]uint64, error) {
+	return parseFlatRecords[MiscResource](data, decimal)
+}
+
+// ParseMiscMax decodes misc.max, preserving all resource names. It accepts an
+// empty snapshot and reads "max" as MiscUnlimited. Duplicate keys, malformed
+// records, and invalid quantities match os.ErrInvalid with no partial result.
+func ParseMiscMax(data []byte) (map[MiscResource]MiscLimit, error) {
+	return parseFlatRecords[MiscResource](data, func(value string) (MiscLimit, error) {
+		if value == "max" {
+			return MiscUnlimited, nil
+		}
+
+		count, err := decimal(value)
+		if err != nil {
+			return 0, err
+		}
+
+		return MiscLimit(count), nil
+	})
+}
+
+// ParseMiscEvents decodes misc.events or misc.events.local. It preserves full
+// keys such as "sev.max", accepts empty snapshots, and applies the record and
+// counter validation of ParseMiscCounters.
+func ParseMiscEvents(data []byte) (map[string]uint64, error) {
+	return parseFlatRecords[string](data, decimal)
+}
+
 // MiscResource identifies a miscellaneous scalar resource by its Linux name.
 // Snapshots preserve names added by the kernel.
 type MiscResource string
@@ -60,6 +93,7 @@ func (g *Group) MiscMax() (map[MiscResource]MiscLimit, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseMiscMax(data)
 }
 
@@ -78,6 +112,7 @@ func (g *Group) SetMiscMax(resource MiscResource, limit MiscLimit) error {
 	if !validName(key) || invalidToken {
 		return &os.PathError{Op: "write", Path: name, Err: os.ErrInvalid}
 	}
+
 	switch resource {
 	case MiscSEV, MiscSEVES, MiscTDX:
 	default:
@@ -107,42 +142,12 @@ func (g *Group) MiscEventsLocal() (map[string]uint64, error) {
 	return g.miscEvents("misc.events.local")
 }
 
-// ParseMiscCounters decodes misc.capacity, misc.current, or misc.peak. It keeps
-// all resource names and accepts empty snapshots. Duplicate keys, malformed
-// records, and nondecimal or overflowing counts match os.ErrInvalid and return
-// no partial snapshot.
-func ParseMiscCounters(data []byte) (map[MiscResource]uint64, error) {
-	return parseFlatRecords[MiscResource](data, decimal)
-}
-
-// ParseMiscMax decodes misc.max, preserving all resource names. It accepts an
-// empty snapshot and reads "max" as MiscUnlimited. Duplicate keys, malformed
-// records, and invalid quantities match os.ErrInvalid with no partial result.
-func ParseMiscMax(data []byte) (map[MiscResource]MiscLimit, error) {
-	return parseFlatRecords[MiscResource](data, func(value string) (MiscLimit, error) {
-		if value == "max" {
-			return MiscUnlimited, nil
-		}
-		count, err := decimal(value)
-		if err != nil {
-			return 0, err
-		}
-		return MiscLimit(count), nil
-	})
-}
-
-// ParseMiscEvents decodes misc.events or misc.events.local. It preserves full
-// keys such as "sev.max", accepts empty snapshots, and applies the record and
-// counter validation of ParseMiscCounters.
-func ParseMiscEvents(data []byte) (map[string]uint64, error) {
-	return parseFlatRecords[string](data, decimal)
-}
-
 func (g *Group) miscCounters(name string) (map[MiscResource]uint64, error) {
 	data, err := g.read(name)
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseMiscCounters(data)
 }
 
@@ -151,5 +156,6 @@ func (g *Group) miscEvents(name string) (map[string]uint64, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ParseMiscEvents(data)
 }

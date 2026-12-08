@@ -57,6 +57,7 @@ func (e *Event) ReadAt(p []byte, offset int64) (int, error) {
 	if err := e.fileError(); err != nil {
 		return 0, err
 	}
+
 	return e.file.ReadAt(p, offset)
 }
 
@@ -69,6 +70,7 @@ func (e *Event) Stat() (os.FileInfo, error) {
 	if err := e.fileError(); err != nil {
 		return nil, err
 	}
+
 	return e.file.Stat()
 }
 
@@ -93,6 +95,7 @@ func (e *Event) Respond(decision Decision) error {
 	if !e.responsePending {
 		return os.ErrInvalid
 	}
+
 	return e.respond(decision)
 }
 

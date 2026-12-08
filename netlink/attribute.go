@@ -29,10 +29,12 @@ func MarshalAttributes(attributes []Attribute) ([]byte, error) {
 		if len(attribute.Data) > math.MaxUint16-4 {
 			return nil, os.ErrInvalid
 		}
+
 		n := align(4 + len(attribute.Data))
 		if n > math.MaxInt-size {
 			return nil, os.ErrInvalid
 		}
+
 		size += n
 	}
 
@@ -72,6 +74,7 @@ func UnmarshalAttributes(data []byte) ([]Attribute, error) {
 		if align(n) > len(data) {
 			return nil, ErrMalformed
 		}
+
 		data = data[align(n):]
 	}
 	return attributes, nil
@@ -97,6 +100,7 @@ func (a Attribute) Uint16() (uint16, error) {
 	if len(a.Data) != 2 {
 		return 0, ErrMalformed
 	}
+
 	return a.byteOrder().Uint16(a.Data), nil
 }
 
@@ -105,6 +109,7 @@ func (a Attribute) Uint32() (uint32, error) {
 	if len(a.Data) != 4 {
 		return 0, ErrMalformed
 	}
+
 	return a.byteOrder().Uint32(a.Data), nil
 }
 
@@ -113,6 +118,7 @@ func (a Attribute) Uint64() (uint64, error) {
 	if len(a.Data) != 8 {
 		return 0, ErrMalformed
 	}
+
 	return a.byteOrder().Uint64(a.Data), nil
 }
 
@@ -129,6 +135,7 @@ func (a Attribute) String() (string, error) {
 	if !terminated || containsNUL {
 		return "", ErrMalformed
 	}
+
 	return string(a.Data[:end]), nil
 }
 

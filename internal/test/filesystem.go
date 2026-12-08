@@ -21,13 +21,6 @@ import (
 
 const loopFilesystemPrerequisite = "loop filesystem prerequisite unavailable: "
 
-type loopFilesystem struct {
-	name          string
-	formatOptions []string
-	tools         []string
-	magic         int64
-}
-
 // XFSFilesystem runs the current test on disposable reflink-enabled XFS in a
 // bounded private mount namespace. Only the child receives a writable path.
 func XFSFilesystem(t *testing.T) string {
@@ -42,6 +35,30 @@ func BtrfsFilesystem(t *testing.T) string {
 	t.Helper()
 	fixture := loopFilesystem{name: "btrfs", magic: unix.BTRFS_SUPER_MAGIC, tools: []string{"btrfs"}}
 	return fixture.setup(t)
+}
+
+// CreateBtrfsSubvolume creates a new subvolume at path inside the fixture.
+func CreateBtrfsSubvolume(t *testing.T, path string) {
+	t.Helper()
+	output, err := runFilesystemTool(t, "btrfs", "subvolume", "create", path)
+	require.NoError(t, err, "btrfs subvolume create: %s", output)
+}
+
+// BtrfsSubvolumeID queries the containing root through btrfs-progs independently of statx.
+func BtrfsSubvolumeID(t *testing.T, path string) uint64 {
+	t.Helper()
+	output, err := runFilesystemTool(t, "btrfs", "inspect-internal", "rootid", path)
+	require.NoError(t, err, "btrfs inspect-internal rootid: %s", output)
+	id, err := strconv.ParseUint(strings.TrimSpace(string(output)), 10, 64)
+	require.NoError(t, err, "Btrfs root ID")
+	return id
+}
+
+type loopFilesystem struct {
+	name          string
+	formatOptions []string
+	tools         []string
+	magic         int64
 }
 
 func (fixture loopFilesystem) setup(t *testing.T) string {
@@ -183,14 +200,17 @@ func loopNodesAbsent() bool {
 			}
 			return false
 		}
+
 		for _, entry := range entries {
 			suffix, found := strings.CutPrefix(entry.Name(), location.prefix)
 			if !found {
 				continue
 			}
+
 			if _, err := strconv.ParseUint(suffix, 10, 32); err != nil {
 				continue
 			}
+
 			var device unix.Stat_t
 			if err := unix.Stat(filepath.Join(location.dir, entry.Name()), &device); err != nil {
 				// Preserve the mount failure if node availability is ambiguous.
@@ -211,21 +231,4 @@ func runFilesystemTool(t *testing.T, name string, arguments ...string) ([]byte, 
 	output, err := exec.CommandContext(ctx, name, arguments...).CombinedOutput()
 	require.NoError(t, ctx.Err(), "%s exceeded its time bound", name)
 	return output, err
-}
-
-// CreateBtrfsSubvolume creates a new subvolume at path inside the fixture.
-func CreateBtrfsSubvolume(t *testing.T, path string) {
-	t.Helper()
-	output, err := runFilesystemTool(t, "btrfs", "subvolume", "create", path)
-	require.NoError(t, err, "btrfs subvolume create: %s", output)
-}
-
-// BtrfsSubvolumeID queries the containing root through btrfs-progs independently of statx.
-func BtrfsSubvolumeID(t *testing.T, path string) uint64 {
-	t.Helper()
-	output, err := runFilesystemTool(t, "btrfs", "inspect-internal", "rootid", path)
-	require.NoError(t, err, "btrfs inspect-internal rootid: %s", output)
-	id, err := strconv.ParseUint(strings.TrimSpace(string(output)), 10, 64)
-	require.NoError(t, err, "Btrfs root ID")
-	return id
 }

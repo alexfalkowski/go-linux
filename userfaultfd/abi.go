@@ -12,8 +12,9 @@ import (
 // Linux 7.0 userfaultfd UAPI. x/sys provides the syscall numbers, but does
 // not define these ioctl payloads. Supported architectures use asm-generic ioctl encoding.
 const (
-	apiVersion     = 0xaa
-	userModeOnly   = 1
+	apiVersion   = 0xaa
+	userModeOnly = 1
+
 	pageFaultEvent = 0x12
 	forkEvent      = 0x13
 	remapEvent     = 0x14
@@ -133,5 +134,6 @@ func resolutionResult(op string, count int64, err error) (int, error) {
 	if err != nil {
 		return int(count), os.NewSyscallError(op, err)
 	}
+
 	return int(count), nil
 }

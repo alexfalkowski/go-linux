@@ -77,13 +77,6 @@ func KernelRouteOutput(t *testing.T, destination netip.Addr, mark uint32) int {
 // RouteUDPProtocol is Linux IPPROTO_UDP for policy-routing selectors.
 const RouteUDPProtocol = unix.IPPROTO_UDP
 
-func routeAddressFamily(address netip.Addr) byte {
-	if address.Is4() {
-		return unix.AF_INET
-	}
-	return unix.AF_INET6
-}
-
 // AddBridgeForwardingEntry adds a static fixture to the port's bridge FDB.
 // Call only inside a private network namespace with that port already enslaved.
 func AddBridgeForwardingEntry(t *testing.T, index int, address net.HardwareAddr) {
@@ -98,4 +91,11 @@ func AddBridgeForwardingEntry(t *testing.T, index int, address net.HardwareAddr)
 
 	_, err := conn.Execute(request)
 	require.NoError(t, err)
+}
+
+func routeAddressFamily(address netip.Addr) byte {
+	if address.Is4() {
+		return unix.AF_INET
+	}
+	return unix.AF_INET6
 }

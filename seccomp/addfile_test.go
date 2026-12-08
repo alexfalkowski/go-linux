@@ -18,6 +18,7 @@ func TestAddFileReplacesAnOccupiedDescriptorBeforeSeparateReply(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationFileTarget(t)
 	source := test.NotificationFileSource(t, "abc")
 	target.Call(t)
@@ -45,6 +46,7 @@ func TestAddFileAndRespondReturnsAFileWithSharedOffset(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationFileTarget(t)
 	source := test.NotificationFileSource(t, "skipabc")
 	_, err := source.Seek(4, io.SeekStart)
@@ -71,6 +73,7 @@ func TestRejectedAtomicInstallationLeavesNotificationPending(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationFileTarget(t)
 	source := test.NotificationFileSource(t, "abc")
 	target.Call(t)
@@ -97,6 +100,7 @@ func TestAddFileRejectsStaleIDWithoutConsumingSource(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationFileTarget(t)
 	source := test.NotificationFileSource(t, "abc")
 	target.Call(t)
@@ -121,6 +125,7 @@ func TestAddFileRejectsInvalidArgumentsWithoutAnswering(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, target := test.StartNotificationFileTarget(t)
 	source := test.NotificationFileSource(t, "abc")
 	closed := test.TempFile(t, 0)
@@ -157,6 +162,7 @@ func TestAddFileRejectsClosedListener(t *testing.T) {
 	if !test.NotificationProcess(t) {
 		return
 	}
+
 	listener, _ := test.StartNotificationTarget(t)
 	source := test.TempFile(t, 0)
 	require.NoError(t, listener.Close())

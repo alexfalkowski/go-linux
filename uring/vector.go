@@ -38,6 +38,7 @@ func (q *Queue) prepareVector(file *os.File, buffers [][]byte, offset int64, max
 	if file == nil || offset < 0 || !validVectorSize(buffers, maxBytes) {
 		return submission{}, os.ErrInvalid
 	}
+
 	if err := q.checkCapacity(1); err != nil {
 		return submission{}, err
 	}
@@ -70,11 +71,13 @@ func validVectorSize(buffers [][]byte, maxBytes int) bool {
 	if len(buffers) > maxVectors {
 		return false
 	}
+
 	size := 0
 	for _, buffer := range buffers {
 		if len(buffer) > maxBytes-size {
 			return false
 		}
+
 		size += len(buffer)
 	}
 	return size != 0
