@@ -53,16 +53,48 @@ func TestExampleNewSession(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
 	}
-	// The example reports errors by panicking. Only its two allocations
-	// depend on key quota; read and unlink failures must fail the test.
-	defer func() {
-		if cause := recover(); cause != nil {
-			call, ok := cause.(*os.SyscallError)
-			if !ok || (call.Syscall != "keyctl join session keyring" && call.Syscall != "add_key") {
-				panic(cause)
-			}
-			test.RequireKeyQuota(t, call)
-		}
-	}()
+	defer requireExampleKeyQuota(t, "add_key")
 	require.Equal(t, "3\n", test.ExampleOutput(t, ExampleNewSession))
+}
+
+// Request a synthetic worker key through a configured helper. The fixture
+// publishes a credential in the worker's anonymous session ring.
+//
+//	fixture credential
+func ExampleRequestWithCallout() {
+	runtime.LockOSThread()
+	session, err := keyring.NewSession()
+	if err != nil {
+		panic(err)
+	}
+	key, err := keyring.RequestWithCallout(keyring.User, "go-linux-keyring-fixture-worker", "instantiate", session)
+	if err != nil {
+		panic(err)
+	}
+	payload, err := key.Read()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(string(payload))
+}
+
+func TestExampleRequestWithCallout(t *testing.T) {
+	if !test.RequestKeyProcess(t) {
+		return
+	}
+	defer requireExampleKeyQuota(t, "request_key")
+	require.Equal(t, "fixture credential\n", test.ExampleOutput(t, ExampleRequestWithCallout))
+}
+
+// Both examples allocate a session ring and a key. Payload and cleanup failures
+// must still fail the fixture even when verification is optional.
+func requireExampleKeyQuota(t *testing.T, allocation string) {
+	t.Helper()
+	if cause := recover(); cause != nil {
+		call, ok := cause.(*os.SyscallError)
+		if !ok || (call.Syscall != "keyctl join session keyring" && call.Syscall != allocation) {
+			panic(cause)
+		}
+		test.RequireKeyQuota(t, call)
+	}
 }

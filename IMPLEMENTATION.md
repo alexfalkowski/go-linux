@@ -1,10 +1,10 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E39a — Complete requests through a controlled key helper**.
+Next: **E40 — Add POSIX message-queue resources**.
 
-Resume E39 verification before starting E39a. Observe both required native
-Linux 7.0 keyring jobs and the coverage merge on the revision adding existing-key
-requests, expiry, and private keyring controls.
+Resume E39a verification before starting E40. Observe the required native
+Linux 7.0 amd64 and arm64 keyring jobs and the coverage merge on the
+revision that runs both private-ring and request construction tests.
 
 ## Objective and scope
 
@@ -37,7 +37,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E39a | Extend `keyring` with helper-backed requests and authorization. | Required keyring/native lane with a controlled request helper on a disposable runner. |
 | E40–E41 | Proposed `mqueue`: cross-process priority messages, timing, and readiness. | New required IPC/native lane inside private IPC namespaces. |
 | E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
 | E45 | Compose storage/worker/container lifecycles; retain standard Go startup, external NAT/firewall policy, and optional CRIU composition. | Combined explicitly isolated lifecycle scenario, then all applicable native baseline CI lanes and coverage merge. |
@@ -116,13 +115,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### New key management and IPC facilities
-
-#### E39a — Complete requests through a controlled key helper
-
-- **Implement:** Add opt-in request callouts, supported request destination and authorization choices, authority assumption and release, and instantiate, reject, and negate operations for authorized helpers.
-- **Boundary:** Keep shared persistent rings and session-to-parent replacement outside private workload-ring management. Cryptographic operations and watch-queue notifications remain outside this sequence.
-- **Contracts:** Document external helper execution, credential/thread scope, interruption, request destination rules, and negative-key caching and expiry.
-- **Evidence:** Verify helper-backed success, authorization and destination behavior, and bounded negative-key behavior using a dedicated controlled helper fixture on disposable native Linux 7.0 runners. The developer's host helper configuration cannot supply this evidence.
 
 #### E40 — Add POSIX message-queue resources
 

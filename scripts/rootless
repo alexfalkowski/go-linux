@@ -9,7 +9,8 @@ source "$(dirname "$0")/container.sh"
 rootless_suite=${3:-rootless}
 if [[ $# -lt 2 || $# -gt 3 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ||
   ( $rootless_suite != rootless && $rootless_suite != seccomp-notify && $rootless_suite != uring && $rootless_suite != perf &&
-    $rootless_suite != userfaultfd && $rootless_suite != userfaultfd-fork && $rootless_suite != keyring ) ]]; then
+    $rootless_suite != userfaultfd && $rootless_suite != userfaultfd-fork &&
+    $rootless_suite != keyring ) ]]; then
   printf 'usage: make verify-rootless-container image=<tag> arch=<amd64|arm64> [package=<path>]\n' >&2
   printf '       make verify-seccomp-notify-container image=<tag> arch=<amd64|arm64>\n' >&2
   printf '       make verify-uring-container image=<tag> arch=<amd64|arm64>\n' >&2
@@ -40,6 +41,15 @@ if [[ $rootless_suite == keyring && ${GO_LINUX_TEST_DISPOSABLE_VM:-} != true ]];
     exit 2
   fi
 fi
+facility_options=()
+if [[ $rootless_suite == keyring && ${GO_LINUX_TEST_PROFILE:-} == request-key ]]; then
+  fixture=/run/go-linux-keyring-fixture/request-key
+  if [[ ${GO_LINUX_TEST_DISPOSABLE_VM:-} != true || ! $fixture -ef /sbin/request-key ]]; then
+    printf 'keyring helper verification requires the installed disposable VM fixture\n' >&2
+    exit 2
+  fi
+  facility_options+=(--env profile=request-key --mount "type=bind,src=$fixture,dst=/run/go-linux-request-key,readonly")
+fi
 rootless_profile=$(mktemp "${TMPDIR:-/tmp}/go-linux-seccomp.XXXXXX")
 trap 'rm -f -- "$rootless_profile"' EXIT
 
@@ -68,17 +78,20 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
   facility_profile=$(mktemp "${TMPDIR:-/tmp}/go-linux-${rootless_suite}-seccomp.XXXXXX")
   trap 'rm -f -- "$rootless_profile" "$facility_profile"' EXIT
   if [[ $rootless_suite == keyring ]]; then
-    # Allow the selected commands from linux/keyctl.h. Session joins use a
-    # null name, requests use a null callout and nonnegative ring IDs, and
-    # restrictions reject all links.
-    jq '
+    # Only the dedicated helper suite permits a nonnull request callout.
+    jq --arg profile "${GO_LINUX_TEST_PROFILE:-}" '
       def equal($index; $value): {index: $index, value: $value, op: "SCMP_CMP_EQ"};
       def allow($name; $args): {names: [$name], action: "SCMP_ACT_ALLOW", args: $args};
+      def request_ring: {index: 3, value: 2147483647, op: "SCMP_CMP_LE"};
       .syscalls += [allow("add_key"; []),
-                    allow("request_key"; [equal(2; 0), {index: 3, value: 2147483647, op: "SCMP_CMP_LE"}]),
+                    allow("request_key"; [equal(2; 0), request_ring]),
                     allow("keyctl"; [equal(0; 1), equal(1; 0)]),
                     allow("keyctl"; [equal(0; 29), equal(2; 0), equal(3; 0)])]
       | .syscalls += ([0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 17, 21, 30, 31] | map(allow("keyctl"; [equal(0; .)])))
+      | if $profile == "request-key" then
+          .syscalls += [allow("request_key"; [request_ring])]
+          | .syscalls += ([12, 13, 14, 16, 19] | map(allow("keyctl"; [equal(0; .)])))
+        else . end
     ' "$rootless_profile" > "$facility_profile"
   else
     jq --argjson rule "$extra_rule" '.syscalls += [$rule]' "$rootless_profile" > "$facility_profile"
@@ -96,6 +109,7 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
     "$rootless_image" "$rootless_arch" "$(id -u)" "$rootless_suite"
   run_nonroot_container "$rootless_image" "$rootless_suite" \
     --security-opt "seccomp=$facility_profile" --env "GO_LINUX_TEST_DISPOSABLE_VM=${GO_LINUX_TEST_DISPOSABLE_VM:-}" \
+    "${facility_options[@]}" \
     -- bash -eo pipefail -c 'make dep; make "$@"' verification "verify-$rootless_suite" \
     "arch=$rootless_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
   exit

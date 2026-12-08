@@ -177,16 +177,17 @@ verify-userfaultfd-fork-container: export image := $(value image)
 verify-userfaultfd-fork-container:
 	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" userfaultfd-fork
 
-# Record prerequisites and run required private keyring lifecycle tests.
+# Run the keyring suite (profile=request-key includes construction on the disposable VM).
+verify-keyring: override profile := $(if $(filter request-key,$(profile)),request-key,keyring)
 verify-keyring:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=keyring required=true | tee test/reports/environment.json'
-	@$(MAKE) specs package= PACKAGES="$(MODULE)/keyring $(MODULE)/internal/testenv" profile=keyring required=true
+	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=$(profile) required=true | tee test/reports/environment.json'
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/keyring $(MODULE)/internal/testenv" profile=$(profile) required=true
 
 # Verify keyrings with a remapped test UID (set disposable-vm=true for unremapped Docker on a disposable VM).
 verify-keyring-container: export image := $(value image)
 verify-keyring-container: export GO_LINUX_TEST_DISPOSABLE_VM := $(value disposable-vm)
 verify-keyring-container:
-	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" keyring
+	@bash scripts/keyring "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Check that the keyring launcher rejects an unremapped UID on rootful Docker (image required).
 verify-keyring-isolation: export image := $(value image)
@@ -214,7 +215,7 @@ vet:
 
 # Check repository-owned Bash scripts with ShellCheck.
 scripts-lint:
-	@shellcheck -x scripts/ci/* scripts/coverage scripts/coverage-workspace scripts/rootless scripts/keyring-isolation scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/sched scripts/rlimit scripts/perf scripts/container.sh
+	@shellcheck -x scripts/ci/* scripts/coverage scripts/coverage-workspace scripts/rootless scripts/keyring-isolation scripts/keyring scripts/netlink scripts/namespace scripts/cgroup scripts/mount scripts/timerfd scripts/fanotify scripts/sched scripts/rlimit scripts/perf scripts/container.sh
 
 # Validate CircleCI configuration with the official CLI (requires CircleCI API access).
 ci-validate:

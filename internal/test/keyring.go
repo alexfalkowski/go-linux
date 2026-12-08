@@ -25,6 +25,17 @@ const KeyctlSyscall = unix.SYS_KEYCTL
 // uses a locked thread so its keyring credential changes stay isolated.
 func KeyringProcess(t *testing.T) bool {
 	t.Helper()
+	return keyringProcess(t, "keyring")
+}
+
+// RequestKeyProcess selects the bounded child for the controlled helper suite.
+func RequestKeyProcess(t *testing.T) bool {
+	t.Helper()
+	return keyringProcess(t, "request-key")
+}
+
+func keyringProcess(t *testing.T, profile string) bool {
+	t.Helper()
 	const marker = "private-keyring-child"
 	if os.Args[len(os.Args)-1] == marker {
 		RecordChildCoverage(t)
@@ -33,8 +44,8 @@ func KeyringProcess(t *testing.T) bool {
 	}
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
-	if options.Profile != "keyring" {
-		t.Skip("live key operations require profile=keyring")
+	if options.Profile != profile && options.Profile != "request-key" {
+		t.Skipf("live key operations require profile=%s", profile)
 	}
 	report, err := testenv.Check(options)
 	require.NoError(t, err)
@@ -67,14 +78,22 @@ func RunKeyringChild(t *testing.T, arguments ...string) {
 // Exhausted quota skips an optional fixture even after its probe succeeded.
 func RequireKeyQuota(t *testing.T, err error) {
 	t.Helper()
-	if errors.Is(err, unix.EDQUOT) {
-		options, settingsErr := testenv.FromEnvironment()
-		require.NoError(t, settingsErr)
-		if !options.Required() {
-			t.Skipf("keyring fixture exhausted key quota: %v", err)
-		}
-	}
+	SkipKeyQuota(t, err)
 	require.NoError(t, err)
+}
+
+// SkipKeyQuota skips an optional fixture when a key allocation exhausts quota.
+// Otherwise the caller checks the operation's expected outcome.
+func SkipKeyQuota(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, unix.EDQUOT) {
+		return
+	}
+	options, settingsErr := testenv.FromEnvironment()
+	require.NoError(t, settingsErr)
+	if !options.Required() {
+		t.Skipf("keyring fixture exhausted key quota: %v", err)
+	}
 }
 
 // RequireKeyLinkRestricted checks the deny-all restriction on a link or move.

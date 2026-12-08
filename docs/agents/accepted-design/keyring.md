@@ -31,11 +31,24 @@ alone. `Search` creates no link. `Add` preserves Linux's native create-or-update
 behavior, and each mutation goes to the kernel once.
 [Linux 7.0 key request path](https://github.com/torvalds/linux/blob/v7.0/security/keys/request_key.c).
 
+Provide construction as a separate `RequestWithCallout` operation. The
+`x/sys/unix` request wrapper passes a nonnull pointer even for an empty
+callout, which fits that operation's contract. Use native keyctl commands
+for thread-local destination policy and helper authority. A separate
+completion destination type prevents the requestor selector from being
+mistaken for a general-purpose `RingID`. Use an authorization key's existing
+payload read for callout bytes. The kernel owns validation, token revocation,
+and negative caching. This preserves Linux's connection between requests
+and the deployed helper without a dependency on keyutils or a separate
+userspace request protocol.
+[Linux 7.0 key completion and policy](https://github.com/torvalds/linux/blob/v7.0/security/keys/keyctl.c).
+
 Private workers can expire credentials with the kernel's whole-second timeout
 and move links with the native atomic operation. Deny-all link restriction
-prevents additions while permitting removal. Key permissions govern payload
-updates. Type-specific trust policies need contracts and live fixtures for
-the relevant kernel configuration. Capability discovery keeps the complete
+rejects ordinary link additions while permitting removal. Ring permissions
+control which requestors may use a ring for key construction. Key permissions
+govern payload updates. Type-specific trust policies need contracts and live
+fixtures for the relevant kernel configuration. Capability discovery keeps the complete
 byte vector and uses the native call because the buffer occupies a different
 argument position from per-key commands.
 

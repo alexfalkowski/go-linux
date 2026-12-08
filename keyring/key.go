@@ -150,12 +150,15 @@ func (key KeyID) Invalidate() error {
 // a deadline, finish payload updates and remove untrusted callers' effective
 // Write and SetAttr permissions on the key before setting the timeout.
 func (key KeyID) SetTimeout(timeout time.Duration) error {
-	invalidTimeout := timeout < 0 || timeout%time.Second != 0 || timeout/time.Second > math.MaxUint32
-	if key <= 0 || invalidTimeout {
+	if key <= 0 || !validKeyTimeout(timeout) {
 		return os.ErrInvalid
 	}
 	_, err := unix.KeyctlInt(unix.KEYCTL_SET_TIMEOUT, int(key), int(timeout/time.Second), 0, 0)
 	return os.NewSyscallError("keyctl set timeout", err)
+}
+
+func validKeyTimeout(timeout time.Duration) bool {
+	return timeout >= 0 && timeout%time.Second == 0 && timeout/time.Second <= math.MaxUint32
 }
 
 // SecurityLabel reads the key's label from the Linux Security Module. An

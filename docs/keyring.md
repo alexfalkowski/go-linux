@@ -81,9 +81,12 @@ could remove the replacement and link the old key into the destination.
 rings and Link permission on the supplied key.
 [Linux 7.0 link removal](https://github.com/torvalds/linux/blob/v7.0/security/keys/keyring.c#L1388-L1403).
 
-`RestrictLinks` uses SetAttr permission to permanently prevent new links to
-the ring. Existing links can still be removed or cleared. Set key permissions
-separately to control payload updates.
+`RestrictLinks` requires SetAttr and installs Linux's permanent deny-all
+restriction on ordinary link additions. Existing links can still be removed
+or cleared. To prevent workers from caching requested keys in that ring,
+remove their effective Write and SetAttr permissions before giving them
+access and provide a separate writable ring for construction. Set permissions
+on the keys themselves to control payload updates.
 
 IDs are numeric identities. Go values can be copied and have no close step.
 Linux may reuse a serial after collection. The last unlink can make a key
@@ -133,6 +136,67 @@ on the key before the supervisor calls `SetTimeout`. Account for rights
 granted through possession as well as the owner, group, or other class.
 [Linux 7.0 payload update](https://github.com/torvalds/linux/blob/v7.0/security/keys/user_defined.c#L94-L112).
 
+## Requests through a configured helper
+
+Use `keyring.RequestWithCallout(keyring.User, "worker-token", "lookup-hint", session)`
+when the deployment has configured a Linux request-key helper. The callout
+can be empty to request construction without a hint. Linux sends it through
+an authorization key. Keep secrets out of descriptions and callout strings.
+The kernel normally invokes `/sbin/request-key` in the host's environment.
+The library relies on the host's helper configuration and starts no process
+directly. [Linux key request service](https://docs.kernel.org/security/keys/request-key.html).
+
+Pass a positive destination to link an existing or newly constructed key
+there. A zero destination leaves existing links alone and uses the thread's
+default destination for a new key. For a dedicated worker, a private session
+or thread ring limits where the key is cached. `DefaultRequestDestination`
+reads the current OS thread's policy. `SetDefaultRequestDestination` returns
+the previous value for restoration and can create a thread or process ring.
+Across `exec`, Linux preserves this policy and clears both rings. With
+`RequestThread`, Linux tries the thread, process, session, and user-session
+rings in order. `RequestProcess` starts at the process ring. To cache a new
+key privately on a thread after `exec`, call `keyring.Thread.Ensure()` on
+the locked requesting thread, check the error, and pass the returned positive
+ring ID to `RequestWithCallout`.
+The policy also affects implicit kernel requests on that thread. The per-user
+options share caches with other processes of that user. The requestor option
+reuses the original destination when the thread has assumed valid authority,
+and otherwise falls back through thread, process, session, and user-session
+rings.
+
+The first request waits for the helper to exit. A request that finds a key
+under construction can wait interruptibly. Neither wait accepts a Go context.
+Linux may link the key before construction or final validation. A failed
+call can leave a negative key in the destination and repeated requests can
+receive its cached errno without starting the helper. Negative timeouts use
+kernel wall-clock seconds. An expired negative key permits a fresh request,
+subject to the same permissions and quota.
+
+A cooperating helper receives the pending key's ID from the kernel. Pin the
+helper goroutine before calling `key.AssumeAuthority()` and keep it pinned
+through completion or release. While the authority is valid, `Request` and
+`RequestWithCallout` search for ordinary keys in the helper's rings first,
+then in the requestor's searchable credential rings. For a helper's own
+credentials, use `RingID.Search` on a trusted ring and its trusted descendants.
+[Linux credential keyring search](https://github.com/torvalds/linux/blob/v7.0/security/keys/process_keys.c#L496-L535).
+
+The returned authorization key's `Read` method supplies the callout bytes.
+`key.Instantiate(payload, keyring.CompleteToRequestor)`
+completes the key and selects the destination recorded in the token. A
+positive `keyring.CompletionDestination(ring)` selects a writable ring.
+`keyring.CompleteWithoutLink` leaves existing request links in place without
+adding a link. `Reject` caches a supplied Linux errno and `Negate` caches
+`ENOKEY`. Both take a whole-second lifetime, with zero for immediate expiry.
+
+Completion invalidates the token. `Reject` and `Negate` can complete the
+negative key and invalidate the token even when allocating the destination
+link fails. `ReleaseAuthority` clears the thread's authority and leaves the
+request pending. A helper that still possesses the valid token can assume it again.
+Linux checks authority for the pending key on every completion operation.
+The [executable request example](../keyring/example_test.go) shows the
+requestor side, and the [fixture](../keyring/request_fixture_test.go)
+shows completion using synthetic credentials.
+
 ## Requirements and coverage
 
 Use a Linux kernel with `CONFIG_KEYS`, permitted `add_key`, `request_key`, and
@@ -143,7 +207,7 @@ the caller, or an empty string when Linux supplies no label.
 The [verification guide](verification.md#keyring-verification)
 describes the private-session test profile.
 
-Helper callouts and authorization, type-specific link restrictions, shared
-persistent rings, session-to-parent replacement, cryptographic operations,
-and watch-queue notifications are outside the current API. Key types select
-kernel-managed objects and payload rules.
+Type-specific link restrictions, shared persistent rings, session-to-parent
+replacement, cryptographic operations, and watch-queue notifications are
+outside the current API. Key types select kernel-managed objects and payload
+rules.

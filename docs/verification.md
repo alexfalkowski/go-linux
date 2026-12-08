@@ -70,6 +70,7 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `profile=userfaultfd` | Select live user-mode missing, write-protect, and minor faults and mapping notifications on private anonymous or shmem mappings. See [userfaultfd verification](#userfaultfd-verification). |
 | `profile=userfaultfd-fork` | Select child handler tests with initial-user-namespace `CAP_SYS_PTRACE` and cgo. See [userfaultfd verification](#userfaultfd-verification). |
 | `profile=keyring` | Select live key operations in private sessions. Requires `CONFIG_KEYS`, permitted `add_key`, null-callout `request_key`, selected `keyctl` commands, and available key quota. See [keyring verification](#keyring-verification). |
+| `profile=request-key` | Run the keyring suite including construction through the disposable VM fixture. See [request-key verification](#request-key-verification). |
 | `delegation=/absolute/path` | Supply a disposable cgroup v2 subtree for `profile=cgroup`. Exported as `GO_LINUX_TEST_CGROUP`; discovery only reads its identity/controller files. |
 | `io-device=/absolute/device` | Select a disposable whole block device for cgroup I/O readback and throttling. Exported as `GO_LINUX_TEST_CGROUP_IO_DEVICE`. |
 | `hugetlb-pool=true` | Select positive HugeTLB accounting on a disposable runner with a preprovisioned default-size page pool. Exported as `GO_LINUX_TEST_CGROUP_HUGETLB_POOL`. |
@@ -541,7 +542,7 @@ UID check valid across Docker context changes. The suite runs with empty
 capability sets.
 The CI jobs first run `make verify-keyring-isolation image=<tag>` on rootful
 Docker to verify that an unremapped launch stops before setup.
-Its dedicated seccomp profile allows `add_key` and selected `keyctl` commands.
+The default keyring seccomp profile allows `add_key` and selected `keyctl` commands.
 It limits session joins to anonymous rings, `request_key` to a null callout
 and nonnegative destinations, and link restrictions to the deny-all mode.
 The environment probe creates a private session on a locked thread and
@@ -560,6 +561,38 @@ scenarios unselected.
 The required CI jobs select Linux 7.0 on native amd64 and arm64. They retain
 environment JSON, test events, JUnit, and raw atomic coverage in
 `test/reports/`. Coverage merges both `keyring-<arch>` partitions.
+
+### Request-key verification
+
+Use a disposable Linux VM with a native, rootful Docker daemon and no UID
+remapping. The container must see the host's root-owned fixture as UID 0.
+The VM must allow execution from `/run`, where the launcher installs the
+fixture. Run the target as the nonroot checkout owner with passwordless sudo
+in the VM's initial namespaces.
+
+```sh
+make verify-keyring-container profile=request-key image=alexfalkowski/go:5.28 arch=amd64 kernel=7.0 disposable-vm=true
+```
+
+Choose the actual native architecture. The launcher builds a static keyring
+test binary and temporarily installs it as `/sbin/request-key`. When Linux
+invokes it there, it completes the synthetic request. The launcher removes
+the fixture after the run. For a pre-existing helper it uses a temporary bind
+mount. If restoring the helper fails, the launcher reports the retained
+fixture directory. Restore the helper before retrying on that VM, or use a
+fresh disposable VM. The kernel starts the fixture in the VM. The tests run
+in nonroot Docker with empty capability sets. This profile additionally permits
+`request_key` with a callout and the `keyctl` request controls.
+The runner sees the same fixture executable as a read-only file at
+`/run/go-linux-request-key`. The required profile fails when that
+fixture is unavailable or fails to complete the expected requests.
+
+The tests use bounded children and private keyrings. They verify explicit
+and thread-default destinations, empty callouts, authorization release and
+reassumption, and repeated requests before and after negative cache expiry.
+Each native `build-keyring` job selects this profile and runs both ordinary
+operations and request construction in one test run. Its reports and
+`keyring-<arch>` coverage partition include both.
 
 ## Sysfs verification
 
@@ -699,6 +732,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `keyring` private worker credentials | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker profile with empty capability sets | Both runs passed all 10 cases with race detection. Coverage includes session inheritance, permission and ownership checks, concurrent payload updates and reads, link cleanup, revocation, and invalidation. Reports use `test/reports/e38-direct-*` and `test/reports/e38-container-*`. |
 | `keyring` private worker credentials baseline | Linux 7.0 / native amd64 and arm64 | Required nonroot Docker keyring profile on disposable VMs | Both jobs pass for `b58ab06`, along with the coverage merge and `wait-all`. [amd64](https://app.circleci.com/workflow/2ff8b1ae-3a26-44ef-ae12-3fd292d1f3ff/job/ce3ad68b-a2ce-4907-add7-48844d8b9f28), [arm64](https://app.circleci.com/workflow/2ff8b1ae-3a26-44ef-ae12-3fd292d1f3ff/job/a378141a-40e1-476c-8716-d37d0b5049bc), [coverage](https://app.circleci.com/workflow/2ff8b1ae-3a26-44ef-ae12-3fd292d1f3ff/job/cca02a06-290b-4200-98c2-f6d615c88063). |
 | `keyring` existing-key requests, expiry, and link controls | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Direct shell and required nonroot Docker profile with empty capability sets | Both runs passed all 18 keyring cases with race detection, including request order and destination checks, expiry, move conflicts, link restriction, clearing, capability discovery and bit decoding, and the active security module's label. Reports use `test/reports/e39-review-direct-*` and `test/reports/e39-review-container-*`. |
+| `keyring` existing-key requests, expiry, and link controls baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required nonroot Docker keyring profile on disposable VMs with empty capability sets | Each job passed all 18 keyring cases with race detection for `41346aa`, and the coverage merge passed. [amd64](https://app.circleci.com/workflow/01a662b9-0d0f-44d5-81dd-64461a73cec3/job/cb834b97-33f5-4fc2-93ad-6f209985e794), [arm64](https://app.circleci.com/workflow/01a662b9-0d0f-44d5-81dd-64461a73cec3/job/cd552eb2-bc83-487b-a9b2-1280571902c4), [coverage](https://app.circleci.com/workflow/01a662b9-0d0f-44d5-81dd-64461a73cec3/job/74cdfa5b-6ee8-4fd4-9529-ccc1b265f6be). |
+| `keyring` controlled request helper | Go 1.27.4 / Linux 7.0.0-1016-aws / emulated amd64 | Disposable guest with a controlled helper and a nonroot requestor with empty capability sets | All 25 keyring tests passed together with race detection, including private-ring operations, empty callouts, explicit and default destinations, authority release and reassumption, and negative cache expiry. The same run passed 41 prerequisite checks and skipped four cases for other profiles. Reports use `test/reports/e39a-combined-*`. The native Docker [amd64](https://app.circleci.com/workflow/dba4302d-1ba5-4e0b-88b7-e45f67fba846/job/b6ea21c0-e5ce-459d-a2ca-9aa7c708b460) and [arm64](https://app.circleci.com/workflow/dba4302d-1ba5-4e0b-88b7-e45f67fba846/job/19dba712-f7b7-4f43-8646-1854849f1be6) jobs and the [coverage merge](https://app.circleci.com/workflow/dba4302d-1ba5-4e0b-88b7-e45f67fba846/job/31642ef9-759f-4c65-bb4e-18b91f26ca43) passed for `f5c640c`, before the stricter authority and negation checks. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |
