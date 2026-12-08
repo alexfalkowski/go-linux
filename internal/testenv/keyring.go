@@ -13,6 +13,17 @@ import (
 )
 
 func checkKeyring(report Report, options Options) (Report, error) {
+	if options.Profile == "request-key" {
+		if err := checkRequestKey(); err != nil {
+			report.RequestKey = err.Error()
+			if !options.Required() && errors.Is(err, os.ErrNotExist) {
+				report.Skip = "profile=request-key requires the disposable VM fixture"
+				return report, nil
+			}
+			return report, fmt.Errorf("profile=request-key prerequisite: %w", err)
+		}
+		report.RequestKey = "fixture installed"
+	}
 	result := make(chan error, 1)
 	go func() { result <- probeKeyring() }()
 	err := <-result
@@ -22,10 +33,22 @@ func checkKeyring(report Report, options Options) (Report, error) {
 	}
 	report.KeyringProbe = err.Error()
 	if !options.Required() && keyringUnavailable(err) {
-		report.Skip = "profile=keyring prerequisite unavailable: " + err.Error()
+		report.Skip = fmt.Sprintf("profile=%s prerequisite unavailable: %v", options.Profile, err)
 		return report, nil
 	}
-	return report, fmt.Errorf("profile=keyring prerequisite: %w", err)
+	return report, fmt.Errorf("profile=%s prerequisite: %w", options.Profile, err)
+}
+
+func checkRequestKey() error {
+	const fixture = "/run/go-linux-request-key"
+	var status unix.Stat_t
+	if err := unix.Stat(fixture, &status); err != nil {
+		return &os.PathError{Op: "stat", Path: fixture, Err: err}
+	}
+	if status.Uid != 0 || status.Mode&unix.S_IFMT != unix.S_IFREG || status.Mode&0o111 == 0 || status.Mode&0o022 != 0 {
+		return errors.New("keyring helper fixture must be a root-owned regular executable")
+	}
+	return nil
 }
 
 func keyringUnavailable(err error) bool {

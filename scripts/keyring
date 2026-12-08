@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Run the keyring suite, installing its request-key fixture only when selected.
+
+set -eo pipefail
+
+# shellcheck source=scripts/container.sh
+source "$(dirname "$0")/container.sh"
+
+if [[ ${GO_LINUX_TEST_PROFILE:-} != request-key ]]; then
+  exec bash scripts/rootless "$@" keyring
+fi
+
+if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) || ${GO_LINUX_TEST_DISPOSABLE_VM:-} != true ]]; then
+  printf 'usage on a disposable VM: make verify-keyring-container profile=request-key image=<tag> arch=<amd64|arm64> disposable-vm=true\n' >&2
+  exit 2
+fi
+if (( EUID == 0 )) || ! sudo -n test /proc/self/ns/mnt -ef /proc/1/ns/mnt ||
+  ! sudo -n test /proc/self/ns/user -ef /proc/1/ns/user; then
+  printf 'keyring helper verification requires a nonroot user with sudo on the VM\n' >&2
+  exit 2
+fi
+
+image=$1
+arch=$2
+fixture_dir=/run/go-linux-keyring-fixture
+fixture=$fixture_dir/request-key
+helper=/sbin/request-key
+binary=$(mktemp test/reports/.request-key.XXXXXX)
+trap 'rm -f -- "$binary"' EXIT
+
+# The output path is expanded by Bash inside the container.
+# shellcheck disable=SC2016
+run_nonroot_container "$image" request-key-build -- bash -eo pipefail -c '
+  make dep
+  CGO_ENABLED=0 go test -c -mod=vendor -o "$1" ./keyring
+' verification "$binary"
+
+installation=
+cleanup() {
+  local result=$? restored=true
+  trap '' INT TERM
+  if [[ $installation == mount && $helper -ef $fixture ]]; then
+    sudo -n umount -- "$helper" || restored=false
+  elif [[ $installation == symlink && -L $helper && $(readlink -- "$helper") == "$fixture" ]]; then
+    sudo -n unlink -- "$helper" || restored=false
+  fi
+  if [[ $restored == true ]]; then
+    sudo -n rm -f -- "$fixture" || result=1
+    sudo -n rmdir -- "$fixture_dir" || result=1
+  else
+    printf 'could not restore %s; retaining %s for recovery\n' "$helper" "$fixture_dir" >&2
+    result=1
+  fi
+  rm -f -- "$binary" || result=1
+  exit "$result"
+}
+
+# The root-owned directory excludes concurrent runs. Defer cancellation until
+# successful acquisition has armed cleanup, leaving another run's lock alone.
+signal_status=0
+trap 'signal_status=130' INT
+trap 'signal_status=143' TERM
+(
+  trap '' INT TERM
+  exec sudo -n mkdir -m 0755 -- "$fixture_dir"
+)
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if (( signal_status )); then
+  exit "$signal_status"
+fi
+sudo -n install -m 0555 -- "$binary" "$fixture"
+
+# The kernel executes this path in its initial mount namespace.
+if [[ -e $helper || -L $helper ]]; then
+  if [[ ! -f $helper || $(stat -Lc %u "$helper") != 0 ]]; then
+    printf 'existing request-key helper must resolve to a root-owned regular file\n' >&2
+    exit 2
+  fi
+  installation=mount
+  sudo -n mount --bind -- "$fixture" "$helper"
+else
+  installation=symlink
+  sudo -n ln -sT -- "$fixture" "$helper"
+fi
+bash scripts/rootless "$image" "$arch" keyring

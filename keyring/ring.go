@@ -173,9 +173,11 @@ func (ring RingID) Clear() error {
 	return os.NewSyscallError("keyctl clear", err)
 }
 
-// RestrictLinks permanently prevents callers from adding links to ring.
-// Existing links stay in place and may be removed. Restrictions govern new
-// links. To protect existing payloads from updates, set key permissions too.
+// RestrictLinks installs Linux's permanent deny-all link restriction on ring.
+// Existing links stay in place and may be removed. To prevent a requestor
+// from caching newly constructed keys in the ring, remove its effective Write
+// and SetAttr permissions on the ring. Set permissions on the keys themselves
+// to control payload updates.
 // The operation requires SetAttr and returns EEXIST if already restricted.
 func (ring RingID) RestrictLinks() error {
 	if ring <= 0 {

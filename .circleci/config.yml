@@ -305,7 +305,7 @@ jobs:
     steps:
       - checkout-submodules
       - run: make verify-keyring-isolation image="$GO_LINUX_CI_IMAGE"
-      - run: make verify-keyring-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0 disposable-vm=true
+      - run: make verify-keyring-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0 profile=request-key disposable-vm=true
       - store_test_results:
           path: test/reports
       - store_artifacts:

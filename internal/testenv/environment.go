@@ -66,7 +66,7 @@ type Options struct {
 	UserfaultFDFeatures *userfaultfd.Features
 
 	// Profile selects rootless (the default), namespaces, cgroup, seccomp-notify,
-	// sched, rlimit, uring, perf, userfaultfd, userfaultfd-fork, or keyring coverage.
+	// sched, rlimit, uring, perf, userfaultfd, userfaultfd-fork, keyring, or request-key coverage.
 	Profile string
 
 	// Delegation is an explicitly supplied cgroup v2 subtree for live tests.
@@ -174,6 +174,9 @@ type Report struct {
 
 	// KeyringProbe records the result of operations on a private session ring.
 	KeyringProbe string `json:"keyring_probe,omitempty"`
+
+	// RequestKey records whether the controlled fixture is available.
+	RequestKey string `json:"request_key,omitempty"`
 
 	// Skip explains an unavailable optional selected profile; otherwise it is empty.
 	Skip string `json:"skip,omitempty"`
@@ -283,7 +286,7 @@ func checkProfile(report Report, options Options) (Report, error) {
 		return checkPerf(report, options)
 	case "userfaultfd", "userfaultfd-fork":
 		return checkUserfaultFD(report, options)
-	case "keyring":
+	case "keyring", "request-key":
 		return checkKeyring(report, options)
 	default:
 		return checkNamespaces(report, options)
@@ -325,9 +328,10 @@ func normalize(options Options) (Options, error) {
 		options.Kernel = "supported"
 	}
 	switch options.Profile {
-	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring", "perf", "userfaultfd", "userfaultfd-fork", "keyring":
+	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring", "perf", "userfaultfd", "userfaultfd-fork", "keyring", "request-key":
 	default:
-		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, rlimit, uring, perf, userfaultfd, userfaultfd-fork, or keyring")
+		return Options{}, errors.New("profile must be rootless, namespaces, cgroup, seccomp-notify, sched, rlimit, uring, " +
+			"perf, userfaultfd, userfaultfd-fork, keyring, or request-key")
 	}
 	switch options.Architecture {
 	case "", "amd64", "arm64":
