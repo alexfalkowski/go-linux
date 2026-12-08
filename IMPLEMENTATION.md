@@ -1,9 +1,9 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E41 — Add message-queue timing and readiness**.
+Next: **E42 — Add System V message queues**.
 
-Resume E40 verification before starting E41. Observe the required native
-Linux 7.0 amd64 and arm64 IPC jobs and the coverage merge on the E40 revision.
+Resume E41 verification before starting E42. Observe the required native
+Linux 7.0 amd64 and arm64 IPC jobs and the coverage merge on the E41 revision.
 
 ## Objective and scope
 
@@ -36,7 +36,6 @@ These scenarios set the scope; they do not require this module to implement an e
 | --- | --- | --- |
 | E11–E13 | Extend `mount` for discovery, configuration forms, propagation/ID mapping, and private root activation. | Existing isolated mount/native lane, including actual UID/GID translation and root switch. |
 | E20–E23d | Extend `cgroup` for workload stop/kill, I/O/cpuset, deeper CPU/memory/PIDs observations, and configured hugetlb/RDMA/misc/dmem controllers. Evaluate containerd/cgroups internally. | Existing delegated cgroup/native lane with disposable storage and configured hardware fixtures for enforcement. |
-| E41 | Extend `mqueue` with timing and readiness for cross-process priority messages. | Required IPC/native lane inside private IPC namespaces. |
 | E42–E44 | Proposed `sysvipc`: typed messages, atomic semaphore batches, and shared-memory attachment lifetimes. | Extend the required IPC/native lane with independent processes and bounded waits/faults. |
 | E45 | Compose storage/worker/container lifecycles; retain standard Go startup, external NAT/firewall policy, and optional CRIU composition. | Combined explicitly isolated lifecycle scenario, then all applicable native baseline CI lanes and coverage merge. |
 
@@ -115,12 +114,6 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 ## Remaining work
 
 ### IPC facilities
-
-#### E41 — Add message-queue timing and readiness
-
-- **Implement:** Add explicit timed send/receive and typed readiness integration. Assess `mq_notify` modes individually and implement modes that can preserve Go runtime and notification ownership contracts; document any concrete unsupported modes in the coverage inventory.
-- **Contracts:** Separate native absolute realtime timeouts from Go I/O deadlines, preserve one-shot/single-registrant notification semantics when exposed, and prove how waits are interrupted. Do not install raw signal handlers or silently replace requested notification semantics with level readiness.
-- **Evidence:** Verify blocked send/receive, native timeout behavior, readiness without consuming a message, close/unlink during waits, and notification rearming/contention for exposed modes. Use the required IPC lane and bounded child processes for waits that cannot be canceled safely.
 
 #### E42 — Add System V message queues
 

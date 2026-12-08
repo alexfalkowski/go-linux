@@ -60,6 +60,58 @@ mode. `Nonblocking` returns `EAGAIN` for those cases. Check errors with
 operation. Independent opens have independent blocking modes. `SetBlocking`
 changes the handle's mode and returns its previous attributes atomically.
 
+## Bound a native wait
+
+Use `queue.SendTimed(payload, priority, time.Now().Add(budget))` or
+`worker.ReceiveTimed(buffer, time.Now().Add(budget))`. Linux uses the supplied
+absolute `CLOCK_REALTIME` timestamp, through its wall-clock seconds and
+nanoseconds since the Unix epoch. Wall-clock changes can affect an admitted
+wait. The timestamp does not set a Go I/O deadline or alter the handle's
+blocking mode. A full or empty blocking queue returns `ETIMEDOUT` when the
+wait expires. A nonblocking handle still returns `EAGAIN`. An operation that
+can proceed immediately can succeed after the timestamp has passed. Use the
+Unix epoch for an already expired valid timestamp. Linux rejects times before
+the epoch.
+
+## Observe readiness across queues
+
+Use `worker.Register(poller, epoll.Readable)` to add a queue to an
+[`epoll` poller](epoll.md). Readable means a message is queued. Writable means
+the queue has space for a message. These conditions describe the queue even
+when the registered handle's access mode does not allow the corresponding I/O.
+`poller.Wait` uses a relative timeout independent of message I/O. Another worker
+can consume readiness before your next operation, so use a nonblocking handle
+or bound the native operation separately. Closing the poller interrupts its
+waits. The registration owns a duplicate and continues to observe the original
+queue after handle close or unlink. Close the registration or its poller to
+release that reference.
+
+## Observe a one-shot notification
+
+Call `worker.Notify()` to arm Linux's socket-backed `SIGEV_THREAD` registration
+and obtain an observer. Linux permits one registrant per queue across processes
+and returns `EBUSY` while someone holds it. `observer.Wait()` returns
+`MessageArrival` on the next transition from empty to nonempty. Already queued
+messages and messages delivered directly to a blocked receiver do not trigger
+it. To avoid missing a transition after a drain, rearm first, then receive on a
+nonblocking handle until `EAGAIN`. Consult the observed messages independently
+of the notification. Another receiver can consume them before you observe the
+event.
+
+Set `observer.SetReadDeadline` to bound observation through Go's poller.
+Expiry matches `os.ErrDeadlineExceeded` and allows another wait. Closing the
+observer interrupts its wait and releases its socket. Each observer reports
+one event, after which `Wait` returns `io.EOF`.
+
+Linux assigns the registration to the process. Use `worker.CancelNotification()`
+to remove the process's current registration for that queue. A pending observer
+then reports `NotificationRemoved`. Linux also removes the process's registration
+when it closes any descriptor for that queue, including an epoll duplicate.
+Coordinate cancellation, rearming, and descriptor closure across owners in the
+same process. Unlink and observer closure leave the registration armed.
+`ReserveNotification` uses `SIGEV_NONE` to claim the same one-shot slot without
+an observer. The process can release the slot explicitly with `CancelNotification`.
+
 ## Release owners and remove the name
 
 Close each handle when its process is finished. Arrange for the name owner to
@@ -76,7 +128,7 @@ as appropriate. Keep namespace transitions on a dedicated OS thread when
 creating, opening, or unlinking by name. Handles already acquired retain their
 queue identity across a namespace change.
 
-This package covers named queues, native blocking and nonblocking message I/O,
-and attribute inspection and changes. Timed I/O, readiness, and `mq_notify`
-are outside this version's API. See the [isolated IPC checks](verification.md#ipc-verification)
-and [Linux message queue overview](https://man7.org/linux/man-pages/man7/mq_overview.7.html).
+See the [coverage inventory](support.md#coverage-index) for notification mode
+boundaries, the [isolated IPC checks](verification.md#ipc-verification) for
+verification, and the [Linux message queue overview](https://man7.org/linux/man-pages/man7/mq_overview.7.html)
+for kernel semantics.

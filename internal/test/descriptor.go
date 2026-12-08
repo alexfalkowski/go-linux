@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -231,6 +232,19 @@ func FDInfo(t *testing.T, fd int) string {
 	data, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", fd))
 	require.NoError(t, err)
 	return string(data)
+}
+
+// EpollWatchCount counts kernel watches across the process's epoll instances.
+// Compare counts in a child that controls descriptor registration and closure.
+func EpollWatchCount(t *testing.T) int {
+	t.Helper()
+	var count int
+	for fd, target := range readDescriptors(t) {
+		if target == "anon_inode:[eventpoll]" {
+			count += strings.Count(FDInfo(t, fd), "\ntfd:")
+		}
+	}
+	return count
 }
 
 // NoPendingRecord requires a live nonblocking eventfd/timerfd descriptor to

@@ -5,7 +5,9 @@ package mqueue_test
 import (
 	"os"
 	"testing"
+	"time"
 
+	"github.com/alexfalkowski/go-linux/v2/epoll"
 	"github.com/alexfalkowski/go-linux/v2/internal/test"
 	"github.com/alexfalkowski/go-linux/v2/mqueue"
 	"github.com/stretchr/testify/require"
@@ -85,6 +87,25 @@ func TestZeroQueueOwnsNothing(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrInvalid)
 	_, err = queue.SetBlocking(mqueue.Nonblocking)
 	require.ErrorIs(t, err, os.ErrInvalid)
+	require.ErrorIs(t, queue.SendTimed(nil, 0, time.Now()), os.ErrInvalid)
+	_, _, err = queue.ReceiveTimed(nil, time.Now())
+	require.ErrorIs(t, err, os.ErrInvalid)
+	registration, err := queue.Register(new(epoll.Poller), epoll.Readable)
+	require.ErrorIs(t, err, os.ErrInvalid)
+	require.Nil(t, registration)
+	observer, err := queue.Notify()
+	require.ErrorIs(t, err, os.ErrInvalid)
+	require.Nil(t, observer)
+	require.ErrorIs(t, queue.ReserveNotification(), os.ErrInvalid)
+	require.ErrorIs(t, queue.CancelNotification(), os.ErrInvalid)
+}
+
+func TestZeroNotificationOwnsNothing(t *testing.T) {
+	var observer mqueue.Notification
+	_, err := observer.Wait()
+	require.ErrorIs(t, err, os.ErrInvalid)
+	require.ErrorIs(t, observer.SetReadDeadline(time.Time{}), os.ErrInvalid)
+	require.ErrorIs(t, observer.Close(), os.ErrInvalid)
 }
 
 func TestRejectsMalformedNames(t *testing.T) {

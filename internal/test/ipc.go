@@ -72,6 +72,17 @@ func IPCUmask(t *testing.T, mask int) {
 // on the given descriptor.
 func WaitForQueueReceive(t *testing.T, threadID, fd int) {
 	t.Helper()
+	waitForQueueOperation(t, threadID, fd, unix.SYS_MQ_TIMEDRECEIVE, "receive")
+}
+
+// WaitForQueueSend observes a fixture thread blocking in mq_timedsend on fd.
+func WaitForQueueSend(t *testing.T, threadID, fd int) {
+	t.Helper()
+	waitForQueueOperation(t, threadID, fd, unix.SYS_MQ_TIMEDSEND, "send")
+}
+
+func waitForQueueOperation(t *testing.T, threadID, fd, number int, operation string) {
+	t.Helper()
 	path := "/proc/self/task/" + strconv.Itoa(threadID) + "/syscall"
 	require.Eventually(t, func() bool {
 		data, err := os.ReadFile(path)
@@ -79,10 +90,10 @@ func WaitForQueueReceive(t *testing.T, threadID, fd int) {
 			return false
 		}
 		fields := strings.Fields(string(data))
-		if len(fields) < 2 || fields[0] != strconv.Itoa(unix.SYS_MQ_TIMEDRECEIVE) {
+		if len(fields) < 2 || fields[0] != strconv.Itoa(number) {
 			return false
 		}
 		descriptor, err := strconv.ParseInt(fields[1], 0, 64)
 		return err == nil && descriptor == int64(fd)
-	}, 5*time.Second, time.Millisecond, "receive must be waiting in the kernel")
+	}, 5*time.Second, time.Millisecond, "%s must be waiting in the kernel", operation)
 }

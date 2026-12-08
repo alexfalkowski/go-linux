@@ -35,3 +35,38 @@ the descriptor. This pins its identity across descriptor-number reuse and
 allows a different open owner to resolve the wait. Native blocking can occupy
 an OS thread. The package uses explicit closes and performs each send or receive
 once to preserve error and interruption behavior.
+
+`SendTimed` and `ReceiveTimed` pass an absolute `CLOCK_REALTIME` timespec to
+the same syscalls. `time.Time` supplies wall-clock seconds and nanoseconds.
+Go's monotonic component has no effect. Linux controls the waits and decides
+whether immediate I/O can proceed after expiry. Existing queue modes and native
+errors apply. No per-handle Go I/O deadline is installed on the queue.
+
+## Reuse epoll for readiness
+
+The queue pins its descriptor while the explicit epoll set acquires its
+close-on-exec duplicate. The queue and duplicate use native descriptors so a
+nonblocking queue consumes one watch for each successful registration. This
+keeps the original queue available to the poller after queue close or unlink.
+The existing poller owns wait deadlines and interruption through its wake
+descriptor. Linux reports queue depth and space independently of per-handle
+access. No read is attempted to infer readiness.
+
+## Preserve process-owned one-shot notification
+
+`Notify` uses the kernel's `SIGEV_THREAD` Netlink delivery ABI. Linux writes a
+single arrival or removal record to an unbound nonblocking socket. The Go
+observer waits through runtime polling and owns only that socket. This keeps
+observation deadlines and interruption independent of the native registration.
+`ReserveNotification` uses `SIGEV_NONE` for silent, one-shot ownership.
+[Linux 7.0 queue ABI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/mqueue.h),
+[Linux 7.0 notification implementation](https://github.com/torvalds/linux/blob/v7.0/ipc/mqueue.c).
+
+`CancelNotification` acts on the process's current registration on the queue.
+Closing any queue descriptor in the process also removes it, including
+closing an epoll registration's duplicate. Closing an observer releases the
+socket without deregistering a potentially newer registration. The application
+coordinates descriptor closure and rearming. `SIGEV_SIGNAL` requires a
+process-directed signal and a disposition and delivery policy shared with
+other Go and native threads. The queue API leaves that policy with the
+application. Linux `mq_notify` rejects `SIGEV_THREAD_ID`.

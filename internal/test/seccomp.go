@@ -20,8 +20,8 @@ import (
 func RefusePollRegistration(t *testing.T) {
 	t.Helper()
 	argument := os.Args[len(os.Args)-1]
-	isolated := argument == "poll-registration-denied" || strings.HasPrefix(argument, "fanotify-isolated=")
-	require.True(t, isolated, "poll restriction requires a bounded poll-registration or fanotify namespace child")
+	namespaceChild := strings.HasPrefix(argument, "fanotify-isolated=") || strings.HasPrefix(argument, "ipc-isolated=")
+	require.True(t, argument == "poll-registration-denied" || namespaceChild, "poll restriction requires a bounded poll-registration, fanotify, or IPC child")
 	reader, writer, err := os.Pipe()
 	require.NoError(t, err)
 	require.NoError(t, reader.SetReadDeadline(time.Time{}))
