@@ -96,6 +96,16 @@ verify-cgroup-container: export image := $(value image)
 verify-cgroup-container:
 	@bash scripts/cgroup "$$image" "$$GO_LINUX_TEST_ARCH"
 
+# Verify cgroup HugeTLB pool accounting in a fresh Linux 7.0 QEMU guest (arch required, accelerator=tcg or kvm).
+verify-hugetlb-vm: export accelerator := $(or $(value accelerator),tcg)
+verify-hugetlb-vm:
+	@bash scripts/ci/verify-vm hugetlb "$$GO_LINUX_TEST_ARCH" "$$accelerator"
+
+# Verify Landlock pathname socket and UDP rights in a Linux 7.3 QEMU guest (arch required, accelerator=tcg or kvm).
+verify-landlock-vm: export accelerator := $(or $(value accelerator),tcg)
+verify-landlock-vm:
+	@bash scripts/ci/verify-vm landlock "$$GO_LINUX_TEST_ARCH" "$$accelerator"
+
 # Record prerequisites and run required isolated mount and filesystem tests.
 verify-mount:
 	@bash -eo pipefail -c '$(MAKE) test-environment profile=namespaces required=true | tee test/reports/environment.json'

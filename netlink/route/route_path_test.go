@@ -105,10 +105,18 @@ func TestIPv4InlinePathsPreserveIPv6Gateway(t *testing.T) {
 	}}
 
 	require.NoError(t, conn.AddRouteWithPaths(config, paths))
-	resolved, err := conn.LookupRoute(route.RouteQuery{Destination: netip.MustParseAddr("198.51.100.7")})
+	query := route.RouteQuery{Destination: netip.MustParseAddr("198.51.100.7")}
+	resolved, err := conn.LookupRoute(query)
 	require.NoError(t, err)
 	require.Equal(t, gateway, resolved.Gateway)
 	require.Equal(t, index, resolved.Index)
+
+	matched, err := conn.MatchRoute(query)
+	require.NoError(t, err)
+	require.Equal(t, config.Destination, matched.Destination)
+	observed, err := matched.NextHops()
+	require.NoError(t, err)
+	require.Equal(t, route.RoutePaths{Via: gateway}, observed)
 }
 
 func TestIPv6MultipathDeletionCanRemoveOnePathBeforeError(t *testing.T) {

@@ -12,6 +12,8 @@ readonly facilities=(
   namespace
   seccomp-notify
   cgroup
+  hugetlb
+  landlock
   mount
   fanotify
   sched

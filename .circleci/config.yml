@@ -1,5 +1,14 @@
 version: 2.1
 
+parameters:
+  vm-only:
+    type: boolean
+    default: false
+  vm-accelerator:
+    type: enum
+    enum: [tcg, kvm]
+    default: tcg
+
 commands:
   sync-submodules:
     steps:
@@ -356,6 +365,34 @@ jobs:
           root: /tmp/go-linux-reports
           paths:
             - timerfd-<< parameters.arch >>
+  build-vm:
+    parameters:
+      suite:
+        type: enum
+        enum: [hugetlb, landlock]
+      arch:
+        type: enum
+        enum: [arm64, amd64]
+    executor: go-<< parameters.arch >>
+    environment:
+      GOTOOLCHAIN: go1.27.4
+    working_directory: ~/go-linux
+    steps:
+      - checkout-submodules
+      - run:
+          name: Install VM verification tools
+          command: bash scripts/ci/install-vm-deps << parameters.arch >>
+      - run: make dep
+      - run: make verify-<< parameters.suite >>-vm arch=<< parameters.arch >> accelerator=<< pipeline.parameters.vm-accelerator >>
+      - store_test_results:
+          path: test/reports
+      - store_artifacts:
+          path: test/reports
+      - run: make coverage-workspace-stage partition=<< parameters.suite >>-<< parameters.arch >>
+      - persist_to_workspace:
+          root: /tmp/go-linux-reports
+          paths:
+            - << parameters.suite >>-<< parameters.arch >>
   coverage:
     executor: coverage
     working_directory: ~/go-linux
@@ -390,6 +427,7 @@ jobs:
 
 workflows:
   go-linux:
+    unless: << pipeline.parameters.vm-only >>
     jobs:
       - build:
           name: build-<< matrix.arch >>
@@ -466,6 +504,12 @@ workflows:
           matrix:
             parameters:
               arch: [arm64, amd64]
+      - build-vm: &vm-matrix
+          name: build-<< matrix.suite >>-<< matrix.arch >>
+          matrix:
+            parameters:
+              suite: [hugetlb, landlock]
+              arch: [arm64, amd64]
       - build-timerfd:
           name: build-timerfd-<< matrix.arch >>
           matrix:
@@ -489,6 +533,7 @@ workflows:
             - build-keyring
             - build-ipc
             - build-timerfd
+            - build-vm
       - sync:
           requires:
             - coverage
@@ -504,3 +549,7 @@ workflows:
             - coverage
             - sync
             - version
+  go-linux-vm:
+    when: << pipeline.parameters.vm-only >>
+    jobs:
+      - build-vm: *vm-matrix

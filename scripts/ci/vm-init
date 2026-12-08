@@ -1,0 +1,44 @@
+#!/bin/busybox sh
+# shellcheck shell=sh
+# Run as PID 1 in the verification guest and return reports on dedicated virtio ports.
+
+set -eu
+export PATH=/bin
+
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+
+read -r GO_LINUX_TEST_ARCH < /arch
+export GO_LINUX_TEST_ARCH GO_LINUX_TEST_REQUIRED=true
+read -r suite < /suite
+read -r tests < /test-pattern
+case "$suite" in
+  hugetlb)
+    export GO_LINUX_TEST_KERNEL=7.0 GO_LINUX_TEST_PROFILE=cgroup
+    export GO_LINUX_TEST_CGROUP=/sys/fs/cgroup/hugetlb-test GO_LINUX_TEST_CGROUP_HUGETLB_POOL=true
+    /bin/busybox mount -t cgroup2 none /sys/fs/cgroup
+    controllers='+cpu +memory +pids +hugetlb'
+    printf '%s\n' "$controllers" > /sys/fs/cgroup/cgroup.subtree_control
+    /bin/busybox mkdir "$GO_LINUX_TEST_CGROUP"
+    printf '%s\n' "$controllers" > "$GO_LINUX_TEST_CGROUP/cgroup.subtree_control"
+    ;;
+  landlock)
+    export GO_LINUX_TEST_KERNEL=newer GO_LINUX_TEST_PROFILE=rootless
+    /bin/busybox ip link set lo up
+    ;;
+esac
+
+/bin/busybox mkdir /coverdata
+status=0
+if /testenv > /dev/vport0p1; then
+  /suite.test -test.run="$tests" -test.gocoverdir=/coverdata -test.v=test2json -test.timeout=2m -test.coverprofile=/coverage > /dev/vport0p2 2>&1 || status=$?
+  if [ -f /coverage ]; then
+    /bin/busybox cat /coverage > /dev/vport0p3
+  fi
+else
+  status=$?
+fi
+
+printf '%s\n' "$status" > /dev/vport0p4
+/bin/busybox poweroff -f
