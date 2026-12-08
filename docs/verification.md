@@ -57,20 +57,6 @@ Run `make specs package=netlink profile=namespaces required=true` for kernel mul
 
 Select `package=netlink/route` for typed routing coverage. The rootless suite performs read-only listing, public decoder fixtures/fuzz seeds, validation, deadlines, and lifetime checks. Its selected namespace fixtures use the same bounded child harness for dummy-link lifecycle, IPv4/IPv6 addresses, extended routing tables and gateway replacement, and multicast changes. Only those private network namespaces receive mutations. Native constants, wire construction, errno aliases, and independent kernel observations live in `internal/test`; assertions remain in the package scenarios.
 
-## Verify the v7 release
-
-Build the [README example](../README.md#-first-use) in a separate Go module
-using a local replacement for `github.com/alexfalkowski/go-linux/v7 v7.0.0`
-that points to the release checkout. Run the example on Linux and check that
-it prints `13`.
-
-After the PR is squash-merged, record the resulting commit SHA on `master`.
-Wait for that commit's required native Linux 7.0 jobs on amd64 and arm64 and
-its coverage merge to pass. Once publication is authorized, tag that SHA as
-`v7.0.0`, push the tag, and run `goreleaser release` from a clean checkout of
-the tag with GitHub release credentials. CircleCI resumes automatic
-versioning when `v7.0.0` is in the release job's `master` history.
-
 ## Profiles and prerequisites
 
 | Setting | Meaning |

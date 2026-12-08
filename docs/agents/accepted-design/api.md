@@ -20,9 +20,7 @@ combinations, and retain unknown output bits for inspection on newer kernels.
 
 Apply the shared rules for named behavior choices to internal test helpers too.
 Keep `bool` for predicates, observed state, and required interface signatures.
-A mode can distinguish a preserved default from an explicit choice. The v2
-migration directly replaces the original boolean selectors. See the
-[caller migration](../../support.md#migrate-boolean-selectors) for the new expressions.
+A mode can distinguish a default from an explicit choice.
 
 Facility owners keep descriptors and syscall plumbing private. Typed
 operations perform borrowing, duplication, and polling internally. Exporting
@@ -75,17 +73,15 @@ Do not emulate atomic kernel operations with multiple racy calls, silently weake
 
 ## Compatibility
 
-The v7 module is declared at the repository root with a `/v7` suffix, which
-gives it a distinct import path from earlier major versions. Package names
-still describe their facilities at the call site, such as `memfd.New`.
-The [support guide](../../support.md#migrate-from-v2-to-v7) owns the
-migration steps.
+The repository root declares `github.com/alexfalkowski/go-linux/v7` as its
+module path. Package names describe their facilities at the call site, such
+as `memfd.New`.
 
-Starting with v7, align the Go module major with the major version of the
-minimum supported Linux kernel. Use Go semantic versioning for library minor
-and patch releases and keep the Linux 7.0 minimum throughout v7 so callers
-can upgrade the library on the same kernel. Support later Linux 7.x point
-releases and their patch updates. Raising the minimum to a new kernel major
-requires a new Go import path and migration guidance for callers.
+Align the Go module major with the major version of the minimum supported
+Linux kernel. Use Go semantic versioning for library minor and patch releases.
+Keep Linux 7.0 as the minimum throughout v7 so callers can upgrade the library
+on the same kernel. Support later Linux 7.x point releases and their patch
+updates. Raising the minimum to a new kernel major requires a new Go import path
+and migration guidance for callers.
 
 The support floor is Linux 7.0 and the Go version declared in [go.mod](../../../go.mod). Check selected operations against versioned Linux sources. Runner policy and filesystem support remain separate prerequisites. Newer optional features must preserve the floor. Preserve exported names, zero defaults, ownership, error matching, and blocking/close behavior as compatibility surfaces. Record necessary migrations with the affected usage documentation. See the [verification guide](../../verification.md) for runtime evidence and [verification limits](../../verification-limits.md) for gaps.
