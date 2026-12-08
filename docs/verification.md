@@ -203,6 +203,35 @@ Migration enforcement scenarios keep the test runner outside each limited leaf a
 
 The atomic startup cases check the child's first membership read and its task charge before release. A zero task limit must reject command creation. One case requires permission to create user and PID namespaces and map the caller's UID and GID. It verifies that the child sees PID 1 and charges the delegated group. The close test requires seccomp user notifications. It pauses `clone3` in a bounded subprocess, closes the starting handle, then verifies the child's task charge through an independent handle. The suite also checks command I/O cleanup and credential composition.
 
+The [combined container lifecycle](../cgroup/container_test.go) runs in the
+required `cgroup` profile on both CI architectures. The runner must permit
+private network and mount namespaces, mapped user and PID namespaces, veth
+creation and movement, tmpfs root activation, and Landlock file restrictions.
+Both veth ends stay in test-owned namespaces. The runner must mount procfs
+for its active PID namespace so Go can install UID/GID mappings and the
+supervisor can open the child's namespaces by PID. The supervisor checks
+this before creating the veth. PID 1 checks its initial cgroup and signals
+readiness over a dedicated pipe. After release, it activates the prepared root,
+drops the workload thread's capabilities, and verifies Landlock denies writing
+its data file. The supervisor keeps the child's network namespace open while
+it waits for PID 1 and receives the datagram. It checks the file's contents,
+closes the namespace handle, and observes veth teardown. The outer test owns
+the rootfs working directory and observes an empty group before removal.
+If the supervisor cannot create its network namespace because the runner
+lacks permission, namespace support, or quota, optional runs skip the
+scenario and required runs fail. Failures after startup always fail the scenario.
+The rootless profile leaves it unselected.
+
+To run just this scenario in an isolated environment with a writable,
+disposable delegation that enables `cpu`, `memory`, and `pids` for children,
+use the standard test harness with a Go test filter. The full CI lane also
+requires the other controllers listed above.
+
+```sh
+GOFLAGS='-run=^TestContainerLifecycle$' make specs package=cgroup profile=cgroup \
+    required=true arch=amd64 delegation=/absolute/delegated/subtree
+```
+
 CPU control cases verify burst readback and quota rejection, nice weight, idle transitions, utilization clamp readback and rounding, and local throttled time. Pressure stall information (PSI), CFS bandwidth accounting, and group utilization clamping are required for the selected delegated suite. Two bounded workers in a leaf restricted to one delegated CPU establish an increase in partial CPU stall time. Separate cases read memory and I/O pressure and compare IRQ pressure availability with the native file.
 
 Memory cases check page-rounded protection and swap limits, retained peak usage after a bounded anonymous-memory workload exits, and descendant event scope under the observed mount policy. Each reclaim fixture charges 16 MiB of synced file cache after migrating the writer. The tests check hard protection, file-page eviction, and partial reclaim with `EAGAIN`. With swap disabled, the anonymous-only test compares the Go call with a direct `swappiness=max` write in a separate group and checks file-page residency after both requests. Use a disk-backed temporary directory for the fixtures. Set `TMPDIR` before running `make verify-cgroup` if the default temporary directory is memory-backed. The swap tests require the controller files and use the host's existing swap configuration.
@@ -822,6 +851,8 @@ Additional verification includes exact-baseline CI jobs and local runs on newer 
 | `sysvipc` System V shared memory | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required Docker IPC profile with private scenario namespaces | All ten shared memory cases passed with race detection, along with both message queue suites and the semaphore suite. Seven prerequisite cases belonged to other profiles. Reports use `test/reports/e44-ipc-amd64-*`. |
 | `sysvipc` System V shared memory baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required Docker IPC profile with private scenario namespaces | Each job on `544a543` passed all 34 System V IPC and 32 POSIX message queue cases with race detection. Seven prerequisite cases belonged to other profiles. The coverage merge passed. [amd64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/6241), [arm64 IPC](https://circleci.com/gh/alexfalkowski/go-linux/6255), [merged coverage](https://circleci.com/gh/alexfalkowski/go-linux/6272). |
 | Storage and worker lifecycle composition | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Required `file` package suite on ext4, nonroot io_uring and perf Docker suites, and private IPC Docker suite | The mapped segment example allocates, writes, synchronizes, detaches, and reopens the file. The io_uring worker observes cancellation and verifies kernel registration and descriptor cleanup. The perf example measures task time and page faults for a bounded workload. The System V worker exercises a marked segment across processes and verifies destruction on final detach. The selected scenarios pass with race detection. Reports use `test/reports/e45-file-amd64-*`, `e45-uring-amd64-*`, `e45-perf-amd64-*`, and `e45-ipc-amd64-*`. |
+| Storage and worker lifecycle baseline | Go 1.27.4 / Linux 7.0.0-1016-aws / native amd64 and arm64 | Required rootless, io_uring, perf, and IPC container profiles | On `a97aee6`, both architectures passed the mapped segment example, io_uring worker cleanup, perf group example, and cross-process shared memory removal case with race detection. The coverage merge passed. [CircleCI pipeline 414](https://app.circleci.com/workflow/7111ab94-13a5-4554-949b-1b129e176ff0). |
+| Combined container lifecycle | Go 1.27.4 / Linux 7.3.7-1-t2-resolute / native amd64 | Privileged rootless Docker with a private cgroup namespace and `cpu`, `memory`, and `pids` delegated to the fixture | `TestContainerLifecycle` passed three times with race detection. The full local cgroup launcher stopped because the daemon did not delegate `cpuset`. The exact Linux 7.0 cgroup lanes and coverage merge for this change are pending. Reports use `test/reports/e45a-cgroup-amd64-*`. |
 | `xattr` real-filesystem behavior, examples, and rootless container launcher | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2 | Required rootless package suite passes with race detection directly and through the launcher with the pinned Moby profile; this is not Linux 7.0 or arm64 evidence. Namespace creation fails with EPERM and is not needed by these tests. |
 | `eventfd`, `timerfd`, `inotify`, and `socket` poll-registration failure cleanup | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 1000, no effective/bounding capabilities, NoNewPrivs=1, seccomp mode 2; child-local seccomp loading permitted | Required rootless package suites pass with race detection and no skips, including kernel-refused registration, nil-owner errors, and descriptor cleanup. |
 | `mount` namespace operations and inotify unmount observation | Go 1.27.4 / 7.3.4-3-t2-resolute / native amd64 | UID 0 inside a privileged rootless-Docker container; mapped user/mount namespaces and private tmpfs operations permitted | All 40 cases pass with race detection and no skips through the configured container launcher, including Unmount then Ignored for the watched filesystem. The launcher ran from a disposable source copy because dependency refresh could not write the original vendor tree; source and dependency declarations matched. |

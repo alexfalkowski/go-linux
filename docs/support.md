@@ -102,6 +102,40 @@ Measure a bounded unit of worker activity with a [perf event group](perf.md#targ
 
 ### Compose a container lifecycle
 
+The [combined lifecycle example](../cgroup/container_test.go) starts a Go
+bootstrap as PID 1 with UID and GID mappings and places it directly in a
+delegated cgroup. The supervisor moves a veth peer into the child's network
+namespace and verifies a UDP datagram from the workload. The child activates a
+prepared tmpfs root, detaches the old root, and runs the workload on a locked
+thread after dropping its capabilities and applying Landlock. PID 1 reaps an
+orphan started by the fixture before the pivot. The supervisor waits for PID 1
+and verifies veth deletion before the caller removes the empty cgroup. Run the
+example through [isolated cgroup verification](verification.md#cgroup-verification).
+
+The example uses a trusted Go bootstrap, a synthetic rootfs, and a direct link
+between two private networks. Capability and Landlock restrictions in this
+example apply to the workload thread. A runtime launching a separate workload
+must arrange credentials, restrictions, and descriptor closure before running
+its executable.
+
+Use ordinary Go startup attributes with the already configured workload leaf.
+Keep `Cmd.Wait` with the supervisor and `process.Wait` with the bootstrap that
+owns the orphaned children.
+
+```go
+cmd := exec.CommandContext(ctx, bootstrapPath)
+cmd.SysProcAttr = &syscall.SysProcAttr{
+    Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWPID |
+        syscall.CLONE_NEWNS | syscall.CLONE_NEWNET,
+    UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+    GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
+}
+if err := leaf.Start(cmd); err != nil {
+    return err
+}
+// Coordinate network setup with the bootstrap before waiting for it.
+```
+
 | Stage | Existing contribution | Missing mechanism or external owner |
 | --- | --- | --- |
 | Prepare rootfs | Standard Go file operations, `file`, `xattr`, and detached `mount` trees | The application supplies image fetching and unpacking, filesystem formatting, and device policy. |

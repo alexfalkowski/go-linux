@@ -25,6 +25,14 @@ across concurrent close. Go retains responsibility for prepared I/O, failed
 startup cleanup, and waiting. [Go Linux startup](https://go.dev/src/syscall/exec_linux.go),
 [Linux 7.0 cgroup fork path](https://github.com/torvalds/linux/blob/v7.0/kernel/cgroup/cgroup.c).
 
+The [combined lifecycle](../../support.md#compose-a-container-lifecycle) uses Go
+startup and public facility operations in an external cgroup test. The
+delegated cgroup lane supplies the group and privileged startup, while a
+separate supervisor network namespace confines the outside veth end. This
+tests placement and cleanup across facility boundaries without adding a
+runtime abstraction or importing an OCI runtime. Image preparation, network
+policy, and checkpoint orchestration stay with the caller.
+
 Freezer and kill commands reuse owned, directory-relative file operations. [containerd/cgroups v3.1.3](https://github.com/containerd/cgroups/blob/v3.1.3/cgroup2/manager.go) operates through paths, couples freeze requests to an unbounded polling loop, and falls back to signaling enumerated PIDs if the native kill write fails. Direct writes retain the captured group identity and Linux's native kill semantics and errors. The existing event watcher lets callers bound their own reconciliation. Local freeze intent and observed completion remain separate because a group may be frozen by an ancestor or still transitioning.
 
 I/O updates belong to the existing owned group. Each `io.max` update sends the fields for one device together. The kernel preserves omitted fields, so concurrent updates to distinct fields require no library read-modify-write cycle. Weight reset has a named value and device overrides remain separate from the group default. Statistics retain native policy extensions as text because some values are fractional. The [containerd/cgroups I/O adapter](https://github.com/containerd/cgroups/blob/v3.1.3/cgroup2/io.go) emits individual rate writes and targets the BFQ-specific weight file. Reusing the directory-relative operations preserves the grouped update and supports the generic `io.weight` file with fewer ownership and error-translation layers.

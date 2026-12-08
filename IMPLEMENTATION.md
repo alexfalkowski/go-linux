@@ -1,12 +1,12 @@
 # Linux APIs for Go: implementation sequence
 
-Next: **E45a — Verify the combined container lifecycle**.
+Next: **E46 — Prepare a Linux-aligned v7 release**.
 
-Resume E45 verification before starting E45a. The support reconciliation and
-storage and worker scenarios passed locally on native Linux 7.3.7 amd64. Observe
-the required native Linux 7.0 rootless, io_uring, perf, and IPC jobs on amd64 and
-arm64 and the coverage merge for the final E45 revision. See [local lifecycle
-evidence](docs/verification.md#verified-environments).
+Resume E45a verification before starting E46. `TestContainerLifecycle` passed
+locally on native Linux 7.3.7 amd64 with an isolated cgroup delegation. Observe
+the required native Linux 7.0 CI matrix for the final E45a revision, including
+`TestContainerLifecycle` in both cgroup jobs and a successful coverage merge.
+See [combined lifecycle verification](docs/verification.md#cgroup-verification).
 
 ## Objective and scope
 
@@ -33,11 +33,8 @@ This file is the temporary execution queue for contributors and coding agents. I
 
 ## Capability and reuse map
 
-These scenarios set the scope; they do not require this module to implement an entire runtime, orchestrator, or database. Existing namespaces, capabilities, Landlock, pidfd lifecycle, sockets, counters, timers, and filesystem observers remain useful foundations. Reuse standard Go networking and process startup when assembling the examples.
-
-| Items | Application or container outcome and home | Required verification route |
-| --- | --- | --- |
-| E45a | Compose a container lifecycle with standard Go startup, external NAT/firewall policy, and optional CRIU composition. | Combined explicitly isolated lifecycle scenario, then all applicable native baseline CI lanes and coverage merge. |
+The [support coverage index](docs/support.md#coverage-index) records the
+implemented scenarios and the boundaries for composing them with external tools.
 
 Use an existing isolated lane if it supplies the required prerequisites. Any new lane requires the wiring and reports specified under Local verification and CI.
 
@@ -115,15 +112,9 @@ New required native jobs must retain environment JSON, test events, JUnit, and r
 
 ### Integration and completion
 
-#### E45a — Verify the combined container lifecycle
-
-- **Integrate:** Add a container-style lifecycle using standard Go child startup and UID/GID mappings, existing namespaces/capabilities/security APIs, a private prepared/activated rootfs, atomic delegated cgroup startup from E23a, and private virtual networking, followed by PID 1/orphan reaping with `process` and cleanup. Run the combined privileged scenario only through an explicit isolated verification route. Document externally supplied pieces such as image/rootfs contents, device policy, NAT/firewall policy, DNS/IP allocation, and optional checkpoint engines, along with the example's scope.
-- **Verify:** Observe all applicable required native baseline and isolated CI jobs for the actual final revision, including each new facility lane and coverage merge. Reconcile local newer-kernel evidence with exact-baseline evidence, preserve unresolved defensive/configuration limits in the existing verification-limit owner, and verify that no core scenario is covered only by a skip or parser fixture.
-- **Acceptance:** Another agent can use and verify the shipped APIs from their documentation, all agreed items have their required evidence, and remaining technical exclusions are explicit.
-
 #### E46 — Prepare a Linux-aligned v7 release
 
-- **Release:** After E45 is verified, prepare `v7.0.0` for the Linux 7.0 baseline under the [module versioning policy](docs/agents/accepted-design/api.md#compatibility).
+- **Release:** After E45a is verified, prepare `v7.0.0` for the Linux 7.0 baseline under the [module versioning policy](docs/agents/accepted-design/api.md#compatibility).
 - **Kernel support:** Keep Linux 7.0 as the minimum for the entire v7 series, including support for subsequent Linux 7.x point releases and their patch updates. Use Go semantic versioning for library minor and patch releases.
 - **Migration:** Change the module path and imports from `/v2` to `/v7` as part of release preparation. Update examples and release tooling as needed, and document how downstream callers migrate and which kernel versions the release supports. See the [Go Modules Reference](https://go.dev/ref/mod#major-version-suffixes).
 - **Verification:** Build a downstream example that imports the `/v7` module and verify the release revision in the required native Linux 7.0 CI lanes on amd64 and arm64. Remove this file when its last item is complete. Release, tag, and publish only with the user's authorization.
