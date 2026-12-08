@@ -83,6 +83,10 @@ successfully started command running. Starting in a frozen group can block
 until another operation thaws it. The command context does not interrupt that
 startup wait.
 
+The [combined container lifecycle](support.md#compose-a-container-lifecycle)
+shows `Start` with mapped PID 1 startup, a private rootfs, a veth peer, and
+separate wait ownership for the command and adopted orphans.
+
 Configure credentials and namespaces on `cmd.SysProcAttr` as usual. Give
 `Start` exclusive access to the command until it returns. An existing
 clone-into-cgroup request matches `os.ErrInvalid`. Validation and closed-group
