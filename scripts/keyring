@@ -7,7 +7,7 @@ set -eo pipefail
 source "$(dirname "$0")/container.sh"
 
 if [[ ${GO_LINUX_TEST_PROFILE:-} != request-key ]]; then
-  exec bash scripts/rootless "$@" keyring
+  exec scripts/rootless "$@" keyring
 fi
 
 if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) || ${GO_LINUX_TEST_DISPOSABLE_VM:-} != true ]]; then
@@ -84,4 +84,4 @@ else
   installation=symlink
   sudo -n ln -sT -- "$fixture" "$helper"
 fi
-bash scripts/rootless "$image" "$arch" keyring
+scripts/rootless "$image" "$arch" keyring

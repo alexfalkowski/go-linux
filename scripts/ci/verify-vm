@@ -23,6 +23,7 @@ case "$arch" in
     ;;
 esac
 
+prefix=
 case "$suite" in
   hugetlb)
     package_dir=cgroup
@@ -34,7 +35,13 @@ case "$suite" in
     boot_args=lsm=landlock
     tests=(TestNewAcceptsPathnameAndUDPRights TestResolveUnixAllowsSelectedPath TestUDPRightsEnforceDestinationPort)
     ;;
-  *) printf 'suite must be hugetlb or landlock\n' >&2; exit 2 ;;
+  uring-links)
+    package_dir=uring
+    boot_args=
+    tests=(TestFallocateFailureCancelsLinkedWriteAndSync)
+    prefix=uring-links-
+    ;;
+  *) printf 'suite must be hugetlb, landlock, or uring-links\n' >&2; exit 2 ;;
 esac
 
 case "$accelerator" in
@@ -103,13 +110,17 @@ GOOS=linux GOARCH="$arch" CGO_ENABLED=1 go test -c -mod=vendor -tags=netgo -race
 (cd "$root" && find . -print0 | cpio --quiet --null -o --format=newc) | gzip > "$work/initramfs.gz"
 
 console_log="$reports/$suite-vm-console.log"
-rm -f -- "$reports"/{environment.json,profile.cov,specs.json,specs.xml} "$console_log"
+environment="$reports/${prefix}environment.json"
+coverage="$reports/${prefix}profile.cov"
+events="$reports/${prefix}specs.json"
+junit="$reports/${prefix}specs.xml"
+rm -f -- "$environment" "$coverage" "$events" "$junit" "$console_log"
 printf 'guest=%s arch=%s kernel=%s accelerator=%s\n' "$suite" "$arch" "$kernel_version" "$accelerator"
 # QEMU can power off cleanly after guest test failures. Return the guest status
 # to test2json. The child Bash expands the status path passed in its arguments.
 # shellcheck disable=SC2016
-if ! gotestsum --raw-command --format testdox --jsonfile "$reports/specs.json" \
-  --junitfile "$reports/specs.xml" -- go tool test2json -t -p "$package" bash -e -c '
+if ! gotestsum --raw-command --format testdox --jsonfile "$events" \
+  --junitfile "$junit" -- go tool test2json -t -p "$package" bash -e -c '
     status_file=$1
     shift
     "$@"
@@ -128,18 +139,18 @@ if ! gotestsum --raw-command --format testdox --jsonfile "$reports/specs.json" \
   -kernel "$kernel" -initrd "$work/initramfs.gz" \
   -append "console=$console panic=1 $boot_args" -serial "file:$console_log" \
   -device virtio-serial-pci \
-  -chardev "file,id=environment,path=$reports/environment.json" -device virtserialport,chardev=environment,nr=1 \
+  -chardev "file,id=environment,path=$environment" -device virtserialport,chardev=environment,nr=1 \
   -chardev file,id=testlog,path=/dev/stdout -device virtserialport,chardev=testlog,nr=2 \
-  -chardev "file,id=coverage,path=$reports/profile.cov" -device virtserialport,chardev=coverage,nr=3 \
+  -chardev "file,id=coverage,path=$coverage" -device virtserialport,chardev=coverage,nr=3 \
   -chardev "file,id=status,path=$work/status" -device virtserialport,chardev=status,nr=4; then
   printf '%s VM failed. See %s\n' "$suite" "$console_log" >&2
   exit 1
 fi
 
-if [[ ! -s $reports/environment.json || ! -s $reports/specs.xml ]] ||
-   ! awk 'NR == 1 && $0 != "mode: atomic" { exit 1 } END { if (NR < 2) exit 1 }' "$reports/profile.cov"; then
+if [[ ! -s $environment || ! -s $junit ]] ||
+   ! awk 'NR == 1 && $0 != "mode: atomic" { exit 1 } END { if (NR < 2) exit 1 }' "$coverage"; then
   printf '%s guest did not return its environment, tests, and atomic coverage\n' "$suite" >&2
   exit 1
 fi
 
-bash scripts/ci/check-specs "$package" "${tests[*]}"
+scripts/ci/check-specs "$package" "${tests[*]}" "$events"

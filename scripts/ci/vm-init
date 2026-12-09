@@ -13,6 +13,8 @@ read -r GO_LINUX_TEST_ARCH < /arch
 export GO_LINUX_TEST_ARCH GO_LINUX_TEST_REQUIRED=true GO_LINUX_TEST_RUNNER_KERNEL=pinned
 read -r suite < /suite
 read -r tests < /test-pattern
+/bin/busybox mkdir /coverdata
+set --
 case "$suite" in
   hugetlb)
     export GO_LINUX_TEST_PROFILE=cgroup
@@ -27,12 +29,23 @@ case "$suite" in
     export GO_LINUX_TEST_PROFILE=rootless
     /bin/busybox ip link set lo up
     ;;
+  uring-links)
+    export GO_LINUX_TEST_PROFILE=uring
+    /bin/busybox mkdir -p /etc
+    printf 'verifier:x:1000:1000::/tmp:/bin/sh\n' > /etc/passwd
+    printf 'verifier:x:1000:\n' > /etc/group
+    /bin/busybox ln -s busybox /bin/sh
+    /bin/busybox chmod 1777 /tmp
+    /bin/busybox touch /coverage
+    /bin/busybox chown 1000:1000 /coverdata /coverage
+    # The root init opens the report channels before dropping test privileges.
+    set -- /bin/busybox su -p -s /bin/sh -c 'exec /bin/busybox setpriv --nnp "$@"' -- verifier verifier
+    ;;
 esac
 
-/bin/busybox mkdir /coverdata
 status=0
-if /testenv > /dev/vport0p1; then
-  /suite.test -test.run="$tests" -test.gocoverdir=/coverdata -test.v=test2json -test.timeout=2m -test.coverprofile=/coverage > /dev/vport0p2 2>&1 || status=$?
+if "$@" /testenv > /dev/vport0p1; then
+  "$@" /suite.test -test.run="$tests" -test.gocoverdir=/coverdata -test.v=test2json -test.timeout=2m -test.coverprofile=/coverage > /dev/vport0p2 2>&1 || status=$?
   if [ -f /coverage ]; then
     /bin/busybox cat /coverage > /dev/vport0p3
   fi

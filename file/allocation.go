@@ -3,9 +3,9 @@
 package file
 
 import (
-	"math"
 	"os"
 
+	"github.com/alexfalkowski/go-linux/v7/internal/filealloc"
 	"golang.org/x/sys/unix"
 )
 
@@ -26,7 +26,7 @@ func Fallocate(f *os.File, mode AllocationMode, offset, length int64) error {
 		return &os.PathError{Op: "fallocate", Err: os.ErrInvalid}
 	}
 
-	if err := validateAllocation(mode, offset, length); err != nil {
+	if err := filealloc.Validate(uint32(mode), offset, length); err != nil {
 		return &os.PathError{Op: "fallocate", Path: f.Name(), Err: err}
 	}
 
@@ -74,19 +74,3 @@ const UnshareRange AllocationMode = unix.FALLOC_FL_UNSHARE_RANGE
 // overwrites. It extends the file if the range ends beyond EOF and must be
 // used alone. Filesystem granularity and backing-device support apply.
 const WriteZeroes AllocationMode = unix.FALLOC_FL_WRITE_ZEROES
-
-func validateAllocation(mode AllocationMode, offset, length int64) error {
-	switch mode {
-	case Allocate, KeepSize, PunchHole | KeepSize, ZeroRange, ZeroRange | KeepSize,
-		CollapseRange, InsertRange, UnshareRange, UnshareRange | KeepSize, WriteZeroes:
-	default:
-		return os.ErrInvalid
-	}
-	if offset < 0 || length <= 0 {
-		return os.ErrInvalid
-	}
-	if offset > math.MaxInt64-length {
-		return unix.EFBIG
-	}
-	return nil
-}

@@ -62,36 +62,36 @@ Choose a package by what you want to build. The tool links illustrate practical 
 
 | Package | Good for | Real-world reference |
 | --- | --- | --- |
-| [memfd](docs/memfd.md) | Preparing memory-backed payloads with optional irreversible seals | [PipeWire media buffers](https://docs.pipewire.org/page_library.html) |
-| [eventfd](docs/eventfd.md) | Signaling workers or processes through a readiness loop | [QEMU device notifications](https://www.qemu.org/docs/master/devel/multi-process.html) |
-| [timerfd](docs/timerfd.md) | Scheduling readiness events against an explicit Linux clock | [systemd event timers](https://github.com/systemd/systemd/blob/main/src/libsystemd/sd-event/sd-event.c) |
-| [mmap](docs/mmap.md) | Reading files through memory mappings, sharing mapped regions, and locking mapped buffers in memory | [SQLite mapped reads](https://sqlite.org/mmap.html) |
-| [pidfd](docs/pidfd.md) | Observing and signaling a stable process identity and duplicating open worker files | [systemd child monitoring](https://www.freedesktop.org/software/systemd/man/latest/sd_event_add_child.html) |
-| [process](docs/process.md) | Adopting and reaping orphaned workers as a supervisor or PID namespace init | [Tini subreaping](https://github.com/krallin/tini#subreaping) |
-| [mount](docs/mount.md) | Preparing and attaching filesystems and inspecting mount trees | [runc filesystem setup](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
+| [capability](docs/capability.md) | Inspecting and reducing Linux thread privileges | [runc capability policy](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
+| [cgroup](docs/cgroup.md) | Applying CPU, memory, task, and block I/O limits and placing workloads in a delegated v2 hierarchy | [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) |
 | [epoll](docs/epoll.md) | Waiting for multiple kernel I/O sources in an explicit event loop | [Redis readiness backend](https://github.com/redis/redis/blob/unstable/src/ae_epoll.c) |
-| [file](docs/file.md) | Restricting path lookup, querying metadata, renaming atomically, allocating file ranges, setting access advice, synchronizing storage, and locking files or byte ranges | [GNU mv atomic exchanges](https://www.gnu.org/software/coreutils/manual/coreutils.html#mv-invocation) |
-| [xattr](docs/xattr.md) | Preserving file metadata in backups and restores | [GNU tar extended attributes](https://www.gnu.org/software/tar/manual/html_node/Extended-File-Attributes.html) |
-| [inotify](docs/inotify.md) | Watching directories for rebuilds, indexing, or cache invalidation | [Watchman file watching](https://meta.github.io/watchman/docs/install) |
+| [eventfd](docs/eventfd.md) | Signaling workers or processes through a readiness loop | [QEMU device notifications](https://www.qemu.org/docs/master/devel/multi-process.html) |
 | [fanotify](docs/fanotify.md) | Inspecting accessed files and answering permission requests | [ClamAV on-access scanning](https://docs.clamav.net/manual/OnAccess.html) |
-| [socket](docs/socket.md) | Exchanging Unix messages, open files, and credentials | [systemd service notifications](https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html) |
+| [file](docs/file.md) | Restricting path lookup, querying metadata, renaming atomically, allocating file ranges, setting access advice, synchronizing storage, and locking files or byte ranges | [GNU mv atomic exchanges](https://www.gnu.org/software/coreutils/manual/coreutils.html#mv-invocation) |
+| [inotify](docs/inotify.md) | Watching directories for rebuilds, indexing, or cache invalidation | [Watchman file watching](https://meta.github.io/watchman/docs/install) |
+| [keyring](docs/keyring.md) | Storing kernel credentials in a private worker session | [Linux kernel key retention](https://docs.kernel.org/security/keys/core.html) |
+| [landlock](docs/landlock.md) | Restricting filesystem access and TCP ports without a privileged helper | [Landrun sandboxing](https://landlock.io/integrations/) |
+| [memfd](docs/memfd.md) | Preparing memory-backed payloads with optional irreversible seals | [PipeWire media buffers](https://docs.pipewire.org/page_library.html) |
+| [mmap](docs/mmap.md) | Reading files through memory mappings, sharing mapped regions, and locking mapped buffers in memory | [SQLite mapped reads](https://sqlite.org/mmap.html) |
+| [mount](docs/mount.md) | Preparing and attaching filesystems and inspecting mount trees | [runc filesystem setup](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
+| [mqueue](docs/mqueue.md) | Dispatching urgent and routine work to processes through named priority queues | [POSIX priority queues on Linux](https://man7.org/linux/man-pages/man7/mq_overview.7.html) |
+| [namespace](docs/namespace.md) | Inspecting or entering isolated Linux resource views | [runc namespaces](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [netlink](docs/netlink.md) | Building kernel requests and discovering Generic Netlink families | [iw wireless configuration](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html) |
 | [netlink/route](docs/netlink-route.md) | Inspecting and configuring interfaces, addresses, multipath routes, nexthop objects, neighbors, and policy rules | [iproute2 routing commands](https://github.com/iproute2/iproute2/blob/main/ip/iproute.c) |
-| [namespace](docs/namespace.md) | Inspecting or entering isolated Linux resource views | [runc namespaces](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
-| [cgroup](docs/cgroup.md) | Applying CPU, memory, task, and block I/O limits and placing workloads in a delegated v2 hierarchy | [systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) |
-| [sched](docs/sched.md) | Placing Linux worker threads on selected CPUs and setting CPU policy and block I/O priority | [util-linux taskset](https://github.com/util-linux/util-linux/blob/master/schedutils/taskset.c) |
-| [rlimit](docs/rlimit.md) | Inspecting and applying process resource limits before a worker starts its workload | [util-linux prlimit](https://github.com/util-linux/util-linux/blob/master/sys-utils/prlimit.c) |
-| [uring](docs/uring.md) | Queuing positional and vectored I/O and file sync in a storage worker | [liburing](https://github.com/axboe/liburing) |
 | [perf](docs/perf.md) | Counting and sampling CPU time, faults, and hardware events during a bounded workload | [Linux perf stat](https://github.com/torvalds/linux/blob/v7.0/tools/perf/Documentation/perf-stat.txt) |
-| [userfaultfd](docs/userfaultfd.md) | Supplying contents on demand for mapped application data | [Linux userspace paging](https://docs.kernel.org/admin-guide/mm/userfaultfd.html) |
-| [keyring](docs/keyring.md) | Storing kernel credentials in a private worker session | [Linux kernel key retention](https://docs.kernel.org/security/keys/core.html) |
-| [mqueue](docs/mqueue.md) | Dispatching urgent and routine work to processes through named priority queues | [POSIX priority queues on Linux](https://man7.org/linux/man-pages/man7/mq_overview.7.html) |
-| [sysvipc](docs/sysvipc.md) | Dispatching typed jobs, atomically reserving resources, and sharing mapped bytes across independent workers | [System V IPC on Linux](https://man7.org/linux/man-pages/man7/sysvipc.7.html) |
-| [capability](docs/capability.md) | Inspecting and reducing Linux thread privileges | [runc capability policy](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
-| [seccomp](docs/seccomp.md) | Restricting the syscalls a workload may invoke | [runc syscall filters](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
-| [landlock](docs/landlock.md) | Restricting filesystem access and TCP ports without a privileged helper | [Landrun sandboxing](https://landlock.io/integrations/) |
+| [pidfd](docs/pidfd.md) | Observing and signaling a stable process identity and duplicating open worker files | [systemd child monitoring](https://www.freedesktop.org/software/systemd/man/latest/sd_event_add_child.html) |
+| [process](docs/process.md) | Adopting and reaping orphaned workers as a supervisor or PID namespace init | [Tini subreaping](https://github.com/krallin/tini#subreaping) |
 | [procfs](docs/procfs.md) | Building process monitors and system statistics collectors | [htop process collection](https://github.com/htop-dev/htop/blob/main/linux/LinuxProcessTable.c) |
+| [rlimit](docs/rlimit.md) | Inspecting and applying process resource limits before a worker starts its workload | [util-linux prlimit](https://github.com/util-linux/util-linux/blob/master/sys-utils/prlimit.c) |
+| [sched](docs/sched.md) | Placing Linux worker threads on selected CPUs and setting CPU policy and block I/O priority | [util-linux taskset](https://github.com/util-linux/util-linux/blob/master/schedutils/taskset.c) |
+| [seccomp](docs/seccomp.md) | Restricting the syscalls a workload may invoke | [runc syscall filters](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
+| [socket](docs/socket.md) | Exchanging Unix messages, open files, and credentials | [systemd service notifications](https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html) |
 | [sysfs](docs/sysfs.md) | Inspecting block devices and network-interface attributes | [lsblk device discovery](https://github.com/util-linux/util-linux/blob/master/lsblk-cmd/lsblk.8.adoc) |
+| [sysvipc](docs/sysvipc.md) | Dispatching typed jobs, atomically reserving resources, and sharing mapped bytes across independent workers | [System V IPC on Linux](https://man7.org/linux/man-pages/man7/sysvipc.7.html) |
+| [timerfd](docs/timerfd.md) | Scheduling readiness events against an explicit Linux clock | [systemd event timers](https://github.com/systemd/systemd/blob/main/src/libsystemd/sd-event/sd-event.c) |
+| [uring](docs/uring.md) | Queuing positional and vectored I/O, segment allocation, and file sync in a storage worker | [liburing](https://github.com/axboe/liburing) |
+| [userfaultfd](docs/userfaultfd.md) | Supplying contents on demand for mapped application data | [Linux userspace paging](https://docs.kernel.org/admin-guide/mm/userfaultfd.html) |
+| [xattr](docs/xattr.md) | Preserving file metadata in backups and restores | [GNU tar extended attributes](https://www.gnu.org/software/tar/manual/html_node/Extended-File-Attributes.html) |
 
 ## 🚀 Setup
 
