@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/prometheus/procfs v0.23.0
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
