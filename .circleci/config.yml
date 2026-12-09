@@ -26,7 +26,7 @@ executors:
       image: ubuntu-2604:current
     environment:
       GO_LINUX_TEST_RUNNER_KERNEL: host
-      GO_LINUX_CI_IMAGE: &go-image alexfalkowski/go:5.28
+      GO_LINUX_CI_IMAGE: &go-image alexfalkowski/go:5.31
     resource_class: arm.medium
   managed-amd64:
     <<: *managed
@@ -37,7 +37,7 @@ executors:
     resource_class: arm.medium
   release:
     docker:
-      - image: alexfalkowski/release:8.60
+      - image: alexfalkowski/release:8.64
   alpine:
     docker:
       - image: alpine:latest
