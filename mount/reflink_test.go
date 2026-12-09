@@ -13,6 +13,69 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCloneSharesExtentsAndKeepsWritesPrivate(t *testing.T) {
+	path := test.XFSFilesystem(t)
+	if path == "" {
+		return
+	}
+
+	source, err := os.CreateTemp(path, "source-")
+	require.NoError(t, err)
+	test.Cleanup(t, source)
+	destination, err := os.CreateTemp(path, "clone-")
+	require.NoError(t, err)
+	test.Cleanup(t, destination)
+	block := test.FileAllocationBlockSize(t, source, test.BasicAllocation)
+	secondBlock := uint64(block) //nolint:gosec // statfs gives the positive block size of the fixture filesystem.
+	original := append(bytes.Repeat([]byte("a"), block), bytes.Repeat([]byte("b"), block)...)
+	_, err = source.Write(original)
+	require.NoError(t, err)
+	require.NoError(t, source.Sync())
+	const destinationOffset = 7
+	_, err = destination.Seek(destinationOffset, io.SeekStart)
+	require.NoError(t, err)
+
+	require.NoError(t, file.Clone(source, destination))
+
+	offset, err := source.Seek(0, io.SeekCurrent)
+	require.NoError(t, err)
+	require.EqualValues(t, len(original), offset)
+	offset, err = destination.Seek(0, io.SeekCurrent)
+	require.NoError(t, err)
+	require.EqualValues(t, destinationOffset, offset)
+	info, err := destination.Stat()
+	require.NoError(t, err)
+	require.EqualValues(t, len(original), info.Size())
+	require.Equal(t, original, test.ReadAt(t, destination, 0, len(original)))
+	for _, offset := range []uint64{0, secondBlock} {
+		extent := test.FileExtentAt(t, source, offset)
+		require.True(t, extent.Shared, "expected sharing at file offset %d", offset)
+		require.Equal(t, extent, test.FileExtentAt(t, destination, offset))
+	}
+
+	test.WriteAt(t, destination, 0, "z")
+	require.NoError(t, destination.Sync())
+
+	modified := bytes.Clone(original)
+	modified[0] = 'z'
+	require.Equal(t, modified, test.ReadAt(t, destination, 0, len(modified)))
+	require.Equal(t, original, test.ReadAt(t, source, 0, len(original)))
+
+	t.Run("preserve data beyond the source EOF", func(t *testing.T) {
+		longer, err := os.CreateTemp(path, "longer-")
+		require.NoError(t, err)
+		test.Cleanup(t, longer)
+		const tail = "existing tail"
+		tailOffset := int64(len(original))
+		test.WriteAt(t, longer, tailOffset, tail)
+
+		require.NoError(t, file.Clone(source, longer))
+
+		require.Equal(t, original, test.ReadAt(t, longer, 0, len(original)))
+		require.Equal(t, []byte(tail), test.ReadAt(t, longer, tailOffset, len(tail)))
+	})
+}
+
 func TestFallocateUnsharesOnlyTheSelectedReflinkedRange(t *testing.T) {
 	path := test.XFSFilesystem(t)
 	if path == "" {

@@ -1,6 +1,6 @@
 # 📁 file
 
-`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, linking and rename, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
+`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, linking and rename, reflink, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
 
 ## Good for
 
@@ -72,6 +72,20 @@ When managing an overlay's writable layer, use `Whiteout` to move an entry and c
 
 Each name is relative to its matching borrowed directory, or absolute with that anchor ignored. Both anchors must remain live for admission to the operation. Rename has ordinary Linux path resolution and does not confine untrusted names. The library does not emulate modes with existence checks or multiple renames. Filesystem support failures and cross-mount errors retain errno. Entry replacement/exchange is atomic, but later lookups are separate operations; success does not promise crash durability or synchronize storage.
 
+## Copy-on-write working copies
+
+Open `source` for reading and create an empty `workingCopy` for writing without append mode. Use regular files on the same reflink-capable filesystem.
+
+```go
+if err := file.Clone(source, workingCopy); err != nil {
+    return err
+}
+```
+
+`Clone` shares file data from byte zero. Subsequent writes to shared blocks affect only the file being written. Both handles remain open and retain their offsets. A successful clone leaves existing destination data past the cloned range in place. Linux can reject cloning into a larger destination with EINVAL when the source ends in a partial filesystem block. [Linux FICLONE manual](https://man7.org/linux/man-pages/man2/FICLONERANGE.2const.html) · [Linux remap implementation](https://github.com/torvalds/linux/blob/v7.0/fs/remap_range.c)
+
+The caller handles metadata copying, cleanup, publication, and synchronization. Filesystem rejection and cross-device errors retain their errno so callers can decide whether to fall back to a byte copy.
+
 ## Allocation and ranges
 
 Reserve storage for a log segment before writing the first record. Size preservation keeps the logical end of the file at the last written record.
@@ -96,7 +110,7 @@ Pass a writable open file, a mode, and a byte offset and length. The [executable
 
 Offsets must be nonnegative and lengths positive. Invalid inputs match `os.ErrInvalid`. A range end outside the signed 64-bit range returns EFBIG. The filesystem checks alignment and can reject a mode with EOPNOTSUPP. Collapse and insert commonly require both offset and length to be aligned to the filesystem's block size. KeepSize is required for hole punching and cannot be combined with collapse or insert.
 
-Use `UnshareRange|KeepSize` before overwriting a range in a reflinked working copy when the logical file size must stay fixed. The filesystem determines the allocation granularity. An unaligned range can affect extent sharing at its boundary blocks while preserving their contents. The [working-copy example](../file/example_test.go) treats the reservation as optional. See [mount verification](verification.md#mount-verification) for the test on real reflinked files.
+Use `UnshareRange|KeepSize` before overwriting a range in a [reflinked working copy](#copy-on-write-working-copies) when the logical file size must stay fixed. The filesystem determines the allocation granularity. An unaligned range can affect extent sharing at its boundary blocks while preserving their contents. The [allocation example](../file/example_test.go) treats the reservation as optional. See [mount verification](verification.md#mount-verification) for the test on real reflinked files.
 
 Use `WriteZeroes` to prepare a new or reusable database segment for in-place overwrites. On Linux 7.0, ext4 requires backing storage that advertises write zeroes with unmap and returns EOPNOTSUPP when that capability is absent. Ext4 also supports partial edge blocks and preserves bytes outside the requested range. The [database segment example](../file/example_test.go) treats preparation as optional. [Linux 7.0 ext4 implementation](https://github.com/torvalds/linux/blob/v7.0/fs/ext4/extents.c)
 
@@ -155,12 +169,12 @@ Ordinary creation, I/O, logical resizing, and `File.Sync` use standard Go operat
 
 The allocation API accepts the modes in the table. `sync_file_range` is outside the current surface. [Linux 7.0 allocation definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/falloc.h)
 
-Statx accepts the named field masks above, including individual basic bits. Reflink creation, extent inspection, and device control are outside this surface. [Linux 7.0 statx definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/stat.h)
+Statx accepts the named field masks above, including individual basic bits. `Clone` supports whole-file reflinks. Range cloning, extent inspection, and device control are outside the current surface. [Linux 7.0 statx definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/stat.h)
 
 ## Ownership, errors, and verification
 
 Every input is borrowed for one call and stays caller-owned on success and failure. Descriptor references are pinned internally against concurrent Close; operations either use the original open description or fail with `os.ErrClosed`. File status flags and offsets are preserved. Separate calls are safe concurrently, while logical sequences require caller coordination. No context or syscall-deadline API is promised.
 
-Options rejected by Go validation match `os.ErrInvalid` before file access. Nil files match `os.ErrInvalid`, and closed files match `os.ErrClosed`. Kernel failures such as EEXIST, ELOOP, EXDEV, EAGAIN, EACCES, and ENOTDIR retain identity through `errors.Is`. `Link` and `Rename` use `*os.LinkError` to report the source and destination when available. Other operations use `*os.PathError`. A failed `Open` returns nil with nothing for the caller to clean up.
+Options rejected by Go validation match `os.ErrInvalid` before file access. Nil files match `os.ErrInvalid`, and closed files match `os.ErrClosed`. Kernel failures such as EEXIST, ELOOP, EXDEV, EAGAIN, EACCES, and ENOTDIR retain identity through `errors.Is`. `Link`, `Rename`, and `Clone` use `*os.LinkError`. Other operations use `*os.PathError`. A failed `Open` returns nil with nothing for the caller to clean up.
 
 Run `package=file make specs` for the real-kernel race/coverage suite. The [verification guide](verification.md#file-verification) describes temporary filesystem prerequisites and the isolated metadata scenario. The [design note](agents/accepted-design/file.md) explains API tradeoffs.

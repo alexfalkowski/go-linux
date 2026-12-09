@@ -7,8 +7,9 @@
 // and synchronous opening. Link publishes an unnamed temporary file.
 // Stat and StatAt query statx validity masks, birth time, attributes, mount and
 // subvolume identity, direct-I/O alignment, and atomic-write limits. Rename
-// exposes renameat2 replacement, exchange, and whiteout modes. Fallocate reserves
-// storage and changes file ranges. Fadvise and Readahead guide kernel caching. Fdatasync
+// exposes renameat2 replacement, exchange, and whiteout modes. Clone creates
+// whole-file reflinks. Fallocate reserves storage and changes file ranges.
+// Fadvise and Readahead guide kernel caching. Fdatasync
 // synchronizes file data, SyncFS synchronizes the containing filesystem, and
 // Flock applies whole-file advisory locks. SetRecordLock, WaitRecordLock, and
 // QueryRecordLock operate on POSIX or open-file-description byte-range locks.
