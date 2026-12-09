@@ -25,27 +25,18 @@ func ABI() (int, error) {
 
 // New creates an owned, atomically close-on-exec ruleset using
 // landlock_create_ruleset(2). It does not change thread restrictions. Invalid
-// Config matches os.ErrInvalid before ABI discovery; unavailable named rights
-// match EOPNOTSUPP. No rights are silently removed. Failure returns nil and
-// retains no descriptor. The caller must Close a successful result.
+// Config matches os.ErrInvalid. All requested rights are passed to Linux,
+// and kernel errors preserve errno. Failure returns nil and retains no
+// descriptor. The caller must Close a successful result.
 func New(config Config) (*Ruleset, error) {
 	if !config.valid() {
 		return nil, os.NewSyscallError("landlock_create_ruleset", os.ErrInvalid)
 	}
 
-	version, err := ABI()
-	if err != nil {
-		return nil, err
-	}
-	if version < config.minimumABI() {
-		return nil, os.NewSyscallError("landlock_create_ruleset", unix.EOPNOTSUPP)
-	}
-
 	attr := unix.LandlockRulesetAttr{
 		Handled_access_fs: uint64(config.HandledFS), Handled_access_net: uint64(config.HandledNet), Scoped: uint64(config.Scoped),
 	}
-	// The maintained binding includes newer quiet fields. Pass only the ABI 6
-	// prefix; its three uint64 fields also accept zero extension on older ABIs.
+	// Pass the three-field prefix containing the handled masks and scopes.
 	size := unsafe.Offsetof(attr.Quiet_access_fs)
 
 	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0)
@@ -53,7 +44,7 @@ func New(config Config) (*Ruleset, error) {
 		return nil, os.NewSyscallError("landlock_create_ruleset", errno)
 	}
 
-	return &Ruleset{file: os.NewFile(fd, "landlock"), config: config, abi: version}, nil
+	return &Ruleset{file: os.NewFile(fd, "landlock"), config: config}, nil
 }
 
 // Ruleset owns a kernel ruleset and implements io.Closer. Do not copy it after
@@ -63,7 +54,6 @@ func New(config Config) (*Ruleset, error) {
 type Ruleset struct {
 	file   *os.File
 	config Config
-	abi    int
 	mu     sync.Mutex
 }
 

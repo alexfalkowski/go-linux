@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package xattr reads and modifies Linux extended attributes on standard files
-// and directory-relative paths using the Linux 7.0 baseline at-style calls.
+// and directory-relative paths using Linux at-style calls.
 // Filesystem support, namespace permissions, and security policy remain visible
 // as errno errors; no fallback or attribute-namespace translation is performed.
 //

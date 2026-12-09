@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Check that each named test passed in the current verification report.
+
+set -eo pipefail
+
+if [[ $# -ne 2 || -z $1 || $1 == */ ]]; then
+  printf 'usage: make check-specs package=<path> tests="TestOne TestTwo"\n' >&2
+  exit 2
+fi
+
+read -r -a tests <<< "$2"
+if [[ ${#tests[@]} -eq 0 ]]; then
+  printf 'check-specs requires at least one test name\n' >&2
+  exit 2
+fi
+
+readonly package=$1 report=test/reports/specs.json
+if [[ ! -s $report ]]; then
+  printf 'Missing test events in %s. Run verification first.\n' "$report" >&2
+  exit 1
+fi
+
+result=0
+for test in "${tests[@]}"; do
+  failures=$(jq -rs --arg package "$package" --arg test "$test" '
+    reduce (
+      .[] | select(.Package == $package and (.Test | type == "string"))
+      | select(.Test == $test or (.Test | startswith($test + "/")))
+      | select(.Action == "pass" or .Action == "fail" or .Action == "skip")
+    ) as $event ({}; .[$event.Test] = $event.Action)
+    | if has($test) then
+        to_entries | map(select(.value != "pass") | "\(.key): \(.value)") | join(", ")
+      else
+        "\($test): missing"
+      end
+  ' "$report")
+  if [[ -n $failures ]]; then
+    printf '%s %s (expected pass)\n' "$package" "$failures" >&2
+    result=1
+  fi
+done
+exit "$result"

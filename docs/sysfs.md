@@ -1,6 +1,6 @@
 # 🔍 Sysfs usage
 
-Package `sysfs` provides read-only block-device and network-interface observations from an explicit sysfs root. It uses private Prometheus sysfs discovery behind a project-owned API, following the [procfs wrapper](procfs.md). The module targets Linux 7.0+ and the Go version in `go.mod`.
+Package `sysfs` provides read-only block-device and network-interface observations from an explicit sysfs root. It uses private Prometheus sysfs discovery behind a project-owned API, following the [procfs wrapper](procfs.md). The module targets the [supported Linux kernel](support.md) and the Go version in `go.mod`.
 
 ## Good for
 

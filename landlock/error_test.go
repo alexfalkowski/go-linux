@@ -53,7 +53,7 @@ func TestABIDiscoveryPreservesPolicyDenial(t *testing.T) {
 	require.Nil(t, ruleset)
 }
 
-func TestCreationFailureAfterDiscoveryReturnsNoOwner(t *testing.T) {
+func TestDeniedCreationLeavesNoDescriptor(t *testing.T) {
 	test.LandlockAvailable(t, 8)
 	if !test.LandlockProcess(t) {
 		return

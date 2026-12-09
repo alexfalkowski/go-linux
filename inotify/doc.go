@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package inotify provides Linux file and directory notifications.
-// It requires Linux 7.0 or later and permitted inotify and polling operations.
+// It requires permitted inotify and polling operations.
 //
 // New creates an owned Watcher. AddWatch selects inode events and returns a
 // WatchID local to that watcher. Events yields individual events for range

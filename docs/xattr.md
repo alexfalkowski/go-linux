@@ -1,6 +1,6 @@
 # 🏷️ xattr
 
-`github.com/alexfalkowski/go-linux/v7/xattr` reads, sets, lists, and removes Linux extended attributes while borrowing standard `*os.File` handles. It uses the at-style attribute calls present in the Linux 7.0 baseline. The filesystem, attribute namespace, permissions, and security policy still determine which operations succeed.
+`github.com/alexfalkowski/go-linux/v7/xattr` reads, sets, lists, and removes Linux extended attributes while borrowing standard `*os.File` handles. It uses the kernel's at-style attribute calls. The filesystem, attribute namespace, permissions, and security policy determine which operations succeed.
 
 ## Good for
 

@@ -3,12 +3,9 @@
 
 set -eo pipefail
 
-for test in \
-  TestDmemConfiguredLimitRoundTrips \
-  TestDmemConfiguredProtectionSettingsAreIndependent \
-  TestDmemAncestorLimitRefusesAndAccountsForCharges; do
-  if ! jq -es --arg test "$test" 'any(.[]; .Test == $test and .Action == "pass")' test/reports/specs.json; then
-    printf 'Missing passing test: %s\n' "$test" >&2
-    exit 1
-  fi
-done
+tests=(
+  TestDmemConfiguredLimitRoundTrips
+  TestDmemConfiguredProtectionSettingsAreIndependent
+  TestDmemAncestorLimitRefusesAndAccountsForCharges
+)
+exec make check-specs package=cgroup "tests=${tests[*]}"

@@ -72,7 +72,7 @@ func NetworkNamespace(t *testing.T) bool {
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
 	if options.Profile != "namespaces" {
-		t.Skip("network integration requires profile=namespaces; add required=true to require its prerequisites")
+		t.Skip("network integration requires profile=namespaces")
 	}
 	before, err := os.Readlink("/proc/self/ns/net")
 	require.NoError(t, err)
@@ -118,7 +118,7 @@ func NamespaceProcess(t *testing.T) bool {
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
 	if options.Profile != "namespaces" {
-		t.Skip("namespace transitions require profile=namespaces; add required=true to require prerequisites")
+		t.Skip("namespace transitions require profile=namespaces")
 	}
 
 	ctx, command := Command(t, t.Name(), "-test.v", "--", marker)
@@ -187,7 +187,7 @@ func mountNamespace(t *testing.T, mode mountNamespaceMode) bool {
 	require.NoError(t, err)
 
 	if options.Profile != "namespaces" {
-		t.Skip("mount integration requires profile=namespaces; add required=true to require its prerequisites")
+		t.Skip("mount integration requires profile=namespaces")
 	}
 
 	before, err := os.Readlink("/proc/self/ns/mnt")

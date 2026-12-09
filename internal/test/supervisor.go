@@ -74,7 +74,7 @@ func PIDNamespaceInit(t *testing.T) bool {
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
 	if options.Profile != "namespaces" {
-		t.Skip("PID namespace supervision requires profile=namespaces; add required=true to require its prerequisites")
+		t.Skip("PID namespace supervision requires profile=namespaces")
 	}
 
 	ctx, command := Command(t, t.Name(), "--", namespaceInit)

@@ -33,7 +33,7 @@ run_verification_container() {
   done
   shift
 
-  docker run --quiet --rm --user root \
+  docker run --quiet --rm --user root --env GO_LINUX_TEST_RUNNER_KERNEL \
     "${docker_options[@]}" \
     --mount "type=bind,src=$PWD,dst=/home/circleci/go-linux" \
     --workdir /home/circleci/go-linux \
@@ -97,7 +97,7 @@ with_cgroup_dmem_fixture() (
 # Run inside the launcher's private cgroup namespace to keep the delegation
 # isolated. The runner leaf keeps both domain parents free of internal tasks.
 verify_cgroup_delegation() {
-  local arch=$1 kernel=$2 io_device=$3 rdma_rxe=$4 dmem_fixture=$5
+  local arch=$1 io_device=$2 rdma_rxe=$3 dmem_fixture=$4
   local cgroup_root=/sys/fs/cgroup
   local runner=$cgroup_root/runner delegation=$cgroup_root/delegation
   local controller_updates=(+cpu +cpuset +dmem +hugetlb +io +memory +misc +pids)
@@ -138,7 +138,7 @@ verify_cgroup_delegation() {
   fi
 
   prepare_verification_checkout
-  exec make verify-cgroup delegation="$delegation" arch="$arch" kernel="$kernel" io-device="$io_device" rdma-device="$rdma_device" dmem-fixture="$dmem_fixture"
+  exec make verify-cgroup delegation="$delegation" arch="$arch" io-device="$io_device" rdma-device="$rdma_device" dmem-fixture="$dmem_fixture"
 }
 
 # Register Soft-RoCE on an isolated veth pair. Network namespace teardown
@@ -198,7 +198,7 @@ run_nonroot_container() {
   done
   shift
 
-  docker run --quiet --rm --init --user root \
+  docker run --quiet --rm --init --user root --env GO_LINUX_TEST_RUNNER_KERNEL \
     --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
     --cap-add SETUID --cap-add SETGID --cap-add SETPCAP --cap-add KILL \
     --security-opt no-new-privileges \

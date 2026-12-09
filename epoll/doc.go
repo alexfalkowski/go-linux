@@ -1,9 +1,8 @@
 //go:build linux
 
 // Package epoll provides explicit Linux readiness sets for standard files and
-// typed facility registrations.
-// It requires Linux 7.0 or later and permitted epoll, eventfd, and descriptor
-// duplication operations; ordinary use needs no extra capabilities.
+// typed facility registrations. It requires permitted epoll, eventfd, and
+// descriptor duplication operations. Ordinary use needs no extra capabilities.
 //
 // New creates a Poller. Poller.Add borrows an os.File and returns an owned
 // Registration with an independent descriptor lifetime. Wait returns readiness

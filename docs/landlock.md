@@ -1,6 +1,6 @@
 # 🔒 landlock
 
-`github.com/alexfalkowski/go-linux/v7/landlock` builds and applies Linux access rulesets. The package targets Linux 7.0+ with Landlock enabled and permitted by existing security policy. It exposes [Landlock's filesystem, port, and IPC mechanisms](https://docs.kernel.org/7.0/userspace-api/landlock.html), without providing a complete sandbox or container runtime.
+`github.com/alexfalkowski/go-linux/v7/landlock` builds and applies Linux access rulesets. The package targets the [supported Linux kernel](support.md) with Landlock enabled and permitted by existing security policy. It exposes [Landlock's filesystem, port, and IPC mechanisms](https://docs.kernel.org/userspace-api/landlock.html), without providing a complete sandbox or container runtime.
 
 ## Good for
 
@@ -8,7 +8,7 @@ Good for restricting a workload's filesystem access and TCP ports without requir
 
 ## Discover and build a policy
 
-`ABI()` queries the running kernel without acquiring a resource or changing policy. Linux 7.0 implements ABI 8. ENOSYS means the syscall is absent; EOPNOTSUPP means Landlock is disabled. Existing seccomp/LSM policy can deny the query separately. Do not convert every error into an unsupported-feature result.
+`ABI()` queries the running kernel without acquiring a resource or changing policy. ENOSYS means the syscall is absent; EOPNOTSUPP means Landlock is disabled. Existing seccomp/LSM policy can deny the query separately. Do not convert every error into an unsupported-feature result.
 
 `New(Config)` creates an owned close-on-exec `*Ruleset`. Handled access rights are denied by default, then individual rules allow access to selected objects. Unhandled rights stay unaffected, with one historical exception: cross-directory linking/renaming requires explicit `Refer` handling and allowance. Zero Config is invalid; filesystem-only, network-only, and scope-only configurations are valid. No constructor or Add method restricts the caller.
 
@@ -52,7 +52,7 @@ if err := ruleset.Restrict(options); err != nil {
 // Continue policy-compatible work in this child.
 ```
 
-This snippet also imports `runtime`. `AllThreads` uses kernel TSYNC, available in baseline ABI 8. The kernel atomically applies the calling thread's resulting Landlock domain and logging configuration to all threads in its process. It also propagates no-new-privileges if set on the caller. There is no thread enumeration, runtime-private integration, or fallback to local enforcement.
+This snippet also imports `runtime`. `AllThreads` uses kernel TSYNC. The kernel atomically applies the calling thread's resulting Landlock domain and logging configuration to all threads in its process. It also propagates no-new-privileges if set on the caller. There is no thread enumeration, runtime-private integration, or fallback to local enforcement.
 
 **Coordinate sibling policies before TSYNC.** The kernel replaces divergent sibling Landlock domains with the caller's resulting domain; it does not intersect each sibling's existing policy with the new ruleset. Apply from the intended authoritative domain. Repeated applications on the calling thread still stack with that caller's existing restrictions and cannot relax them. Concurrent methods on one Ruleset serialize, but methods on different owners and application-wide policy transitions need caller coordination.
 
@@ -60,7 +60,7 @@ This snippet also imports `runtime`. `AllThreads` uses kernel TSYNC, available i
 
 Descendants inherit the creating thread's policy across process creation and exec. Use ordinary `os/exec` synchronously on the locked goroutine when inheritance depends on that thread. Existing separate processes do not acquire a later policy, including with AllThreads. The package has no raw fork or process-start hook. Any restriction can prevent runtime I/O or other application progress, so successful kernel application alone does not establish that a policy is usable by the whole program.
 
-`Privileges: landlock.SetNoNewPrivileges` requests that Restrict set the irreversible PR_SET_NO_NEW_PRIVS bit before enforcement. It remains set if restriction fails. The default preserves the current state and requires the bit already set or effective CAP_SYS_ADMIN in the caller's user namespace. Invalid inputs, closed owners, and unsupported ABI options fail before attempting this transition. No operation clears the bit, retries failed enforcement, or promises rollback.
+`Privileges: landlock.SetNoNewPrivileges` requests that Restrict set the irreversible PR_SET_NO_NEW_PRIVS bit before enforcement. Restrict checks the Go options and the ruleset's lifetime before setting the bit. Once set, it remains set even if Linux rejects a restriction flag or denies enforcement. The default preserves the current state and requires the bit already set or effective CAP_SYS_ADMIN in the caller's user namespace.
 
 `Restrict` snapshots the current rules into a new domain. Adding further rules changes future applications rather than an already applied domain. Repeated applications stack with at most 16 layers, subject to inherited layers; exhaustion returns E2BIG. Closing a Ruleset releases its descriptor and never undoes an applied policy. Inputs borrowed for rules remain separately owned. Nil/zero owners match `os.ErrInvalid`; valid operations after close and repeated close match `os.ErrClosed`. Do not copy a Ruleset after first use.
 
@@ -76,16 +76,16 @@ Descendants inherit the creating thread's policy across process creation and exe
 | Domain-local IPC | `Scoped: AbstractUnixSocket`, `Signal` | 6 |
 | Audit configuration | `LogSameExecOff`, `LogNewExecOn`, `LogSubdomainsOff` | 7 |
 | All-thread synchronization | `AllThreads` | 8; Linux 7.0 |
-| Pathname Unix socket resolution outside the domain | `ResolveUnix` | 9; Linux 7.1, optional |
-| UDP ports | `BindUDP`, `ConnectSendUDP` | 10; Linux 7.2, optional |
+| Pathname Unix socket resolution outside the domain | `ResolveUnix` | 9; Linux 7.1 |
+| UDP ports | `BindUDP`, `ConnectSendUDP` | 10; Linux 7.2 |
 
-Newer rights are explicit and never inferred from a general "all" mask. New rejects known rights unavailable in the discovered ABI with EOPNOTSUPP and returns no owner. Unknown bits and empty/out-of-policy rule masks match `os.ErrInvalid`. A caller may deliberately choose a smaller policy after discovery; the package never discards requested restrictions. [Linux 7.1](https://github.com/torvalds/linux/blob/v7.1/include/uapi/linux/landlock.h) and [7.2 UAPI](https://github.com/torvalds/linux/blob/v7.2/include/uapi/linux/landlock.h) define the optional extensions. Newer quiet-rule and permission-category interfaces and errata discovery are outside this package.
+Select each right explicitly in the configuration. Linux receives all selected rights and rejects any that it cannot apply. Unknown bits and empty or out-of-policy rule masks match `os.ErrInvalid`. The package returns kernel errors with their original errno. See the [Linux 7.3 UAPI](https://github.com/torvalds/linux/blob/v7.3/include/uapi/linux/landlock.h) for the native rights and scopes.
 
 Filesystem restrictions do not revoke already-open file access. Truncation/device-ioctl authority associated with an open file is established when it is opened. Read/write handling does not restrict metadata operations such as stat, chmod, or xattrs; mount topology and ptrace have additional kernel domain restrictions. Refer grants still obey Linux's source/destination and no-privilege-gain rules, including possible EXDEV. This interface does not implement a general syscall sandbox.
 
-Port rules use host-order `uint16` values, apply to all IP addresses and IPv4/IPv6, and have no address filtering. Port zero allows requesting ephemeral binding, not every explicit port. BindTCP does not restrict automatic client port assignment. With optional UDP binding and sending both handled, automatic ephemeral assignment requires BindUDP on zero or an already-bound socket. TCP rights do not cover UDP; no network restriction is implied when HandledNet is zero.
+Port rules use host-order `uint16` values, apply to all IP addresses and IPv4/IPv6, and have no address filtering. Port zero allows requesting ephemeral binding, not every explicit port. BindTCP does not restrict automatic client port assignment. With UDP binding and sending both handled, automatic ephemeral assignment requires BindUDP on zero or an already-bound socket. TCP rights do not cover UDP; no network restriction is implied when HandledNet is zero.
 
-Scopes have no exception rules. AbstractUnixSocket restricts connections to abstract servers outside the domain; pathname sockets are independent. Signal restricts signaling processes outside the domain, with a same-thread-group exception. Optional ResolveUnix restricts pathname Unix connect and explicit-address sends to servers outside the domain; servers created in the same domain remain accessible. These mechanisms do not revoke existing connections or isolate every IPC mechanism.
+Scopes have no exception rules. AbstractUnixSocket restricts connections to abstract servers outside the domain; pathname sockets are independent. Signal restricts signaling processes outside the domain, with a same-thread-group exception. ResolveUnix restricts pathname Unix connect and explicit-address sends to servers outside the domain; servers created in the same domain remain accessible. These mechanisms do not revoke existing connections or isolate every IPC mechanism.
 
 Log flags preserve Linux defaults when zero. Audit delivery depends on host configuration; acceptance of flags does not guarantee records. Kernel errors preserve errno through `os.SyscallError`; path lookup errors also retain `os.PathError`. Inspect with `errors.Is`/`errors.As`, preserving policy denials, disabled-facility errors, resource exhaustion, and failed application as distinct outcomes.
 

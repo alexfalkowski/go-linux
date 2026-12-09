@@ -10,12 +10,12 @@ export PATH=/bin
 /bin/busybox mount -t devtmpfs devtmpfs /dev
 
 read -r GO_LINUX_TEST_ARCH < /arch
-export GO_LINUX_TEST_ARCH GO_LINUX_TEST_REQUIRED=true
+export GO_LINUX_TEST_ARCH GO_LINUX_TEST_REQUIRED=true GO_LINUX_TEST_RUNNER_KERNEL=pinned
 read -r suite < /suite
 read -r tests < /test-pattern
 case "$suite" in
   hugetlb)
-    export GO_LINUX_TEST_KERNEL=7.0 GO_LINUX_TEST_PROFILE=cgroup
+    export GO_LINUX_TEST_PROFILE=cgroup
     export GO_LINUX_TEST_CGROUP=/sys/fs/cgroup/hugetlb-test GO_LINUX_TEST_CGROUP_HUGETLB_POOL=true
     /bin/busybox mount -t cgroup2 none /sys/fs/cgroup
     controllers='+cpu +memory +pids +hugetlb'
@@ -24,7 +24,7 @@ case "$suite" in
     printf '%s\n' "$controllers" > "$GO_LINUX_TEST_CGROUP/cgroup.subtree_control"
     ;;
   landlock)
-    export GO_LINUX_TEST_KERNEL=newer GO_LINUX_TEST_PROFILE=rootless
+    export GO_LINUX_TEST_PROFILE=rootless
     /bin/busybox ip link set lo up
     ;;
 esac

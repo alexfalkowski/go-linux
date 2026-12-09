@@ -21,4 +21,4 @@ printf 'executor=machine container=%s arch=%s capability=PERFMON\n' "$1" "$2"
 # runners can use that capability without changing perf_event_paranoid.
 run_verification_container "$1" --cap-drop ALL --cap-add PERFMON --cap-add DAC_OVERRIDE \
   --security-opt no-new-privileges \
-  -- verify_facility perf "$2" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
+  -- verify_facility perf "$2"

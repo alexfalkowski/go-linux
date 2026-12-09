@@ -1,6 +1,6 @@
 # 🔔 eventfd
 
-`github.com/alexfalkowski/go-linux/v7/eventfd` creates Linux event counters for descriptor-based notifications. It requires Linux 7.0+, the Go version in `go.mod`, and permitted `eventfd2` and polling operations. Ordinary use needs no extra capabilities. Use Go channels or synchronization primitives when no kernel descriptor is needed.
+`github.com/alexfalkowski/go-linux/v7/eventfd` creates Linux event counters for descriptor-based notifications. It requires the [supported Linux kernel](support.md), the Go version in `go.mod`, and permitted `eventfd2` and polling operations. Ordinary use needs no extra capabilities. Use Go channels or synchronization primitives when no kernel descriptor is needed.
 
 The [verification guide](verification.md) describes runner requirements and verified environments; [verification limits](verification-limits.md) records missing execution evidence.
 

@@ -24,4 +24,4 @@ printf 'executor=machine container=%s arch=%s capability=SYS_NICE\n' "$sched_ima
 # DAC_OVERRIDE permits dependency setup and report writes in the bind mount.
 run_verification_container "$sched_image" --cap-drop ALL --cap-add SYS_NICE --cap-add DAC_OVERRIDE \
   --security-opt no-new-privileges \
-  -- verify_facility sched "$sched_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
+  -- verify_facility sched "$sched_arch"

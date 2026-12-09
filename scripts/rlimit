@@ -24,4 +24,4 @@ printf 'executor=machine container=%s arch=%s capability=SYS_RESOURCE\n' "$rlimi
 # DAC_OVERRIDE permits dependency setup and report writes in the bind mount.
 run_verification_container "$rlimit_image" --cap-drop ALL --cap-add SYS_RESOURCE --cap-add DAC_OVERRIDE \
   --security-opt no-new-privileges \
-  -- verify_facility rlimit "$rlimit_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
+  -- verify_facility rlimit "$rlimit_arch"

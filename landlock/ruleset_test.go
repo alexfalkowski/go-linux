@@ -54,27 +54,15 @@ func TestNewAcceptsIndependentPolicyClasses(t *testing.T) {
 	}
 }
 
-func TestNewPreservesOptionalRights(t *testing.T) {
-	version := test.LandlockAvailable(t, 8)
-	for _, scenario := range []struct {
-		name    string
-		minimum int
-		config  landlock.Config
-	}{
-		{"pathname Unix", 9, landlock.Config{HandledFS: landlock.ResolveUnix}},
-		{"UDP", 10, landlock.Config{HandledNet: landlock.BindUDP | landlock.ConnectSendUDP}},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			ruleset, err := landlock.New(scenario.config)
-			if version < scenario.minimum {
-				require.ErrorIs(t, err, test.ErrNotSupported)
-				require.Nil(t, ruleset, "unsupported restrictions cannot become an empty policy")
-				return
-			}
-			require.NoError(t, err)
-			require.NoError(t, ruleset.Close())
-		})
-	}
+func TestNewAcceptsPathnameAndUDPRights(t *testing.T) {
+	test.LandlockAvailable(t, 10)
+
+	ruleset, err := landlock.New(landlock.Config{
+		HandledFS:  landlock.ResolveUnix,
+		HandledNet: landlock.BindUDP | landlock.ConnectSendUDP,
+	})
+	require.NoError(t, err)
+	require.NoError(t, ruleset.Close())
 }
 
 func TestRulesetOwnsOneCloseOnExecDescriptor(t *testing.T) {

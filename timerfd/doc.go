@@ -1,8 +1,8 @@
 //go:build linux
 
 // Package timerfd provides Linux descriptor timers with expiration counts,
-// Go polling, and read deadlines. It requires Linux 7.0 or later and permitted
-// timerfd, clock_gettime, and polling operations.
+// Go polling, and read deadlines. It requires permitted timerfd,
+// clock_gettime, and polling operations.
 //
 // New creates an owned, disarmed Timer for Monotonic, Realtime, or Boottime.
 // SetAfter arms relatively; SetAt uses a tagged Instant from the same Linux

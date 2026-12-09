@@ -5,19 +5,16 @@ set -eo pipefail
 
 readonly suite=$1 arch=$2 accelerator=$3
 
-# Ubuntu's generic kernel has the required virtio drivers built in on both architectures.
-readonly archive=https://snapshot.ubuntu.com/ubuntu/20261208T180000Z
+readonly kernel_archive=https://kernel.ubuntu.com/mainline
 case "$arch" in
   amd64)
     qemu=qemu-system-x86_64 machine=q35 console=ttyS0
-    landlock_sha=5ef37a731436203e6ce2b38037d70eb43fa4b11b5fa4f07d75d66b7bc530d4a1
-    hugetlb_sha=2dbea377706d1344c0bd9e98d094356e9698311bdc4d7b0aa457b42417e7d109
+    busybox_archive=https://archive.ubuntu.com/ubuntu
     busybox_sha=fd605342f62268753076aa7d9321ff098b36ba53e47434145a9aedc28fd141a4
     ;;
   arm64)
     qemu=qemu-system-aarch64 machine=virt console=ttyAMA0
-    landlock_sha=b9ced2d15baae2be8fe6b048bec0aced6ec195b9bc70004005fd9a7fdf03f738
-    hugetlb_sha=6cea331de133a1e75a4022b97d0d23298d7b1a0e0ce44fd79f7d78c1a83fcab0
+    busybox_archive=https://ports.ubuntu.com/ubuntu-ports
     busybox_sha=fcf50794faf920455895d7ef103d1c54b9ebf7f18d2e52982dbf3903b7769592
     ;;
   *)
@@ -29,13 +26,13 @@ esac
 case "$suite" in
   hugetlb)
     package_dir=cgroup
-    kernel_version=7.0.0-48 revision=48 kernel_sha=$hugetlb_sha boot_args=hugepages=4
+    boot_args=hugepages=4
     tests=(TestHugeTLBReservationAndFaultAccounting)
     ;;
   landlock)
     package_dir=landlock
-    kernel_version=7.3.0-15 revision=15 kernel_sha=$landlock_sha boot_args=lsm=landlock
-    tests=(TestResolveUnixOptionalRightAllowsSelectedPath TestUDPOptionalRightsEnforceDestinationPort)
+    boot_args=lsm=landlock
+    tests=(TestNewAcceptsPathnameAndUDPRights TestResolveUnixAllowsSelectedPath TestUDPRightsEnforceDestinationPort)
     ;;
   *) printf 'suite must be hugetlb or landlock\n' >&2; exit 2 ;;
 esac
@@ -48,7 +45,7 @@ esac
 
 tools=("$qemu" cpio curl dpkg-deb go gotestsum timeout jq)
 if [[ $arch == arm64 ]]; then
-  tools+=(objcopy zstd)
+  tools+=(zstd)
 fi
 for tool in "${tools[@]}"; do
   if ! command -v "$tool" >/dev/null; then
@@ -61,27 +58,31 @@ work=$(mktemp -d "/tmp/go-linux-$suite-vm.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 readonly root="$work/root"
 readonly reports=test/reports
+readonly pin=internal/testenv/kernel
+read -r kernel_version < "$pin"
+read -r kernel_sha kernel_path < <(awk -v arch="$arch" '$1 == arch { print $2, $3 }' "$pin")
 
 download_package() {
-  local package_path=$1 checksum=$2 filename=$3
+  local url=$1 checksum=$2 filename=$3
   curl --fail --silent --show-error --location --retry 3 --max-time 120 \
-    "$archive/pool/main/$package_path" -o "$work/$filename"
+    "$url" -o "$work/$filename"
   printf '%s  %s\n' "$checksum" "$work/$filename" | sha256sum --check --quiet
 }
 
-download_package "l/linux-signed/linux-image-$kernel_version-generic_$kernel_version.${revision}_$arch.deb" "$kernel_sha" kernel.deb
-download_package "b/busybox/busybox-static_1.37.0-7ubuntu1_$arch.deb" "$busybox_sha" busybox.deb
+download_package "$kernel_archive/$kernel_path" "$kernel_sha" kernel.deb
+download_package "$busybox_archive/pool/main/b/busybox/busybox-static_1.37.0-7ubuntu1_$arch.deb" "$busybox_sha" busybox.deb
 dpkg-deb -x "$work/kernel.deb" "$work/kernel"
 dpkg-deb -x "$work/busybox.deb" "$work/busybox"
 
-kernel="$work/kernel/boot/vmlinuz-$kernel_version-generic"
+kernel_package=${kernel_path##*/}
+kernel_package=${kernel_package#linux-image-unsigned-}
+kernel="$work/kernel/boot/vmlinuz-${kernel_package%%_*}"
 if [[ $arch == arm64 ]]; then
-  # The Ubuntu arm64 package wraps a zstd EFI zboot kernel in a UKI.
+  # Ubuntu Mainline publishes an EFI zboot image. QEMU needs its raw Image.
   # The zboot header stores the payload offset and size as little-endian u32s.
-  objcopy -O binary --only-section=.linux "$kernel" "$work/zboot.efi"
-  read -r offset size < <(od -An -tu4 --endian=little -j 8 -N 8 "$work/zboot.efi")
+  read -r offset size < <(od -An -tu4 --endian=little -j 8 -N 8 "$kernel")
+  dd if="$kernel" iflag=skip_bytes,count_bytes skip="$offset" count="$size" status=none | zstd -dc > "$work/Image"
   kernel="$work/Image"
-  dd if="$work/zboot.efi" iflag=skip_bytes,count_bytes skip="$offset" count="$size" status=none | zstd -dc > "$kernel"
 fi
 
 mkdir -p "$root"/{bin,dev,proc,sys,tmp}
@@ -141,10 +142,4 @@ if [[ ! -s $reports/environment.json || ! -s $reports/specs.xml ]] ||
   exit 1
 fi
 
-for test in "${tests[@]}"; do
-  if ! jq -es --arg package "$package" --arg test "$test" \
-    'any(.[]; .Package == $package and .Test == $test and .Action == "pass")' "$reports/specs.json" >/dev/null; then
-    printf 'Missing passing test: %s\n' "$test" >&2
-    exit 1
-  fi
-done
+bash scripts/ci/check-specs "$package" "${tests[*]}"

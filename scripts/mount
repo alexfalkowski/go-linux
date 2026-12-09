@@ -9,7 +9,7 @@ source "$(dirname "$0")/container.sh"
 mount_write_zeroes=${GO_LINUX_TEST_WRITE_ZEROES:-false}
 if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ||
   ( $mount_write_zeroes != true && $mount_write_zeroes != false ) ]]; then
-  printf 'usage: make verify-mount-container image=<tag> arch=<amd64|arm64> [kernel=7.0] [write-zeroes=true]\n' >&2
+  printf 'usage: make verify-mount-container image=<tag> arch=<amd64|arm64> [write-zeroes=true]\n' >&2
   exit 2
 fi
 
@@ -28,4 +28,4 @@ if [[ $mount_write_zeroes == true ]]; then
 fi
 
 run_privileged_container "$mount_image" mount "$mount_arch" \
-  "kernel=${GO_LINUX_TEST_KERNEL:-supported}" "write-zeroes=$mount_write_zeroes"
+  "write-zeroes=$mount_write_zeroes"

@@ -59,7 +59,7 @@ type Options struct {
 
 // Restrict applies this ruleset using landlock_restrict_self(2). Lock the
 // goroutine first and never unlock, including on failure. Options are validated
-// before owner lifetime; unsupported ABI options fail before PR_SET_NO_NEW_PRIVS.
+// before checking the ruleset's lifetime.
 // A closed ruleset cannot change privileges. Successful restriction is permanent
 // and survives Close and exec. Repeated calls stack domains (at most 16 layers).
 // Adding rules later affects future applications, not already applied domains.
@@ -79,12 +79,6 @@ func (ruleset *Ruleset) Restrict(options Options) error {
 	defer ruleset.mu.Unlock()
 
 	return ruleset.control("landlock_restrict_self", func(fd int) error {
-		unsupportedLog := options.Log != 0 && ruleset.abi < 7
-		unsupportedSync := options.Synchronization == AllThreads && ruleset.abi < 8
-		if unsupportedLog || unsupportedSync {
-			return unix.EOPNOTSUPP
-		}
-
 		if options.Privileges == SetNoNewPrivileges {
 			if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 				return os.NewSyscallError("prctl(PR_SET_NO_NEW_PRIVS)", err)

@@ -58,7 +58,7 @@ func TestTCPBindZeroAllowsEphemeralButNotExplicitPort(t *testing.T) {
 	require.Nil(t, listener)
 }
 
-func TestUDPOptionalRightsEnforceDestinationPort(t *testing.T) {
+func TestUDPRightsEnforceDestinationPort(t *testing.T) {
 	test.LandlockAvailable(t, 10)
 	if !test.LandlockProcess(t) {
 		return
@@ -106,7 +106,7 @@ func TestAbstractUnixScopeDeniesOutsideDomainAndAllowsInside(t *testing.T) {
 	require.Nil(t, connection)
 }
 
-func TestResolveUnixOptionalRightAllowsSelectedPath(t *testing.T) {
+func TestResolveUnixAllowsSelectedPath(t *testing.T) {
 	test.LandlockAvailable(t, 9)
 	if !test.LandlockProcess(t) {
 		return

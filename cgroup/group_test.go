@@ -10,6 +10,7 @@ import (
 
 	"github.com/alexfalkowski/go-linux/v7/cgroup"
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
 
@@ -76,88 +77,72 @@ func TestReadCurrentGroupCPUWeight(t *testing.T) {
 	group := test.CurrentCgroup(t)
 
 	_, err := group.CPUWeight()
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("controller file unavailable in the current group")
-	}
-	require.NoError(t, err)
+	requireCurrentController(t, err)
 }
 
 func TestReadCurrentGroupCPUMax(t *testing.T) {
 	group := test.CurrentCgroup(t)
 
 	_, err := group.CPUMax()
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("controller file unavailable in the current group")
-	}
-	require.NoError(t, err)
+	requireCurrentController(t, err)
 }
 
 func TestReadCurrentGroupMemoryHigh(t *testing.T) {
 	group := test.CurrentCgroup(t)
 
 	_, err := group.MemoryHigh()
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("controller file unavailable in the current group")
-	}
-	require.NoError(t, err)
+	requireCurrentController(t, err)
 }
 
 func TestReadCurrentGroupMemoryMax(t *testing.T) {
 	group := test.CurrentCgroup(t)
 
 	_, err := group.MemoryMax()
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("controller file unavailable in the current group")
-	}
-	require.NoError(t, err)
+	requireCurrentController(t, err)
 }
 
 func TestReadCurrentGroupMemoryCurrent(t *testing.T) {
 	group := test.CurrentCgroup(t)
 
 	_, err := group.MemoryCurrent()
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("controller file unavailable in the current group")
-	}
-	require.NoError(t, err)
+	requireCurrentController(t, err)
 }
 
 func TestReadCurrentGroupMemoryEvents(t *testing.T) {
 	group := test.CurrentCgroup(t)
 
 	_, err := group.MemoryEvents()
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("controller file unavailable in the current group")
-	}
-	require.NoError(t, err)
+	requireCurrentController(t, err)
 }
 
 func TestReadCurrentGroupPIDsMax(t *testing.T) {
 	group := test.CurrentCgroup(t)
 
 	_, err := group.PIDsMax()
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("controller file unavailable in the current group")
-	}
-	require.NoError(t, err)
+	requireCurrentController(t, err)
 }
 
 func TestReadCurrentGroupPIDsCurrent(t *testing.T) {
 	group := test.CurrentCgroup(t)
 
 	_, err := group.PIDsCurrent()
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("controller file unavailable in the current group")
-	}
-	require.NoError(t, err)
+	requireCurrentController(t, err)
 }
 
 func TestReadCurrentGroupPIDsEvents(t *testing.T) {
 	group := test.CurrentCgroup(t)
 
 	_, err := group.PIDsEvents()
+	requireCurrentController(t, err)
+}
+
+func requireCurrentController(t *testing.T, err error) {
+	t.Helper()
 	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("controller file unavailable in the current group")
+		options, optionsErr := testenv.FromEnvironment()
+		require.NoError(t, optionsErr)
+		require.False(t, options.Required(), "controller file unavailable in the current group: %v", err)
+		t.Skipf("controller file unavailable in the current group: %v", err)
 	}
 	require.NoError(t, err)
 }

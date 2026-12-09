@@ -56,9 +56,10 @@ links to go-linux decisions by area.
   environments. See [support](docs/support.md) for supported platforms and
   [verification limits](docs/verification-limits.md) for missing runtime
   evidence. Keep detailed results in CI reports.
-- Scope tests with `make specs package=<path>`. Use `profile=namespaces` for
-  optional namespace coverage and add `required=true` to fail if selected
-  prerequisites are unavailable. Treat optional skips as uncovered behavior.
+- Scope tests with `make specs package=<path>`. Use `profile=namespaces` to
+  select namespace coverage. Selected prerequisites are required by default.
+  Treat skips as uncovered behavior and use `make check-specs package=<path>
+  tests="TestName"` to confirm that a named scenario passed.
 - For [mount verification](docs/verification.md#mount-verification), run
   `make verify-mount-container image=<tag> arch=<amd64|arm64>` on a native Linux
   Docker host that permits privileged containers. Select the Go image from
@@ -66,14 +67,17 @@ links to go-linux decisions by area.
   disposable runner required by the ext4 fixture.
 - For [Netlink isolation](docs/verification.md#netlink-isolation), run
   `make verify-netlink-container image=<tag> arch=<amd64|arm64>` for both
-  required suites in one standard test run. Add `kernel=7.0` for exact-baseline
-  evidence. CI requires it for both the rootless and Netlink matrices.
+  required suites in one standard test run. Verification launchers default to
+  the [pinned stable patch](internal/testenv/kernel).
+- Use `make check-kernel` to compare the pin with upstream and
+  `make update-kernel` to refresh both guest images. See the
+  [CircleCI host and guest coverage](docs/verification.md#track-the-stable-kernel).
 - For [positive HugeTLB accounting](docs/verification.md#hugetlb-guest), run
   `make verify-hugetlb-vm arch=<amd64|arm64>`. CircleCI requires a pass on
   both architectures. Use `vm-only=true` to run just the guest jobs.
-- For [Landlock pathname socket and UDP enforcement](docs/verification.md#newer-landlock-guest),
-  run `make verify-landlock-vm arch=<amd64|arm64>`. Both tests must pass on
-  both architectures in Linux 7.3 guests.
+- For [Landlock pathname socket and UDP enforcement](docs/verification.md#landlock-guest),
+  run `make verify-landlock-vm arch=<amd64|arm64>`. Ruleset creation and both
+  enforcement tests must pass on the pinned patch on both architectures.
 - Keep generated verification artifacts directly in `test/reports/`, using
   filename prefixes for distinct packages or runs. Scripts and Make targets
   must use existing report directories. Check in a `.keep` file before using a

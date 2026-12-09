@@ -12,7 +12,7 @@
 // synchronizes file data, SyncFS synchronizes the containing filesystem, and
 // Flock applies whole-file advisory locks. SetRecordLock, WaitRecordLock, and
 // QueryRecordLock operate on POSIX or open-file-description byte-range locks.
-// The module supports Linux 7.0 or later. Filesystem and security policy can
+// Filesystem and security policy can
 // still reject individual operations.
 //
 // Input files are borrowed only during each call and remain caller-owned.

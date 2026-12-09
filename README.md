@@ -10,7 +10,7 @@ Linux APIs with idiomatic Go interfaces.
 
 `github.com/alexfalkowski/go-linux/v7` provides 30 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
 
-The v7 series targets Linux 7.0 and later Linux 7.x releases on amd64 and arm64. Use the Go version in [go.mod](go.mod). See the [verification guide](docs/verification.md) for tested environments and runtime evidence.
+go-linux follows the latest stable Linux kernel on amd64 and arm64. See the [support policy](docs/support.md) for the current target and [verification guide](docs/verification.md) for tested environments. Use the Go version in [go.mod](go.mod).
 
 ## 💻 First use
 

@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package socket provides Linux message sockets, ancillary file/credential
-// handling, and selected Netlink options. It requires Linux 7.0 or later.
+// handling, and selected Netlink options.
 //
 // Pair creates Unix datagram or seqpacket peers; ListenUnix binds datagrams;
 // OpenNetlink binds a Netlink endpoint. Each Conn owns its descriptor. Close

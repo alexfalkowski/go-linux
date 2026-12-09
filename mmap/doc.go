@@ -12,6 +12,6 @@
 // Coordinate writers with Sync to control which writes are included. File
 // truncation, guards, or protection violations can cause fatal faults.
 //
-// The package targets Linux 7.0+ on native amd64 and arm64.
+// The package supports native amd64 and arm64.
 // See docs/verification-limits.md in the repository for execution limits.
 package mmap

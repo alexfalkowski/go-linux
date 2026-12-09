@@ -1,6 +1,30 @@
 # 🧪 Verification
 
-This guide helps contributors run the library's checks and understand the environments they require. Use Linux 7.0+ and the Go version declared in [go.mod](../go.mod), with the [README setup](../README.md#-setup) completed. [Verification limits](verification-limits.md) records missing execution evidence; detailed results belong in CI reports.
+This guide helps contributors run the library's checks and understand the environments they require. Use the [pinned stable kernel](../internal/testenv/kernel) and the Go version declared in [go.mod](../go.mod), with the [README setup](../README.md#-setup) completed. [Verification limits](verification-limits.md) records missing execution evidence; detailed results belong in CI reports.
+
+## Track the stable kernel
+
+Run `make check-kernel` to compare [the repository pin](../internal/testenv/kernel) with
+[kernel.org's latest stable release](https://www.kernel.org/). Run
+`make update-kernel` from the repository root to refresh the patch, image
+paths, and SHA-256 checksums for both architectures. These commands need curl,
+jq, and network access. If the update reports a missing image, retry once
+Ubuntu Mainline publishes both builds. Review the pin diff and run the two VM
+suites on each architecture before merging. The CircleCI release job checks
+that the pin is still current.
+
+CircleCI runs the full facility matrix on managed Ubuntu machines on amd64 and
+arm64. Their containers share the machine kernel. CI sets
+`GO_LINUX_TEST_RUNNER_KERNEL=host` for that coverage, checks the requested
+architecture, and records the actual kernel release in each environment report.
+
+The HugeTLB and Landlock QEMU jobs boot and verify the pinned kernel on both
+architectures. A pipeline with `vm-only=true` runs just those four jobs.
+
+Local verification defaults to the pinned patch. Remove the former `kernel=`
+Make argument and `GO_LINUX_TEST_KERNEL` setting from existing jobs. To
+reproduce the managed-host checks, set `GO_LINUX_TEST_RUNNER_KERNEL=host`
+in the environment when invoking the verification command.
 
 ## Run local checks
 
@@ -21,13 +45,31 @@ Run from the repository root. Install the quality tools listed in the README and
 
 For container verification, use the image declared by `GO_LINUX_CI_IMAGE` in the [CircleCI configuration](../.circleci/config.yml) and select the host's native architecture.
 
-Scope tests to the changed package, for example:
+Check the runner's kernel and architecture before running scoped package tests:
 
 ```sh
-package=file make specs profile=rootless required=true arch=amd64
+make test-environment profile=rootless arch=amd64 &&
+  make specs package=file profile=rootless arch=amd64
 ```
 
-The gotestsum harness runs with race detection and coverage. Reports are written under `test/reports/`: `specs.json` retains test events and skips, `specs.xml` is JUnit, and `profile.cov` is the coverage input. `make coverage` creates `final.cov` and `coverage.html` from that run. A later test run replaces the reports, so retain any results you need before changing package or profile. CI stores each job's reports separately. Reexecuted fixtures assert operation results in the child. The Landlock isolation helper collects its children’s statement counters into the package profile.
+The gotestsum harness reruns tests with race detection and coverage. Reports are written under `test/reports/`: `specs.json` retains test events and skips, `specs.xml` is JUnit, and `profile.cov` is the coverage input. `make coverage` creates `final.cov` and `coverage.html` from that run. A later test run replaces the reports, so retain any results you need before changing package or profile. CI stores each job's reports separately. Reexecuted fixtures assert operation results in the child. The Landlock isolation helper collects its children’s statement counters into the package profile.
+
+Local tests and CI fail when prerequisites for selected tests are unavailable.
+Each profile selects the scenarios for its privileges and fixtures. For a local
+run on a constrained host, `required=false` allows prerequisite skips and
+provides partial coverage.
+
+To confirm that a particular scenario ran, run its verification command and
+check the same report before starting another run. Give the test names as
+recorded in `specs.json`. The check uses jq and fails for a skipped, failed,
+or missing test. A named parent test also requires its reported subtests to
+pass.
+
+```sh
+make test-environment profile=rootless arch=amd64 &&
+  make specs package=file profile=rootless arch=amd64 &&
+  make check-specs package=file tests=TestStatReportsBasicMetadata
+```
 
 Use the [shared thread helpers](../internal/test/thread.go) for thread-affine tests: `LockThread` pins the current goroutine for its remaining lifetime, and `LockedThread` runs a bounded worker. Executable examples show the public runtime calls. Irreversible mutation fixtures still require bounded subprocesses when using these helpers.
 
@@ -35,9 +77,9 @@ Go `Example` functions run with the standard output check. Examples with optiona
 
 Cross-package examples run with their owning packages: select `package=memfd` for a shared mmap region, `package=eventfd` for counter readiness through epoll, and `package=timerfd` for expiration readiness through epoll. The counter/timer registration suites exercise nonconsuming readiness, one-shot rearming, independent source/registration/poller lifetimes, rejected-input cleanup, and registration racing source close. Their ordinary rootless runs do not change clocks; cancellation-readiness coverage runs in the [disposable-VM clock-change lane](#clock-changing-tests).
 
-CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `hugetlb`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, `perf`, `userfaultfd`, `userfaultfd-fork`, `keyring`, `ipc`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains the single raw profile produced by testing both packages together. `make coverage` applies `.gocov` exclusions after merging.
+CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `hugetlb`, `landlock`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, `perf`, `userfaultfd`, `userfaultfd-fork`, `keyring`, `ipc`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains the single raw profile produced by testing both packages together. `make coverage` applies `.gocov` exclusions after merging.
 
-The coverage job retains the combined reports and uploads `final.cov` once through `make codecov-upload`. Sync and release wait for this job. The rootless, Netlink, namespace, seccomp-notify, cgroup, mount, scheduling, resource-limit, io_uring, perf, userfaultfd, keyring, and IPC jobs explicitly request `kernel=7.0`, so a newer host kernel fails their baseline checks. The combined report records statements exercised across the matrix. Individual job reports provide the evidence for each architecture and environment.
+The coverage job retains the combined reports and uploads `final.cov` once through `make codecov-upload`. Sync and release wait for this job. The [native facility jobs and QEMU guests](#track-the-stable-kernel) record their kernel releases separately.
 
 The inotify overflow fixture fills only its own instance queue and never changes host limits. It bounds generation at `max_queued_events <= 65536`; a larger existing host limit skips the fixture in optional mode and fails with `required=true`. Decoder fixtures still cover the overflow record independently.
 
@@ -80,14 +122,13 @@ Select `package=netlink/route` for typed routing coverage. The rootless suite pe
 | `rdma-device=/absolute/character/device` | Select delegated RDMA limit and allocation tests against a disposable Soft-RoCE uverbs device. Exported as `GO_LINUX_TEST_CGROUP_RDMA_DEVICE`. |
 | `misc-sev=true` | Select misc limit and accounting tests on a disposable AMD SEV host. Exported as `GO_LINUX_TEST_CGROUP_MISC_SEV`. |
 | `dmem-fixture=true` | Select device-memory limit and accounting tests with the [disposable VM provider](#cgroup-verification). Exported as `GO_LINUX_TEST_CGROUP_DMEM_FIXTURE`. |
-| `required=true` | Fail known unavailable selected prerequisites; the default `false` permits precise skips. Unexpected errors fail in either mode. |
+| `required=false` | Allow known unavailable prerequisites to skip in a partial local run. The default `true` requires selected prerequisites. Unexpected errors fail in either mode. |
 | `arch=amd64` or `arch=arm64` | Require both the Go binary and host machine to match; omit for an unselected native run. |
-| `kernel=supported` | Default; Linux 7.0 or later. Use `7.0` for the exact baseline major/minor or `newer` for a later kernel. Mismatches always fail. |
 
-Pass these Make variables explicitly; the Makefile exports the corresponding `GO_LINUX_TEST_*` settings. Invalid values fail before probing. For example:
+Pass these Make variables explicitly. Invalid values fail before probing. Verification defaults to the [pinned kernel patch](../internal/testenv/kernel) and accepts distribution suffixes. For example:
 
 ```sh
-make test-environment profile=namespaces required=true arch=arm64 kernel=7.0
+make test-environment profile=namespaces required=true arch=arm64
 package=mount make specs profile=namespaces required=true arch=arm64
 ```
 
@@ -95,7 +136,7 @@ Environment discovery reports actual Go/kernel/architecture, UID/capabilities, s
 
 ## Rootless container verification
 
-The native rootless CI jobs use machine executors to control the container syscall profile. A managed Docker executor can return ENOSYS for baseline-supported syscalls, including the xattr-at family, even when its host runs Linux 7.0. Changing the Go image does not change that outer filter.
+The native rootless CI jobs use machine executors to control the container syscall profile. A managed Docker executor can return ENOSYS for baseline-supported syscalls, including the xattr-at family, even when the host kernel provides them. Changing the Go image does not change that outer filter.
 
 Use a native Linux Docker host, a nonroot invoking user, and the Go image from [.circleci/config.yml](../.circleci/config.yml):
 
@@ -123,7 +164,7 @@ The IPv4 and IPv6 neighbor scenarios check the cache through targeted kernel nei
 
 Route lookup fixtures compare the resolved path with independent kernel observations and check matching installed prefixes and tables and IPv6 preferred-source reporting. Weighted path fixtures cover both families, cross-family gateways, IPv6 replacement and deletion effects, and shared nexthop replacement and removal. Multicast fixtures check object updates and verify that the typed listener skips resilient group bucket updates. Malformed path and group records are exercised separately through public decoders and fuzzing.
 
-With the configured tools and permitted namespaces available directly, use `make verify-netlink arch=amd64`. To require exact-baseline evidence, add `kernel=7.0` to either invocation. Both the rootless `build` jobs and `build-netlink` jobs require this setting in CI. A newer host fails rather than being accepted as Linux 7.0 evidence; a container image does not select the host kernel. Use native amd64 and arm64 runners rather than interpreting emulation as native coverage.
+With the configured tools and permitted namespaces available directly, use `make verify-netlink arch=amd64`. Both the direct and container commands select the pinned patch by default. The container runs on the host's kernel. Use native amd64 and arm64 runners for architecture coverage.
 
 The dump fixtures verify the actual kernel interruption marker independently, then use controlled kernel reply queues and socket filtering to verify ACK-before-DONE ordering, interruption draining, and subsequent connection reuse through Conn.Dump. These controlled conditions do not establish naturally occurring malformed kernel replies. Malformed routing records and controls remain covered through public parsers/fuzzing or explicit source review where the kernel does not emit them. Sequence wrap would require roughly 2^32 exchanges. No production injection hooks or fake-kernel fixtures substitute for missing live evidence; the remaining limits stay tracked under R01.
 
@@ -137,7 +178,7 @@ make verify-namespace-container image=alexfalkowski/go:5.28 arch=amd64
 
 The launcher requires a native Linux Docker host that permits privileged containers and mapped user namespaces. It refreshes dependencies and runs `make verify-namespace`, recording prerequisites and the standard reports directly in `test/reports/`. A writable disposable checkout can be used when dependency ownership prevents refresh. Namespace and capability transition fixtures create private mapped user namespaces before creating or entering further namespaces. Landlock device-node fixtures instead retain initial credentials in private mount-namespace children, because ordinary device creation requires initial-user-namespace CAP_MKNOD. Security privilege fixtures retain the container's starting credentials and change only bounded child processes. Tests verify mount, cgroup, IPC, network, UTS, PID, and time creation; permitted entry; user hierarchy/owner inspection; standard child creation; single-threaded user/time restrictions; and worker-thread cleanup after success, failure, and recovered panic. The startup thread is reserved while tests run so thread-destruction observations target workers rather than Go's permanently parked startup-thread special case. No host namespace is entered or mutated.
 
-The `build-namespace` matrix selects `kernel=7.0` on native amd64 and arm64, and its profiles participate in coverage merging. The launcher runs `namespace`, `file`, `capability`, `seccomp`, `landlock`, `pidfd`, `process`, and `internal/testenv` in one standard test invocation. A mapped child verifies that the scheduling profile rejects a `CAP_SYS_NICE` held only in a child user namespace. File metadata coverage requires a visible `/dev` block inode, exposed by the privileged container. Security privilege cases require initial NoNewPrivs=0 and effective CAP_SYS_ADMIN in the caller's user namespace. With suitable tools and privileges directly available, use `make verify-namespace arch=amd64` and add `kernel=7.0` to require exact-baseline evidence. Selected required runs fail on missing prerequisites. After the prerequisite checks pass, failed facility operations always fail the test. Child assertions execute real operations but their statement counters are not merged into the parent coverage profile.
+The `build-namespace` matrix runs on native amd64 and arm64 and contributes both coverage profiles. The launcher runs `namespace`, `file`, `capability`, `seccomp`, `landlock`, `pidfd`, `process`, and `internal/testenv` in one standard test invocation. A mapped child verifies that the scheduling profile rejects a `CAP_SYS_NICE` held only in a child user namespace. File metadata coverage requires a visible `/dev` block inode, exposed by the privileged container. Security privilege cases require initial NoNewPrivs=0 and effective CAP_SYS_ADMIN in the caller's user namespace. With suitable tools and privileges directly available, use `make verify-namespace arch=amd64`. Selected required runs fail on missing prerequisites. After the prerequisite checks pass, failed facility operations always fail the test. Child assertions execute real operations but their statement counters are not merged into the parent coverage profile.
 
 The live [pidfd file duplication cases](pidfd.md#verification-and-prerequisites) use bounded child processes and require `pidfd_getfd`. An independent probe against a dumpable child checks this prerequisite. A known denial or unavailable syscall skips the live cases in optional runs and fails required runs. The pinned rootless profile restricts that syscall to containers configured with CAP_SYS_PTRACE. The namespace lane runs duplication against a supervised child and separately verifies permission denial against a nondumpable child from a supervisor that drops CAP_SYS_PTRACE. The different-UID signal permission case remains selected by the rootless lane. [Pinned Moby syscall profile](https://github.com/moby/profiles/blob/f862455628f78f84c937e967e4a03902fb1dee11/seccomp/default.json).
 
@@ -155,7 +196,7 @@ make verify-namespace-container image=alexfalkowski/go:5.28 arch=amd64
 
 This runs the packages in the namespace lane with `profile=namespaces required=true`. With the configured tools and permitted namespaces directly available, use `make verify-namespace arch=amd64`. The disposable children need a bounding set containing the tested capabilities, including CAP_CHOWN, CAP_MAC_OVERRIDE, and CAP_BPF, and effective CAP_SETPCAP for bounding/securebits changes. The privileged container provides the intended fixture environment; root or a successful namespace probe alone is not operation evidence. Exec tests change securebits only in children to distinguish ambient inheritance from UID-0 restoration, and execute only the test binary without file capabilities. Rootless runs skip the unselected privileged scenarios; selected required prerequisites and all failures after child startup fail.
 
-Add `kernel=7.0` when collecting exact-baseline evidence and use each native architecture. The existing `build-namespace` matrix requires both, and its coverage partitions include the capability package. Subprocess assertions establish runtime behavior but do not merge their statement counters into the parent coverage profile. Reports stay directly under `test/reports/`; CI retains the results for each native runner.
+The `build-namespace` matrix covers the capability package on both native architectures. Subprocess assertions establish runtime behavior but do not merge their statement counters into the parent coverage profile. Reports stay directly under `test/reports/`; CI retains the results for each native runner.
 
 ## Seccomp verification
 
@@ -175,33 +216,33 @@ With the Go tools and permitted seccomp operations available directly, use `make
 
 The same lane runs file injection through separate and atomic replies. The target reads the injected file and observes its descriptor flags with `fcntl`. The supervisor verifies the shared offset, source ownership and failed-installation cleanup, occupied-slot replacement, and the ability to reply after a rejected atomic installation.
 
-CircleCI runs the notification lane with `kernel=7.0` on native amd64 and arm64 and stages both raw coverage partitions. The existing rootless and namespace jobs provide exact-baseline evidence for the other seccomp scenarios. Standard reports remain directly under `test/reports/`. [Verification limits](verification-limits.md).
+CircleCI runs the notification lane on native amd64 and arm64 and stages both raw coverage partitions. The existing rootless and namespace jobs provide runtime evidence for the other seccomp scenarios. Standard reports remain directly under `test/reports/`. [Verification limits](verification-limits.md).
 
 ## Landlock verification
 
-Run `make specs package=landlock profile=rootless required=true` with the standard race/coverage harness, or select `package=landlock` in the [rootless container launcher](#rootless-container-verification) for the configured Go image and pinned syscall profile. Landlock must be enabled and allowed by the enclosing security policy; rootless scenarios need no capability or namespace. Device-ioctl scenarios also require a usable `/dev/ptmx` and devpts mount. Optional runs skip only an absent/disabled facility, while required runs fail. Unexpected policy denials fail in either mode. ABI 8 is the Linux 7.0 baseline; optional pathname-Unix and UDP enforcement scenarios require ABI 9 and 10 respectively and skip on baseline hosts, even in required mode.
+Run `make specs package=landlock profile=rootless required=true` with the standard race/coverage harness, or select `package=landlock` in the [rootless container launcher](#rootless-container-verification) for the configured Go image and pinned syscall profile. Landlock must be enabled and allowed by the enclosing security policy; rootless scenarios need no capability or namespace. Device-ioctl scenarios also require a usable `/dev/ptmx` and devpts mount. Optional runs can skip unavailable prerequisites. Required hosted runs need at least ABI 8 and run the newer rights when available. The pinned runs require the ABI for every selected right. Unexpected policy denials fail in either mode. Pathname Unix and UDP tests require Landlock ABI 9 and 10 respectively.
 
-Every restriction, thread-local syscall denial, and descriptor-exhaustion scenario runs in a bounded subprocess. Tests exercise allowed/denied file access, truncation, directory listing, cross-directory Refer, device-ioctl authority captured at open time, FIFO/pathname-socket creation rights, pre-opened file authority, borrowed-rule identity after close/rename, stacking and layer exhaustion, TCP connect/bind, IPC scopes, exec inheritance, and both calling-thread and all-thread enforcement. A divergent sibling domain verifies the kernel's replacement semantics. Optional newer-ABI scenarios verify pathname-Unix and UDP destination enforcement. Other tests cover ABI discovery, input validation, independent rule classes, errno, close-on-exec ownership, temporary-file cleanup, concurrent add/close, and executable examples. No parent thread or host-wide policy is changed.
+Every restriction, thread-local syscall denial, and descriptor-exhaustion scenario runs in a bounded subprocess. Tests exercise allowed/denied file access, truncation, directory listing, cross-directory Refer, device-ioctl authority captured at open time, FIFO/pathname-socket creation rights, pre-opened file authority, borrowed-rule identity after close/rename, stacking and layer exhaustion, TCP connect/bind, IPC scopes, exec inheritance, and both calling-thread and all-thread enforcement. A divergent sibling domain verifies the kernel's replacement semantics. Additional scenarios verify pathname-Unix and UDP destination enforcement. Other tests cover ABI discovery, input validation, independent rule classes, errno, close-on-exec ownership, temporary-file cleanup, concurrent add/close, and executable examples. No parent thread or host-wide policy is changed.
 
 Coverage children receive a private output directory, allowed only for the policy's handled filesystem rights, so all-thread and inherited restrictions permit Go's coverage writer to finish. Nested exec fixtures explicitly retain that same reporting directory. After a successful run the parent copies the child’s Go counters into its own coverage directory before writing the package profile. Audit-log delivery is outside the package's promises. Missing defensive-path and platform evidence is recorded in [verification limits](verification-limits.md).
 
 The [namespace lane](#namespace-verification) additionally checks the zero-to-one privilege transition after dropping capabilities, EPERM rejection with neither authority, capability-authorized restriction with the bit unset, and TSYNC propagation to an existing sibling starting with a zero bit. File access verifies enforcement independently of privilege observations. The same lane selects character/block-device creation on test-owned private tmpfs mounts. Those fixtures need initial-user-namespace CAP_MKNOD, applicable CAP_SYS_ADMIN, and permitted device policy; mapped user namespaces and privileged rootless Docker cannot supply the initial privilege. Positive controls must succeed before restriction, and opposite creation rights must not grant the requested inode type. Device nodes are never opened. Rootless runs explicitly skip the four privilege and two device-node cases.
 
-The required `build` and `build-namespace` matrices cover Landlock's rootless, credential-transition, and device-node scenarios. Exact-baseline acceptance requires native Linux 7.0 amd64 and arm64 runs; ABI support on a newer host does not establish that evidence. On ABI 8 the optional-right negotiation tests must reject requests for ABI 9/10 rights without returning a ruleset. Retain the environment and standard reports directly under `test/reports/`.
+The required `build` and `build-namespace` matrices cover Landlock's rootless, credential-transition, and device-node scenarios. Retain the environment and standard reports directly under `test/reports/`.
 
-### Newer Landlock guest
+### Landlock guest
 
-Run `make verify-landlock-vm arch=amd64` or `arch=arm64` with the [QEMU host prerequisites](#hugetlb-guest). The required CircleCI `build-landlock` jobs boot checksum-pinned Ubuntu Linux 7.3 guests with Landlock and loopback enabled. Each guest runs the existing pathname Unix socket and UDP destination-port tests with the race detector. Both tests must report a pass. Each allows one endpoint and verifies that the kernel denies access to another. The job stages the Landlock profile for the coverage merge and saves the guest console in `test/reports/landlock-vm-console.log`.
+Run `make verify-landlock-vm arch=amd64` or `arch=arm64` with the [QEMU host prerequisites](#hugetlb-guest). The required CircleCI `build-landlock` jobs boot the checksum-pinned stable kernel with Landlock and loopback enabled. Each guest must pass ruleset creation and both enforcement tests with the race detector. The enforcement tests allow one endpoint and verify that the kernel denies access to another. The job stages the Landlock profile for the coverage merge and saves the guest console in `test/reports/landlock-vm-console.log`.
 
 ## Cgroup verification
 
-The rootless `cgroup` suite exercises captured native-format fixtures, read-only current-group operations, ownership/errors, descriptor exhaustion, watcher deadlines/concurrent close, and executable examples. Event-dependent current-group tests skip only when `cgroup.events` is absent at the real hierarchy root; other inspection tests remain enabled. Selecting `profile=cgroup` makes event-dependent tests use a test-owned child of the supplied delegation, so that profile requires event coverage regardless of the runner's current membership. Mutation tests require an explicit disposable delegation; neither directory ownership, UID 0, nor a namespace probe establishes that it is usable.
+The rootless `cgroup` suite exercises captured native-format fixtures, read-only current-group operations, ownership/errors, descriptor exhaustion, watcher deadlines/concurrent close, and executable examples. The live controller reads require a visible v2 group with the tested CPU, memory, and PIDs files. Event-dependent current-group tests skip when `cgroup.events` is absent at the real hierarchy root. Selecting `profile=cgroup` makes event-dependent tests use a test-owned child of the supplied delegation, so that profile requires event coverage regardless of the runner's current membership. Mutation tests require an explicit disposable delegation; neither directory ownership, UID 0, nor a namespace probe establishes that it is usable.
 
 ```sh
 make verify-cgroup delegation=/absolute/delegated/subtree arch=amd64
 ```
 
-Use the configured Go image's toolchain on a native Linux 7.0+ runner with a writable v2 mount. The delegator must grant directory creation and removal and the documented membership and subtree-control permissions. Enable `cpu cpuset dmem hugetlb io memory misc pids` for children. Run the test process in a leaf below the same delegation or provide common-ancestor migration permission so its spawned children can move into test groups. Supply a disposable delegation with permission to write the partition control and adjust control-file modes on test-owned children. The suite confines mutations to uniquely named children and test-owned processes, which it reaps before directory cleanup.
+Use the configured Go image's toolchain on a native runner with the pinned stable kernel with a writable v2 mount. The delegator must grant directory creation and removal and the documented membership and subtree-control permissions. Enable `cpu cpuset dmem hugetlb io memory misc pids` for children. Run the test process in a leaf below the same delegation or provide common-ancestor migration permission so its spawned children can move into test groups. Supply a disposable delegation with permission to write the partition control and adjust control-file modes on test-owned children. The suite confines mutations to uniquely named children and test-owned processes, which it reaps before directory cleanup.
 
 Migration enforcement scenarios keep the test runner outside each limited leaf and release the workload after its startup handshake and explicit migration. A bounded busy child must increment CPU throttling counters. A 64-MiB anonymous mapping supplies new charges for `memory.high` and `memory.max` boundary events; the high-limit child must finish without an OOM kill. The max-limit test permits reclamation or an OOM kill, requiring SIGKILL and a matching `oom_kill` increment for a killed child, and does not force a particular swap-dependent outcome. A shell attempts one fork under a zero PID limit, then succeeds after reset to `Max`. Workloads use the existing bounded subprocess cleanup, `/bin/sh`, and `/bin/true`; only test-owned children receive limits.
 
@@ -244,7 +285,7 @@ The same delegated suite exercises freezer and kill controls on test-owned group
 
 The cpuset scenarios select a real CPU and memory node from effective lists, verify configured and inherited masks, and inspect the migrated processes' allowed lists in procfs. Partition requests without exclusive CPUs exercise invalid-state diagnostics and the transition back to member. The I/O scenarios exercise controller enablement and group weight without a storage fixture. Pass `io-device=/absolute/device` to additionally verify partial `io.max` updates, per-device weight overrides, a direct-read throughput limit, and block accounting. The selected whole device must allow direct reads and have its I/O cost policy initialized for weight readback. The workload reads 4 MiB with `dd`. Storage-backed tests are unselected when the device option is empty and fail when a selected fixture cannot be used.
 
-`verify-cgroup` records `environment.json` and runs `package=cgroup profile=cgroup required=true` through the standard race/coverage harness. It covers child lifecycle, independently owned handles, CPU/memory/PIDs limits, unavailable controllers, atomic controller changes and refusal, whole-process migration, populated notifications, watched-group removal while its handle remains open, and cleanup after descriptor exhaustion during creation. Missing explicit delegation fails required coverage; invalid paths, read-only mounts, and facility failures fail once a subtree is supplied. Optional rootless runs skip the unselected live scenarios. Read-only discovery is not proof of mutation success. Add `kernel=7.0` and the native architecture when collecting baseline evidence; retain the standard reports directly under `test/reports/`.
+`verify-cgroup` records `environment.json` and runs `package=cgroup profile=cgroup required=true` through the standard race/coverage harness. It covers child lifecycle, independently owned handles, CPU/memory/PIDs limits, unavailable controllers, atomic controller changes and refusal, whole-process migration, populated notifications, watched-group removal while its handle remains open, and cleanup after descriptor exhaustion during creation. Missing explicit delegation fails required coverage; invalid paths, read-only mounts, and facility failures fail once a subtree is supplied. Optional rootless runs skip the unselected live scenarios. Read-only discovery is not proof of mutation success. Pass the native architecture to check the runner identity and keep the default pin for stable-kernel evidence; retain the standard reports directly under `test/reports/`.
 
 The PIDs scenarios check that the peak includes descendant threads and survives worker exit. A bounded shell workload checks local and hierarchical event attribution when an ancestor limit refuses its fork. The test reads the mount's existing `pids_localevents` policy and leaves it in place.
 
@@ -252,13 +293,13 @@ HugeTLB scenarios check size discovery, limit rounding and reset, and refusal of
 
 For a preconfigured Soft-RoCE fixture, enable `rdma` for children of the test delegation and pass `rdma-device=/dev/infiniband/uverbsN` to `make verify-cgroup`. The runner must be able to open the selected character device and adjust the mode of a control file in a test-owned group. Discovery checks the uverbs class through sysfs. The workload inherits a reference to the validated device and opens its contexts after cgroup migration. The live tests use a globally unique fixture name. Parser fixtures in the Linux 7.3 record format cover devices that share a name across network namespaces. A bounded child opens a userspace context and allocates a protection domain. Separate scenarios check that an ancestor limit rejects a second handle or object with `EAGAIN`, while the first allocations remain visible until close. The suite also checks native limit readback, a partial reset, and missing-device and permission errors. Selecting an unusable fixture fails the run.
 
-The delegated misc cases check file visibility, empty or idle records, and kernel errors for an unconfigured resource and a denied write. For limit readback and enforcement, run `make verify-cgroup delegation=/absolute/delegated/subtree arch=amd64 kernel=7.0 misc-sev=true` directly on a disposable AMD SEV host. The fixture requires the real hierarchy root at `/sys/fs/cgroup`, at least two configured SEV ASIDs free of competing allocations, and writable `/dev/kvm` with SEV enabled in KVM. A bounded child initializes SEV after cgroup migration. The suite checks the first ASID charge, an ancestor's refusal of the second charge, local and hierarchical event attribution, and release at VM close. The selected fixture fails if its prerequisites are missing.
+The delegated misc cases check file visibility, empty or idle records, and kernel errors for an unconfigured resource and a denied write. For limit readback and enforcement, run `make verify-cgroup delegation=/absolute/delegated/subtree arch=amd64 misc-sev=true` directly on a disposable AMD SEV host. The fixture requires the real hierarchy root at `/sys/fs/cgroup`, at least two configured SEV ASIDs free of competing allocations, and writable `/dev/kvm` with SEV enabled in KVM. A bounded child initializes SEV after cgroup migration. The suite checks the first ASID charge, an ancestor's refusal of the second charge, local and hierarchical event attribution, and release at VM close. The selected fixture fails if its prerequisites are missing.
 
-The delegated device-memory tests check file visibility, idle records, and kernel errors for an unregistered region and a denied write. To also verify charge enforcement, run the configured fixture as root **inside a disposable VM** with `CONFIG_CGROUP_DMEM`, module loading, matching kernel headers and build tools, devtmpfs, and the real v2 root at `/sys/fs/cgroup`. Prepare the writable delegation described above. Use the guest architecture in place of `amd64` when needed. The example selects the Linux 7.0 baseline. Use `kernel=newer` for a later guest.
+The delegated device-memory tests check file visibility, idle records, and kernel errors for an unregistered region and a denied write. To also verify charge enforcement, run the configured fixture as root **inside a disposable VM** with `CONFIG_CGROUP_DMEM`, module loading, matching kernel headers and build tools, devtmpfs, and the real v2 root at `/sys/fs/cgroup`. Prepare the writable delegation described above. Use the guest architecture in place of `amd64` when needed.
 
 ```bash
 source scripts/container.sh
-with_cgroup_dmem_fixture make verify-cgroup delegation=/absolute/delegated/subtree arch=amd64 kernel=7.0 dmem-fixture=true
+with_cgroup_dmem_fixture make verify-cgroup delegation=/absolute/delegated/subtree arch=amd64 dmem-fixture=true
 ```
 
 The provider registers `go-linux/fixture` and charges 4,096 bytes per open of `/dev/go-linux-dmem`. The environment report records the region capacity. The scenarios verify byte-exact limit readback, independent protection settings, an ancestor's `EAGAIN` refusal of a second charge, and release on close. When selected, an unavailable fixture fails before the suite runs. This provider exercises kernel accounting without allocating GPU memory.
@@ -277,19 +318,19 @@ Add `rdma-rxe=true` on a disposable rootful Docker host with root access or pass
 
 Add `dmem-fixture=true` on a disposable rootful Docker host with matching kernel headers, build tools, and permission to load the test module. The launcher builds and loads the provider for the run, then unloads it on exit. The container receives the fixture device and a read-only bind mount of the real hierarchy root's `dmem.capacity` file. The test workload runs inside the private delegation. Both native cgroup CI jobs require passing results for limit readback, independent protection settings, and ancestor charge refusal with release.
 
-Use the configured Go image and a writable checkout/vendor directory; dependency setup and image acquisition may need network/registry access. A writable disposable source copy can avoid existing vendor ownership restrictions. Reports remain directly in `test/reports/`. CI selects `kernel=7.0` on native amd64 and arm64 and stages each profile as `cgroup-<arch>` for the required coverage merge. The rootless lane retains fixture/read-only coverage. The environment matrix below records observed runs; the required CI jobs validate the native baseline during PR validation.
+Use the configured Go image and a writable checkout/vendor directory; dependency setup and image acquisition may need network/registry access. A writable disposable source copy can avoid existing vendor ownership restrictions. Reports remain directly in `test/reports/`. CI runs on native amd64 and arm64 and stages each profile as `cgroup-<arch>` for the required coverage merge. The rootless lane retains fixture/read-only coverage. The environment matrix below records observed runs; the required CI jobs validate each runner's reported kernel during PR validation.
 
 ### HugeTLB guest
 
 The required CircleCI `build-hugetlb` jobs boot amd64 and arm64 QEMU guests with four default-size huge pages reserved at boot. Each runs the existing `TestHugeTLBReservationAndFaultAccounting` with the race detector in a writable cgroup v2 delegation. The job requires a passing event for that exact test and contributes its raw cgroup profile to merged coverage.
 
-On a matching Linux host, complete the Go and gotestsum setup, run `make dep`, and install QEMU for the guest architecture, GNU cpio, curl, dpkg-deb, jq, and a native C toolchain with static libc. The arm64 boot image also needs GNU objcopy and zstd. From the repository root, run:
+On a matching Linux host, complete the Go and gotestsum setup, run `make dep`, and install QEMU for the guest architecture, GNU cpio, curl, dpkg-deb, jq, and a native C toolchain with static libc. Unpacking the arm64 boot image also requires zstd. From the repository root, run:
 
 ```sh
 make verify-hugetlb-vm arch=amd64
 ```
 
-Use `arch=arm64` on arm64. The launcher downloads checksum-pinned Ubuntu Linux 7.0 and BusyBox packages, runs the guest with software emulation, and writes `environment.json`, `specs.json`, `specs.xml`, `profile.cov`, and `hugetlb-vm-console.log` under `test/reports/`. Huge-page allocation and controller changes are confined to the guest. Add `accelerator=kvm` on a matching host with usable `/dev/kvm`. A CircleCI pipeline with `vm-only=true` runs the HugeTLB and newer Landlock guests on both architectures. Its `vm-accelerator` parameter accepts `tcg` (default) or `kvm`.
+Use `arch=arm64` on arm64. The launcher downloads the checksum-pinned kernel image and BusyBox package, runs the guest with software emulation, and writes `environment.json`, `specs.json`, `specs.xml`, `profile.cov`, and `hugetlb-vm-console.log` under `test/reports/`. Huge-page allocation and controller changes are confined to the guest. Add `accelerator=kvm` on a matching host with usable `/dev/kvm`. A CircleCI pipeline with `vm-only=true` runs the HugeTLB and Landlock guests on both architectures. Its `vm-accelerator` parameter accepts `tcg` (default) or `kvm`.
 
 ## Mount verification
 
@@ -301,12 +342,12 @@ make verify-mount-container image=alexfalkowski/go:5.28 arch=amd64
 
 The launcher uses the image's `mkfs.xfs` and util-linux `mount`, installs `btrfs-progs` inside the disposable container when needed, refreshes Go dependencies, and runs `make verify-mount`. The target records `environment.json` and runs the mount package's required namespace suite. The tmpfs fixtures use private user and mount namespaces, including the inotify scenario that observes Unmount followed by Ignored. The XFS and Btrfs fixtures retain initial-user-namespace privilege in private mount namespaces with private propagation. They loop-mount disposable sparse filesystem images and release them with unmount and loop autoclear. The XFS reflink test clones test-owned files with `FICLONE` and checks physical mappings and sharing with `FIEMAP` before and after each unshare mode. Required prerequisite and operation failures fail the command. Reports are bind-mounted back to `test/reports/`. Use a writable disposable source copy when dependency ownership prevents refresh.
 
-With `mkfs.xfs`, the Btrfs tools, and util-linux `mount` installed directly, `make verify-mount arch=amd64` runs the same discovery and mount suite. Add `kernel=7.0` to require the exact kernel baseline. CircleCI selects it for both native architectures.
+With `mkfs.xfs`, the Btrfs tools, and util-linux `mount` installed directly, `make verify-mount arch=amd64` runs the same discovery and mount suite.
 
 CircleCI also selects the ext4 write-zeroes test with `write-zeroes=true`. Use this option on a disposable native runner with a loadable, initially unloaded `scsi_debug` module, root or passwordless `sudo`, and rootful Docker.
 
 ```sh
-make verify-mount-container image=alexfalkowski/go:5.28 arch=amd64 kernel=7.0 write-zeroes=true
+make verify-mount-container image=alexfalkowski/go:5.28 arch=amd64 write-zeroes=true
 ```
 
 The launcher loads `scsi_debug` with one RAM-backed disk and enables WRITE SAME with unmap. It unloads the module when the container exits. The test finds the disk under the `scsi_debug` driver in sysfs and checks its queue's `write_zeroes_unmap_max_bytes` before formatting it with the image's `mkfs.ext4` in a private mount namespace. It verifies size and contents, partial-block boundaries, written extents and mapping reuse after overwrite, and an unwritten extent from ordinary zero-range. A selected test fails if the fixture cannot run. Plain `make verify-mount` runs the suite with the ext4 write-zeroes case unselected.
@@ -368,8 +409,7 @@ The [namespace lane](#namespace-verification) additionally selects live block-de
 Run `make specs package=sched profile=rootless required=true arch=amd64` on
 native amd64, or select `arch=arm64` on native arm64. The
 [rootless container launcher](#rootless-container-verification) accepts
-`package=sched`. The existing native rootless matrix discovers the package
-on Linux 7.0 with the pinned syscall profile.
+`package=sched`. The native rootless matrix uses the pinned syscall profile.
 
 Tests intersect each thread's procfs mask with the online CPU list in sysfs
 because the stored thread mask can include offline CPUs. Keep the CPU
@@ -395,7 +435,7 @@ On a disposable native Linux VM with rootful Docker, use the Go image from CI:
 make verify-sched-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
-CircleCI selects `kernel=7.0` on amd64 and arm64. With the Go tools and
+CircleCI runs this suite on amd64 and arm64. With the Go tools and
 initial-user-namespace CAP_SYS_NICE directly available, run
 `make verify-sched arch=amd64`. The required profile records the runner's
 capabilities and uses the standard JSON, JUnit, and atomic coverage reports.
@@ -425,7 +465,7 @@ With the Go tools and initial-user-namespace CAP_SYS_RESOURCE available in the
 VM, run `make verify-rlimit arch=amd64` directly. The child lowers its hard
 core-file limit to zero, then raises it and verifies a finite unsigned value
 above the signed 64-bit range and the unlimited sentinel. CI runs both profiles
-on native Linux 7.0 amd64 and arm64. Both profiles check that a child which
+on native Linux amd64 and arm64. Both profiles check that a child which
 clears its capabilities cannot raise its hard limit. The rootless jobs also
 check that an ordinary user cannot query a process with a different UID.
 
@@ -489,7 +529,7 @@ If the runner denies registration, those scenarios skip. The full environment
 check requires all prerequisites to pass. File I/O, memory limit, timeout,
 and cleanup errors fail the selected probe.
 Direct `make specs package=uring profile=uring` runs also check the selected
-architecture and kernel. CI requests exact Linux 7.0 on native amd64 and arm64
+architecture and kernel. CI runs on native amd64 and arm64
 and merges both coverage profiles.
 
 ## Perf verification
@@ -521,7 +561,7 @@ identity, timestamps, ordered wraparound, reported ring loss, interruption,
 cleanup after mapping or poll-registration refusal, and shutdown of an enabled
 event when unmapping fails. The retry test checks descriptor reuse. Hardware
 and raw event evidence requires
-a configured PMU. CI selects `kernel=7.0` on native amd64 and arm64, stores the
+a configured PMU. CI runs on native amd64 and arm64, stores the
 standard reports in `test/reports/`, and stages both perf coverage partitions.
 
 ## userfaultfd verification
@@ -554,8 +594,7 @@ so Linux keeps the source and destination distinct for the source-unmap record.
 A discard test changes registrations between two remove records while a close
 waits for the discard. The ordinary rootless profile runs argument and
 runner-denial coverage and leaves live faults unselected. Reports are written
-directly to `test/reports/`. CI requires
-Linux 7.0 on native amd64 and arm64 and merges both `userfaultfd-<arch>`
+directly to `test/reports/`. CI runs on native amd64 and arm64 and merges both `userfaultfd-<arch>`
 coverage partitions, including the shared mapping code exercised by the live
 userfaultfd tests.
 See the [verification limits](verification-limits.md) for hugetlb fixtures.
@@ -574,7 +613,7 @@ that capability and `DAC_OVERRIDE` for checkout writes, and keeps the pinned
 seccomp rule requiring `UFFD_USER_MODE_ONLY`. The cgo fixture uses a bounded
 fork and a private mapping, and checks child fault resolution, descriptor
 cleanup when poll registration fails, and independent closure. CI runs both
-profiles on native Linux 7.0 amd64 and arm64 and merges all four coverage
+profiles on native Linux amd64 and arm64 and merges all four coverage
 partitions.
 
 ## Keyring verification
@@ -610,7 +649,7 @@ report these errors as failures. Cleanup errors fail either run.
 The ordinary rootless profile runs argument validation and leaves these live
 scenarios unselected.
 
-The required CI jobs select Linux 7.0 on native amd64 and arm64. They retain
+The required CI jobs run on native amd64 and arm64. They retain
 environment JSON, test events, JUnit, and raw atomic coverage in
 `test/reports/`. Coverage merges both `keyring-<arch>` partitions.
 
@@ -623,7 +662,7 @@ fixture. Run the target as the nonroot checkout owner with passwordless sudo
 in the VM's initial namespaces.
 
 ```sh
-make verify-keyring-container profile=request-key image=alexfalkowski/go:5.28 arch=amd64 kernel=7.0 disposable-vm=true
+make verify-keyring-container profile=request-key image=alexfalkowski/go:5.28 arch=amd64 disposable-vm=true
 ```
 
 Choose the actual native architecture. The launcher builds a static keyring
@@ -711,7 +750,7 @@ and detach failures. The tests check that the first failure detaches the
 mapping and that the second leaves a mapping that another thread can close.
 
 The required CircleCI jobs run the IPC packages and prerequisite tests in
-one invocation. They select `kernel=7.0` on native amd64 and arm64, retain
+one invocation. They run on native amd64 and arm64, retain
 environment JSON, test events, JUnit, and raw atomic coverage, and stage both
 `ipc-<arch>` partitions for the coverage merge.
 
@@ -721,7 +760,7 @@ Run `make specs package=sysfs profile=rootless required=true` through the standa
 
 Live read-only tests discover the available inventory rather than assuming particular block or interface names. They compare network index/MTU with the standard library, independently resolve block major/minor identities through `/sys/dev/block`, and check loopback's unavailable speed returns the kernel's EINVAL rather than silently becoming zero. A host with no block entries has no live block scenarios; fixtures still cover block behavior. The network checks require sysfs to expose interfaces from the current network namespace, including loopback. Permission-error fixtures require an ordinary user without DAC override; selected required runs fail rather than skip that prerequisite.
 
-The existing rootless architecture matrix discovers the package automatically. Use the [rootless launcher](#rootless-container-verification) with `package=sysfs` for the configured image and syscall profile. The required CI matrix validates native Linux 7.0 amd64 and arm64; a newer local kernel does not establish baseline evidence.
+The existing rootless architecture matrix discovers the package automatically. Use the [rootless launcher](#rootless-container-verification) with `package=sysfs` for the configured image and syscall profile. The required CI matrix runs on native amd64 and arm64.
 
 ## Verified environments
 

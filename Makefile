@@ -1,12 +1,10 @@
 profile ?= rootless
-required ?= false
-kernel ?= supported
+required ?= true
 delegation ?=
 
 export GO_LINUX_TEST_PROFILE := $(profile)
 export GO_LINUX_TEST_REQUIRED := $(required)
 export GO_LINUX_TEST_ARCH := $(arch)
-export GO_LINUX_TEST_KERNEL := $(kernel)
 export GO_LINUX_TEST_CGROUP := $(delegation)
 export GO_LINUX_TEST_CGROUP_IO_DEVICE := $(value io-device)
 export GO_LINUX_TEST_CGROUP_IO_STORAGE := $(value io-storage)
@@ -23,8 +21,14 @@ include bin/build/make/git.mak
 include bin/build/make/claude.mak
 include bin/build/make/codex.mak
 
-# Preserve the shared harness while retaining every test event, including skips.
+# Run the shared harness without test-result caching and retain every test event.
+specs: override export GOFLAGS := -count=1 $(GOFLAGS)
 specs: export GOTESTSUM_JSONFILE := test/reports/specs.json
+
+# Require passing events for the named tests in the latest specs report (package and tests required).
+check-specs: export tests := $(value tests)
+check-specs:
+	@bash scripts/ci/check-specs "$(MODULE)/$$package" "$$tests"
 
 # Report Linux prerequisites as JSON; profile=namespaces selects isolation checks.
 test-environment:
@@ -96,15 +100,23 @@ verify-cgroup-container: export image := $(value image)
 verify-cgroup-container:
 	@bash scripts/cgroup "$$image" "$$GO_LINUX_TEST_ARCH"
 
-# Verify cgroup HugeTLB pool accounting in a fresh Linux 7.0 QEMU guest (arch required, accelerator=tcg or kvm).
+# Verify cgroup HugeTLB pool accounting on the pinned stable kernel (arch required, accelerator=tcg or kvm).
 verify-hugetlb-vm: export accelerator := $(or $(value accelerator),tcg)
 verify-hugetlb-vm:
 	@bash scripts/ci/verify-vm hugetlb "$$GO_LINUX_TEST_ARCH" "$$accelerator"
 
-# Verify Landlock pathname socket and UDP rights in a Linux 7.3 QEMU guest (arch required, accelerator=tcg or kvm).
+# Verify Landlock pathname socket and UDP rights on the pinned stable kernel (arch required, accelerator=tcg or kvm).
 verify-landlock-vm: export accelerator := $(or $(value accelerator),tcg)
 verify-landlock-vm:
 	@bash scripts/ci/verify-vm landlock "$$GO_LINUX_TEST_ARCH" "$$accelerator"
+
+# Check the pinned guest kernel against the latest upstream stable release.
+check-kernel:
+	@bash scripts/ci/stable-kernel check
+
+# Update the stable kernel pin and both guest image checksums.
+update-kernel:
+	@bash scripts/ci/stable-kernel update
 
 # Record prerequisites and run required isolated mount and filesystem tests.
 verify-mount:

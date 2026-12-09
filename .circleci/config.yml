@@ -21,23 +21,15 @@ commands:
       - sync-submodules
 
 executors:
-  go-arm64: &go
+  managed-arm64: &managed
     machine:
       image: ubuntu-2604:current
     environment:
+      GO_LINUX_TEST_RUNNER_KERNEL: host
       GO_LINUX_CI_IMAGE: &go-image alexfalkowski/go:5.28
     resource_class: arm.medium
-  go-amd64:
-    <<: *go
-    resource_class: medium
-  mount-arm64: &mount
-    machine:
-      image: ubuntu-2604:current
-    environment:
-      GO_LINUX_CI_IMAGE: *go-image
-    resource_class: arm.medium
-  mount-amd64:
-    <<: *mount
+  managed-amd64:
+    <<: *managed
     resource_class: medium
   coverage:
     docker:
@@ -56,11 +48,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-rootless-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-rootless-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -75,11 +67,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-netlink-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-netlink-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -94,11 +86,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-namespace-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-namespace-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -113,14 +105,14 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
       - run:
           name: Install build tools and headers for the device-memory provider
           command: bash scripts/ci/install-dmem-deps
-      - run: make verify-cgroup-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0 io-storage=true rdma-rxe=true dmem-fixture=true
+      - run: make verify-cgroup-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> io-storage=true rdma-rxe=true dmem-fixture=true
       - run:
           name: Require configured device-memory enforcement
           command: bash scripts/ci/check-dmem-results
@@ -138,11 +130,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-seccomp-notify-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-seccomp-notify-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -157,11 +149,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: mount-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-mount-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0 write-zeroes=true
+      - run: make verify-mount-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> write-zeroes=true
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -176,7 +168,7 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: mount-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
@@ -195,11 +187,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-sched-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-sched-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -214,11 +206,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-rlimit-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-rlimit-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -233,11 +225,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-uring-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-uring-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -252,11 +244,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-perf-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-perf-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -271,11 +263,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-userfaultfd-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-userfaultfd-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -290,11 +282,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-userfaultfd-fork-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-userfaultfd-fork-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -309,12 +301,12 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
       - run: make verify-keyring-isolation image="$GO_LINUX_CI_IMAGE"
-      - run: make verify-keyring-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0 profile=request-key disposable-vm=true
+      - run: make verify-keyring-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> profile=request-key disposable-vm=true
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -329,11 +321,11 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make verify-ipc-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> kernel=7.0
+      - run: make verify-ipc-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -348,7 +340,7 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: mount-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
@@ -373,7 +365,7 @@ jobs:
       arch:
         type: enum
         enum: [arm64, amd64]
-    executor: go-<< parameters.arch >>
+    executor: managed-<< parameters.arch >>
     environment:
       GOTOOLCHAIN: go1.27.4
     working_directory: ~/go-linux
@@ -417,6 +409,7 @@ jobs:
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
+      - run: make check-kernel
       - run: bash scripts/ci/release
     resource_class: arm.large
   wait-all:

@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package fanotify provides Linux descriptor-based filesystem notifications and
-// access permission decisions. It requires Linux 7.0+, CONFIG_FANOTIFY, and
+// access permission decisions. It requires CONFIG_FANOTIFY and
 // CAP_SYS_ADMIN in the initial user namespace. Permission groups additionally
 // require CONFIG_FANOTIFY_ACCESS_PERMISSIONS. Security policy can deny either
 // syscall independently of capabilities.
