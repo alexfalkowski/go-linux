@@ -204,11 +204,11 @@ func SeccompErrnoFilter(t *testing.T, number uint32, errno syscall.Errno) *secco
 	return SeccompSyscallFilter(t, number, uint32(seccomp.Errno)|uint32(errno)) //nolint:gosec // Asserted 16-bit data above.
 }
 
-// InterruptWrites makes write return EINTR on the calling thread. Use a
+// RefuseWrites makes write return errno on the calling thread. Use a
 // dedicated locked thread in a bounded child so test reporting can still write.
-func InterruptWrites(t *testing.T) {
+func RefuseWrites(t *testing.T, errno syscall.Errno) {
 	t.Helper()
-	filter := SeccompErrnoFilter(t, unix.SYS_WRITE, unix.EINTR)
+	filter := SeccompErrnoFilter(t, unix.SYS_WRITE, errno)
 	require.NoError(t, filter.Load(seccomp.Options{
 		Synchronization: seccomp.CallingThread,
 		Privileges:      seccomp.SetNoNewPrivileges,

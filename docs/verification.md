@@ -279,6 +279,21 @@ GOFLAGS='-run=^TestContainerLifecycle$' make specs package=cgroup profile=cgroup
 
 CPU control cases verify burst readback and quota rejection, nice weight, idle transitions, utilization clamp readback and rounding, and local throttled time. Pressure stall information (PSI), CFS bandwidth accounting, and group utilization clamping are required for the selected delegated suite. Two bounded workers in a leaf restricted to one delegated CPU establish an increase in partial CPU stall time. Separate cases read memory and I/O pressure and compare IRQ pressure availability with the native file.
 
+The pressure watcher cases arm two independent CPU triggers before releasing
+bounded workers in a quota-limited leaf. They check notifications with the
+group handle closed, bounded waits on an empty group, close interruption,
+removal of the watched group, and native errors for denied writes or rejected
+windows. To run the watcher cases in isolation, use a native runner with a
+writable, private cgroup v2 delegation that enables `cpu`, `memory`, and
+`pids` for child groups. The runner needs write access to the CPU, memory,
+and I/O pressure files and permission to change the mode of `io.pressure` in
+a test-owned group.
+
+```sh
+GOFLAGS='-run=^(TestWatchPressure|TestZeroPressureWatcher)' make specs \
+    package=cgroup profile=cgroup required=true arch=amd64 delegation=/absolute/delegated/subtree
+```
+
 Memory cases check page-rounded protection and swap limits, retained peak usage after a bounded anonymous-memory workload exits, and descendant event scope under the observed mount policy. Each reclaim fixture charges 16 MiB of synced file cache after migrating the writer. The tests check hard protection, file-page eviction, and partial reclaim with `EAGAIN`. With swap disabled, the anonymous-only test compares the Go call with a direct `swappiness=max` write in a separate group and checks file-page residency after both requests. Use a disk-backed temporary directory for the fixtures. Set `TMPDIR` before running `make verify-cgroup` if the default temporary directory is memory-backed. The swap tests require the controller files and use the host's existing swap configuration.
 
 The same delegated suite exercises freezer and kill controls on test-owned groups. A descendant acknowledges a queued request after thaw and stays alive without acknowledging while frozen. The tests also verify inherited freezing, a freeze surviving closure of the handle that requested it, SIGKILL and an unpopulated snapshot after recursive termination, survival of a sibling workload, and the kernel error for a threaded target.

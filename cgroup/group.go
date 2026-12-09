@@ -202,17 +202,22 @@ func (g *Group) write(name string, data []byte) error {
 }
 
 func (g *Group) openFile(name string, flags int) (*os.File, error) {
-	var opened int
-	err := g.control("openat", name, func(fd int) error {
-		var err error
-		opened, err = unix.Openat(fd, name, flags|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-		return err
-	})
+	opened, err := g.openFileDescriptor(name, flags|unix.O_NONBLOCK)
 	if err != nil {
 		return nil, err
 	}
 
 	return os.NewFile(uintptr(opened), name), nil
+}
+
+func (g *Group) openFileDescriptor(name string, flags int) (int, error) {
+	var opened int
+	err := g.control("openat", name, func(fd int) error {
+		var err error
+		opened, err = unix.Openat(fd, name, flags|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+		return err
+	})
+	return opened, err
 }
 
 func (g *Group) control(op, name string, operation func(int) error) error {

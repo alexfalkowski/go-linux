@@ -20,7 +20,8 @@
 // proactive reclaim, task limits, peaks and events, per-device I/O, cpuset
 // placement, and HugeTLB, RDMA, miscellaneous resource, and device-memory limits and
 // accounting. CPU, memory, I/O, and IRQ pressure snapshots are available when
-// the kernel provides the corresponding files.
+// the kernel provides the corresponding files. WatchPressure adds threshold
+// notifications for CPU, memory, and I/O.
 // Start places a new os/exec command in the group at process creation.
 // AddProcess migrates a whole process through cgroup.procs. Numeric PIDs can
 // race with exit and reuse. The package leaves threaded subtree management,

@@ -14,11 +14,13 @@ Adopt consumes the input on both success and failure, eliminating conditional ca
 
 A duplicate shares file status flags with its source. Requiring or enabling nonblocking mode for Go poller reads could interfere with `os.Process` waiting through another duplicate. The package instead polls the pidfd alongside a private eventfd, accepting either blocking mode without changing it. One extra descriptor and explicit closed state are the cost of safe standard-library composition and close interruption.
 
-The wake record stays unread so every pending waiter observes shutdown. Protected file references prevent descriptor reuse while polling. This avoids a background event loop or cancellation goroutine, but each blocked waiter can occupy an OS thread. Contexts, deadlines, and wait-many orchestration are omitted rather than promised without another interruption model.
+The wake record stays unread so every pending local waiter observes shutdown. Protected file references prevent descriptor reuse while polling. This avoids a background event loop or cancellation goroutine, but each blocked waiter can occupy an OS thread.
+
+Use the existing epoll registration model for wait-many observation and bounded waits. The registration duplicates the pidfd under lifetime protection and owns that reference independently of the process handle. The private wake descriptor belongs to local waits only. The kernel keeps an exited process ready and adds hangup after reaping, so a one-shot registration suits a supervisor that handles each exit once.
 
 ## Separate observation from reaping
 
-Readiness can be observed repeatedly; child status can be consumed only once. Wait combines readiness with nonblocking waitid checks so non-children fail promptly and competing reapers retain Linux's ECHILD behavior. Caching an Exit would hide whether this call actually reaped the child. Close releases handles without killing or reaping.
+Readiness can be observed repeatedly. Child status can be consumed only once. Wait combines readiness with nonblocking waitid checks so non-children fail promptly and competing reapers retain Linux's ECHILD behavior. Caching an Exit would hide whether this call actually reaped the child. Close releases handles. Adopted descriptors retain their kernel last-close policy.
 
 The private SIGCHLD decoder is shared with the [process](process.md) wait-any path. It reads the maintained x/sys siginfo storage using the supported amd64/arm64 ABI, without depending on Go's private process structures. CoreDump preserves CLD_DUMPED rather than inferring it from a signal or promising that a core file exists.
 

@@ -162,7 +162,34 @@ if some, ok := snapshot["some"]; ok {
 }
 ```
 
-`ParsePressure` decodes the same native records from captured data. Availability depends on kernel configuration and runtime PSI and IRQ accounting settings. Reads preserve the kernel's error if the file is missing or the kernel refuses the read. If the group's PSI accounting is disabled, its cumulative totals stop updating. Pressure thresholds, notifications, and accounting configuration are outside this API. [Linux 7.0 PSI interface](https://docs.kernel.org/7.0/accounting/psi.html).
+`ParsePressure` decodes the same native records from captured data. Availability depends on kernel configuration and runtime PSI and IRQ accounting settings. Reads preserve the kernel's error if the file is missing or the kernel refuses the read. Disabling group PSI accounting stops updates and can hide the group's pressure files. [Linux PSI interface](https://docs.kernel.org/accounting/psi.html).
+
+### Wait for a pressure threshold
+
+Call `group.WatchPressure(cgroup.CPU, cgroup.PressureSome, 50*time.Millisecond, 2*time.Second)`
+to arm a notification for at least 50 milliseconds of cumulative CPU stall in
+a two-second window. Choose `CPU`, `Memory`, or `IO`, and `PressureSome` or
+`PressureFull`. Durations must be whole microseconds and the threshold must be
+positive and at most the window. Linux limits windows to ten seconds and requires
+multiples of two seconds for openers without effective `CAP_SYS_RESOURCE`.
+The call requires write access to the corresponding pressure file. Missing files,
+permission errors, and rejected windows retain their kernel errors. [Linux PSI trigger validation](https://github.com/gregkh/linux/blob/v7.3.8/kernel/sched/psi.c)
+
+`watcher.Wait(timeout)` returns nil after a notification. Use a positive duration
+to bound the wait, zero to check immediately, or a negative value to wait
+until a notification or interruption. A timeout matches `os.ErrDeadlineExceeded`.
+The wait budget is independent of the threshold window. Notifications can
+coalesce and Linux reports at most one per trigger window. Use the snapshot
+methods to inspect pressure before choosing how to respond.
+
+Each watcher owns its trigger, including when several watch the same file.
+Close it to disarm the trigger and interrupt pending waits with `os.ErrClosed`.
+If the wake write fails, the watcher stays active. Retry `Close` from a thread
+that can write to the wake descriptor.
+Closing the group handle leaves the watchers active. If Linux reports that the
+source is gone or inactive during a wait, the error matches `EIO`. See the
+[watcher example](../cgroup/example_test.go). IRQ thresholds and host-wide PSI
+are outside the trigger API.
 
 ## Limit and observe block I/O
 

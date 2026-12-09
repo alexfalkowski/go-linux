@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/alexfalkowski/go-linux/v7/epoll"
 	"github.com/alexfalkowski/go-linux/v7/pidfd"
 )
 
@@ -82,6 +83,52 @@ func ExampleOpenProcess() {
 	fmt.Println("process exists")
 
 	// Output: process exists
+}
+
+func ExampleProcess_Register() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	command := exec.CommandContext(ctx, "/bin/true")
+	if err := command.Start(); err != nil {
+		panic(err)
+	}
+	defer func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+	}()
+
+	process, err := pidfd.OpenProcess(command.Process)
+	if err != nil {
+		panic(err)
+	}
+	defer process.Close()
+
+	poller, err := epoll.New()
+	if err != nil {
+		panic(err)
+	}
+	defer poller.Close()
+
+	registration, err := process.Register(poller, epoll.Readable|epoll.OneShot)
+	if err != nil {
+		panic(err)
+	}
+	defer registration.Close()
+
+	events := make([]epoll.Event, 1)
+	n, err := poller.Wait(events, time.Second)
+	if err != nil {
+		panic(err)
+	}
+	if n == 1 && events[0].Registration == registration && events[0].Events&epoll.Readable != 0 {
+		if err := command.Wait(); err != nil {
+			panic(err)
+		}
+		fmt.Println("worker exited and was reaped")
+	}
+
+	// Output: worker exited and was reaped
 }
 
 // The parent reads the report through its duplicate of the worker’s file.

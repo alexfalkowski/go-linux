@@ -22,6 +22,9 @@ const ErrTryAgain = syscall.EAGAIN
 // ErrInterrupted preserves Linux EINTR for interrupted operation assertions.
 const ErrInterrupted = syscall.EINTR
 
+// ErrIO preserves Linux EIO for exact error assertions.
+const ErrIO = syscall.EIO
+
 // ErrWouldBlock preserves Linux EWOULDBLOCK for nonblocking lock contention.
 const ErrWouldBlock = syscall.EWOULDBLOCK
 

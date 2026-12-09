@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alexfalkowski/go-linux/v7/epoll"
 	"github.com/alexfalkowski/go-linux/v7/internal/waitstatus"
 	"golang.org/x/sys/unix"
 )
@@ -82,7 +83,9 @@ func OpenProcess(process *os.Process) (*Process, error) {
 // preexisting file deadlines are left unchanged. Waits use separate polling.
 //
 // Use OpenProcess to borrow an os.Process safely. Never adopt a borrowed
-// descriptor. Adoption grants no additional reaping or signaling rights. See [pidfd_open(2)] for process-handle semantics.
+// descriptor. Adoption grants no additional reaping or signaling rights.
+// The adopted file retains its kernel close behavior, including any autokill
+// policy set at creation. See [pidfd_open(2)] for process-handle semantics.
 //
 // [pidfs]: https://github.com/torvalds/linux/blob/v7.0/fs/pidfs.c
 // [pidfd_open(2)]: https://man7.org/linux/man-pages/man2/pidfd_open.2.html
@@ -136,8 +139,8 @@ func Adopt(file *os.File) (*Process, error) {
 // Process owns a process pidfd and a private eventfd for close interruption.
 // Its methods are safe for concurrent use; do not copy a Process after first
 // use. The zero value owns nothing and its methods match os.ErrInvalid. Nil
-// receivers are unsupported. Closing a handle neither signals nor reaps its
-// process. Signal, duplication, and waits after Close match os.ErrClosed.
+// receivers are unsupported. See Close for descriptor release semantics. Valid
+// operations after Close match os.ErrClosed.
 //
 // WaitReady observers may all succeed. Wait callers compete with each other
 // and external reapers: only one can consume child status, and the others
@@ -254,14 +257,35 @@ func (p *Process) WaitReady() error {
 	})
 }
 
+// Register observes process exit through poller with [epoll.Poller.Add]'s
+// interest, validation, and error semantics. epoll.Readable reports exit
+// readiness, which persists after reaping. Linux also reports epoll.Hangup
+// after reaping. Use epoll.Readable|epoll.OneShot to receive a single event
+// per arm. Registration preserves the caller's existing reaping responsibility.
+//
+// The registration owns its own pidfd reference. Close it or its poller to
+// stop observing the process. Closing p leaves existing registrations active.
+// Closing the registration or poller leaves p open. A registration can hold
+// the last reference to an adopted pidfd with a kernel autokill policy.
+// A valid call overlapping Close may succeed or return os.ErrClosed. A nil poller,
+// zero process, or unknown interests match os.ErrInvalid. Failure returns nil.
+func (p *Process) Register(poller *epoll.Poller, interests epoll.Events) (*epoll.Registration, error) {
+	if poller == nil {
+		return nil, os.ErrInvalid
+	}
+
+	return poller.Add(p.file, interests)
+}
+
 // Wait reaps an eligible child using [waitid(2)] with P_PIDFD and WEXITED.
 // Normal exit and signal termination both return an Exit with nil error.
 // A non-child or an already reaped child returns ECHILD, including when another
 // concurrent waiter wins. Status is not cached. Errors return a zero Exit.
 //
-// The caller must own reaping. For an exec.Cmd child, use WaitReady here and
-// Cmd.Wait to reap and finish pipe cleanup. For an os.StartProcess child,
-// choose one wait owner; after this method reaps, call os.Process.Release.
+// The caller must own reaping. For an exec.Cmd child, use WaitReady or Register
+// to observe exit and Cmd.Wait to reap and finish pipe cleanup. For an
+// os.StartProcess child, choose one wait owner. After this method reaps,
+// call os.Process.Release.
 // Traced children and stop/continue notifications are outside this contract.
 //
 // Wait uses nonblocking status checks plus WaitReady. Close interrupts pending
@@ -295,8 +319,9 @@ func (p *Process) Wait() (Exit, error) {
 	}
 }
 
-// Close releases both owned descriptors and interrupts pending waits. Repeated
-// Close matches os.ErrClosed. It neither kills nor reaps the process.
+// Close releases both owned descriptors and interrupts pending local waits.
+// Repeated Close matches os.ErrClosed. Close performs no explicit signal or
+// reap. An adopted autokill pidfd follows its kernel policy on last close.
 func (p *Process) Close() error {
 	if p.file == nil {
 		return os.ErrInvalid

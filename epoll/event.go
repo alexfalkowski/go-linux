@@ -48,7 +48,8 @@ const OneShot Events = unix.EPOLLONESHOT
 // changes to a new registration. Event order and one event per I/O operation
 // are not guaranteed.
 type Event struct {
-	// Registration is the exact pointer returned by Poller.Add.
+	// Registration is the exact pointer returned by Poller.Add or a source's
+	// typed Register method.
 	Registration *Registration
 	// Events contains kernel condition bits, not the requested trigger flags.
 	Events Events

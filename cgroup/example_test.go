@@ -4,6 +4,7 @@ package cgroup_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -355,4 +356,38 @@ func TestStartExample(t *testing.T) {
 	require.Equal(t, "exit code: 0\n", test.ExampleOutput(t, ExampleGroup_Start))
 
 	require.Equal(t, uint64(1), test.Value(t, group.PIDsPeak))
+}
+
+// In an empty delegated cgroup, the wait expires.
+//
+//	no I/O pressure notification
+func ExampleGroup_WatchPressure() {
+	group, err := cgroup.Open(os.Getenv("CGROUP_WORKLOAD"))
+	if err != nil {
+		panic(err)
+	}
+	defer group.Close()
+
+	watcher, err := group.WatchPressure(cgroup.IO, cgroup.PressureSome, 50*time.Millisecond, 2*time.Second)
+	if err != nil {
+		panic(err)
+	}
+	defer watcher.Close()
+
+	err = watcher.Wait(100 * time.Millisecond)
+	switch {
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		fmt.Println("no I/O pressure notification")
+	case err != nil:
+		panic(err)
+	default:
+		fmt.Println("I/O pressure threshold reached")
+	}
+}
+
+func TestWatchPressureExample(t *testing.T) {
+	_, path := test.DelegatedCgroupWithPath(t)
+	t.Setenv("CGROUP_WORKLOAD", path)
+
+	require.Equal(t, "no I/O pressure notification\n", test.ExampleOutput(t, ExampleGroup_WatchPressure))
 }
