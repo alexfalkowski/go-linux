@@ -111,11 +111,11 @@ jobs:
       - checkout-submodules
       - run:
           name: Install build tools and headers for the device-memory provider
-          command: bash scripts/ci/install-dmem-deps
+          command: scripts/ci/install-dmem-deps
       - run: make verify-cgroup-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> io-storage=true rdma-rxe=true dmem-fixture=true
       - run:
           name: Require configured device-memory enforcement
-          command: bash scripts/ci/check-dmem-results
+          command: scripts/ci/check-dmem-results
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -230,7 +230,7 @@ jobs:
     steps:
       - checkout-submodules
       - run: make verify-uring-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
-      - run: bash scripts/ci/verify-uring-links << parameters.arch >> << pipeline.parameters.vm-accelerator >>
+      - run: scripts/ci/verify-uring-links << parameters.arch >> << pipeline.parameters.vm-accelerator >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -347,7 +347,7 @@ jobs:
       - checkout-submodules
       - run:
           name: Disable clock synchronization in this disposable VM
-          command: bash scripts/ci/disable-ntp
+          command: scripts/ci/disable-ntp
       - run: make verify-timerfd-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >> clock_change=true
       - store_test_results:
           path: test/reports
@@ -372,7 +372,7 @@ jobs:
       - checkout-submodules
       - run:
           name: Install VM verification tools
-          command: bash scripts/ci/install-vm-deps << parameters.arch >>
+          command: scripts/ci/install-vm-deps << parameters.arch >>
       - run: make dep
       - run: make verify-<< parameters.suite >>-vm arch=<< parameters.arch >> accelerator=<< pipeline.parameters.vm-accelerator >>
       - store_test_results:
@@ -409,7 +409,7 @@ jobs:
     steps:
       - checkout-submodules
       - run: make check-kernel
-      - run: bash scripts/ci/release
+      - run: scripts/ci/release
     resource_class: arm.large
   wait-all:
     executor: alpine

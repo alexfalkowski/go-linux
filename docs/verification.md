@@ -490,7 +490,7 @@ file, CI reruns just `TestFallocateFailureCancelsLinkedWriteAndSync` in the
 small pinned-kernel guest and requires a pass. A host with the kernel fix
 finishes this check directly. The guest writes separate
 `uring-links-*` reports alongside the host results. To apply the same
-decision to a local host report, run `bash scripts/ci/verify-uring-links
+decision to a local host report, run `scripts/ci/verify-uring-links
 amd64 tcg` (or select `arm64`).
 
 The environment report includes the observed `io_uring_disabled` setting and

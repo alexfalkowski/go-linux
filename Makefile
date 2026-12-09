@@ -28,7 +28,7 @@ specs: export GOTESTSUM_JSONFILE := test/reports/specs.json
 # Require passing events for the named tests in the latest specs report (package and tests required).
 check-specs: export tests := $(value tests)
 check-specs:
-	@bash scripts/ci/check-specs "$(MODULE)/$$package" "$$tests"
+	@scripts/ci/check-specs "$(MODULE)/$$package" "$$tests"
 
 # Report Linux prerequisites as JSON; profile=namespaces selects isolation checks.
 test-environment:
@@ -44,21 +44,21 @@ verify-rootless: dep
 # Run rootless verification in a nonroot Docker container with the pinned syscall profile (image, arch required).
 verify-rootless-container: export image := $(value image)
 verify-rootless-container:
-	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Upload coverage from a nonroot Docker container using the Go image (image required).
 codecov-upload-container: export image := $(value image)
 codecov-upload-container:
-	@bash scripts/coverage "$$image"
+	@scripts/coverage "$$image"
 
 # Stage the raw CI coverage profile in its facility/architecture workspace partition.
 coverage-workspace-stage: export partition := $(value partition)
 coverage-workspace-stage:
-	@bash scripts/coverage-workspace stage "$$partition"
+	@scripts/coverage-workspace stage "$$partition"
 
 # Merge all required CI workspace profiles into profile.cov before running coverage.
 coverage-workspace-merge:
-	@bash scripts/coverage-workspace merge
+	@scripts/coverage-workspace merge
 
 # Record prerequisites and run both required isolated Netlink suites.
 verify-netlink:
@@ -68,7 +68,7 @@ verify-netlink:
 # Run required Netlink verification in privileged Docker (image and native arch required).
 verify-netlink-container: export image := $(value image)
 verify-netlink-container:
-	@bash scripts/netlink "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/netlink "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Record prerequisites and run required namespace, process supervision, device-metadata, pidfd, capability, and security scenarios.
 verify-namespace:
@@ -78,7 +78,7 @@ verify-namespace:
 # Run namespace, capability, and security privilege verification in privileged Docker (image and native arch required).
 verify-namespace-container: export image := $(value image)
 verify-namespace-container:
-	@bash scripts/namespace "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/namespace "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Record prerequisites and run required seccomp supervisor and target scenarios.
 verify-seccomp-notify: dep
@@ -88,7 +88,7 @@ verify-seccomp-notify: dep
 # Run seccomp notification verification in a nonroot Docker container (image and native arch required).
 verify-seccomp-notify-container: export image := $(value image)
 verify-seccomp-notify-container:
-	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" seccomp-notify
+	@scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" seccomp-notify
 
 # Run required cgroup tests (delegation, optional io-device, hugetlb-pool=true, rdma-device, misc-sev=true, dmem-fixture=true).
 verify-cgroup:
@@ -98,25 +98,25 @@ verify-cgroup:
 # Run required cgroup verification in Docker (image, arch required; io-storage=true, rdma-rxe=true, dmem-fixture=true on a disposable host).
 verify-cgroup-container: export image := $(value image)
 verify-cgroup-container:
-	@bash scripts/cgroup "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/cgroup "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Verify cgroup HugeTLB pool accounting on the pinned stable kernel (arch required, accelerator=tcg or kvm).
 verify-hugetlb-vm: export accelerator := $(or $(value accelerator),tcg)
 verify-hugetlb-vm:
-	@bash scripts/ci/verify-vm hugetlb "$$GO_LINUX_TEST_ARCH" "$$accelerator"
+	@scripts/ci/verify-vm hugetlb "$$GO_LINUX_TEST_ARCH" "$$accelerator"
 
 # Verify Landlock pathname socket and UDP rights on the pinned stable kernel (arch required, accelerator=tcg or kvm).
 verify-landlock-vm: export accelerator := $(or $(value accelerator),tcg)
 verify-landlock-vm:
-	@bash scripts/ci/verify-vm landlock "$$GO_LINUX_TEST_ARCH" "$$accelerator"
+	@scripts/ci/verify-vm landlock "$$GO_LINUX_TEST_ARCH" "$$accelerator"
 
 # Check the pinned guest kernel against the latest upstream stable release.
 check-kernel:
-	@bash scripts/ci/stable-kernel check
+	@scripts/ci/stable-kernel check
 
 # Update the stable kernel pin and both guest image checksums.
 update-kernel:
-	@bash scripts/ci/stable-kernel update
+	@scripts/ci/stable-kernel update
 
 # Record prerequisites and run required isolated mount and filesystem tests.
 verify-mount:
@@ -126,7 +126,7 @@ verify-mount:
 # Run required mount verification in privileged Docker (image and arch required). Select write-zeroes=true on a disposable host.
 verify-mount-container: export image := $(value image)
 verify-mount-container:
-	@bash scripts/mount "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/mount "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Record prerequisites and run required isolated descriptor/permission fanotify tests (arch optional).
 verify-fanotify:
@@ -136,7 +136,7 @@ verify-fanotify:
 # Run fanotify verification in privileged Docker (image and arch required).
 verify-fanotify-container: export image := $(value image)
 verify-fanotify-container:
-	@bash scripts/fanotify "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/fanotify "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Record prerequisites and run required real-time scheduling tests on a disposable runner.
 verify-sched:
@@ -146,7 +146,7 @@ verify-sched:
 # Run required scheduling verification in rootful Docker (image and native arch required).
 verify-sched-container: export image := $(value image)
 verify-sched-container:
-	@bash scripts/sched "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/sched "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Record prerequisites and run required hard-limit raise tests on a disposable runner.
 verify-rlimit:
@@ -156,7 +156,7 @@ verify-rlimit:
 # Run required resource-limit verification in rootful Docker (image and native arch required).
 verify-rlimit-container: export image := $(value image)
 verify-rlimit-container:
-	@bash scripts/rlimit "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/rlimit "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Record prerequisites and run required asynchronous file I/O tests.
 verify-uring:
@@ -166,7 +166,7 @@ verify-uring:
 # Run required io_uring verification in a nonroot Docker container (image and native arch required).
 verify-uring-container: export image := $(value image)
 verify-uring-container:
-	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" uring
+	@scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" uring
 
 # Record prerequisites and run required software counter, group, and sampling tests.
 verify-perf:
@@ -176,7 +176,7 @@ verify-perf:
 # Run required perf verification in Docker (image and native arch required).
 verify-perf-container: export image := $(value image)
 verify-perf-container:
-	@bash scripts/perf "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/perf "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Record prerequisites and run required user-mode fault resolution and mapping event tests.
 verify-userfaultfd:
@@ -187,7 +187,7 @@ verify-userfaultfd:
 # Run required userfaultfd verification in a nonroot Docker container (image and native arch required).
 verify-userfaultfd-container: export image := $(value image)
 verify-userfaultfd-container:
-	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" userfaultfd
+	@scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" userfaultfd
 
 # Record prerequisites and run required userfaultfd fork event tests.
 verify-userfaultfd-fork:
@@ -197,7 +197,7 @@ verify-userfaultfd-fork:
 # Verify fork events in rootful Docker with CAP_SYS_PTRACE (image and native arch required).
 verify-userfaultfd-fork-container: export image := $(value image)
 verify-userfaultfd-fork-container:
-	@bash scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" userfaultfd-fork
+	@scripts/rootless "$$image" "$$GO_LINUX_TEST_ARCH" userfaultfd-fork
 
 # Run the keyring suite (profile=request-key includes construction on the disposable VM).
 verify-keyring: override profile := $(if $(filter request-key,$(profile)),request-key,keyring)
@@ -209,12 +209,12 @@ verify-keyring:
 verify-keyring-container: export image := $(value image)
 verify-keyring-container: export GO_LINUX_TEST_DISPOSABLE_VM := $(value disposable-vm)
 verify-keyring-container:
-	@bash scripts/keyring "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/keyring "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Check that the keyring launcher rejects an unremapped UID on rootful Docker (image required).
 verify-keyring-isolation: export image := $(value image)
 verify-keyring-isolation:
-	@bash scripts/keyring-isolation "$$image"
+	@scripts/keyring-isolation "$$image"
 
 # Record prerequisites and run the required private IPC namespace suites.
 verify-ipc:
@@ -224,7 +224,7 @@ verify-ipc:
 # Verify IPC in a private Docker IPC namespace (image and native arch required).
 verify-ipc-container: export image := $(value image)
 verify-ipc-container:
-	@bash scripts/ipc "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/ipc "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Run clock-changing timerfd tests only on a disposable VM (set clock_change=true).
 verify-timerfd: export GO_LINUX_TEST_CLOCK_CHANGE := $(clock_change)
@@ -239,7 +239,7 @@ verify-timerfd:
 verify-timerfd-container: export image := $(value image)
 verify-timerfd-container: export GO_LINUX_TEST_CLOCK_CHANGE := $(clock_change)
 verify-timerfd-container:
-	@bash scripts/timerfd "$$image" "$$GO_LINUX_TEST_ARCH"
+	@scripts/timerfd "$$image" "$$GO_LINUX_TEST_ARCH"
 
 # Run go vet over the module, including test code.
 vet:

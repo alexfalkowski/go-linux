@@ -153,4 +153,4 @@ if [[ ! -s $environment || ! -s $junit ]] ||
   exit 1
 fi
 
-bash scripts/ci/check-specs "$package" "${tests[*]}" "$events"
+scripts/ci/check-specs "$package" "${tests[*]}" "$events"

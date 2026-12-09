@@ -26,7 +26,7 @@ if [[ $outcome == pass ]]; then
 fi
 
 if [[ ${CIRCLECI:-} == true ]]; then
-  bash scripts/ci/install-vm-deps "$1"
+  scripts/ci/install-vm-deps "$1"
   export PATH="$HOME/.local/bin:$PATH"
 fi
-exec bash scripts/ci/verify-vm uring-links "$1" "$2"
+exec scripts/ci/verify-vm uring-links "$1" "$2"

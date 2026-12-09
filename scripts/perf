@@ -12,7 +12,7 @@ if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ]]; then
 fi
 
 if [[ $(docker info --format '{{json .SecurityOptions}}') == *'name=rootless'* ]]; then
-  exec bash scripts/rootless "$1" "$2" perf
+  exec scripts/rootless "$1" "$2" perf
 fi
 
 printf 'executor=machine container=%s arch=%s capability=PERFMON\n' "$1" "$2"
