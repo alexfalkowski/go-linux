@@ -1,6 +1,6 @@
 # 📁 file
 
-`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, linking and rename, reflink, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
+`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, protected writes, linking and rename, reflink, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
 
 ## Good for
 
@@ -46,6 +46,12 @@ Add `Direct` to request `O_DIRECT` for a storage file. Query the open file with 
 
 Add `DataSync` for a journal whose writes must synchronize data and the metadata needed to retrieve it. Add `Sync` when writes must also synchronize other associated file metadata. These flags apply to each write. Use `File.Sync` or `Fdatasync` for an explicit flush and synchronize the containing directory separately when its entry needs to persist. [Executable journal example](../file/example_test.go)
 
+### Torn-write protection
+
+To overwrite a fixed-size journal record, open the segment with `file.Direct|file.ReadWrite` and add `file.DataSync` if every successful write must reach storage before returning. Query `file.Stat(segment, file.MaskAtomicWrite|file.MaskDirectIOAlignment)` and check the returned mask bits and nonzero limits. Allocate an address-aligned buffer whose size is a power of two within the atomic-write limits and meets the direct-I/O length alignment. Choose a file offset that is a multiple of both the buffer length and the reported direct-I/O offset alignment.
+
+Call `file.WriteAtomicAt(segment, record, offset)` and check the byte count and error. Linux applies torn-write protection to the requested range in one write. The call borrows the file, keeps its current position, and uses the given offset even on an append descriptor. Filesystem and alignment errors retain their errno. A short result reports `io.ErrShortWrite` without sending a second write. Use synchronous I/O or an explicit flush for durability. [XFS journal-record scenario](../mount/file_controls_test.go) · [Linux pwritev2 documentation](https://man7.org/linux/man-pages/man2/pwritev2.2.html)
+
 ## Extended metadata
 
 `Stat(opened, file.MaskBasic|file.MaskBirthTime|file.MaskMountID)` observes the open inode, including after unlink. `StatAt(dir, name, file.StatOptions{...})` resolves a name relative to a borrowed directory. Set `Flags` to `file.StatNoFollow` to query the symlink itself, `file.StatNoAutomount` to suppress a final automount, or their bitwise combination. Set `Sync` to SyncDefault, SyncForce, or SyncDont. An empty name observes the handle itself, permitting explicit synchronization of an open file.
@@ -58,7 +64,7 @@ For direct I/O, request `MaskDirectIOAlignment|MaskDirectIOReadAlignment`. The f
 
 For backup traversal, request `MaskSubvolumeID` and use `SubvolumeID` to identify the containing subvolume on that filesystem. Filesystems without subvolume metadata omit the bit.
 
-For protected direct writes, request `MaskAtomicWrite`. A returned bit validates the minimum and maximum write sizes in bytes, the optimized maximum size, and the maximum number of I/O vectors for one write. A valid zero minimum means the file does not support atomic writes. When atomic writes are supported, a zero optimized maximum means the ordinary maximum is the optimized limit. Check `AttributesMask&file.AtomicWrite` before interpreting the separate `Attributes&file.AtomicWrite` capability bit. These fields report kernel limits. Issuing protected writes is outside the `file` API.
+For [protected direct writes](#torn-write-protection), request `MaskAtomicWrite`. A returned bit validates the minimum and maximum write sizes in bytes, the optimized maximum size, and the maximum number of I/O vectors for one write. A valid zero minimum means the file does not support atomic writes. When atomic writes are supported, a zero optimized maximum means the ordinary maximum is the optimized limit. Check `AttributesMask&file.AtomicWrite` before interpreting the separate `Attributes&file.AtomicWrite` capability bit.
 
 `StatAt` uses ordinary Linux resolution and permits escapes, intermediate symlinks, and mount crossings. For a constrained lookup, call `Open` with the required restrictions and then `Stat` on its result. Metadata fields can reflect different instants during concurrent mutation; neither one query nor multiple queries promise an atomic snapshot.
 

@@ -24,7 +24,14 @@ const NoDev Attributes = unix.MOUNT_ATTR_NODEV
 // NoExec requests MOUNT_ATTR_NOEXEC, prohibiting direct program execution.
 const NoExec Attributes = unix.MOUNT_ATTR_NOEXEC
 
-const supportedAttributes = ReadOnly | NoSUID | NoDev | NoExec
+// NoSymFollow requests MOUNT_ATTR_NOSYMFOLLOW, prohibiting traversal through
+// symlinks on this mount. Symlinks can still be created and inspected.
+const NoSymFollow Attributes = unix.MOUNT_ATTR_NOSYMFOLLOW
+
+const supportedAttributes = ReadOnly | NoSUID | NoDev | NoExec | NoSymFollow
+
+// ST_NOSYMFOLLOW from Linux include/linux/statfs.h is absent from x/sys.
+const statfsNoSymFollow = 0x2000
 
 // AttributeScope selects which mounts receive an attribute change.
 type AttributeScope uint8
@@ -124,8 +131,9 @@ func (h *Handle) Stat() (os.FileInfo, error) {
 	return h.file.Stat()
 }
 
-// Attributes queries the current ReadOnly, NoSUID, NoDev, and NoExec restrictions
-// using fstatfs, including while detached. Other kernel flags are omitted.
+// Attributes queries the current ReadOnly, NoSUID, NoDev, NoExec, and
+// NoSymFollow restrictions using fstatfs, including while detached.
+// Other kernel flags are omitted.
 // Changes through another mount reference can make the snapshot stale.
 // Errors return zero and preserve errno identity through os.PathError.
 func (h *Handle) Attributes() (Attributes, error) {
@@ -146,6 +154,7 @@ func (h *Handle) Attributes() (Attributes, error) {
 		{unix.ST_NOSUID, NoSUID},
 		{unix.ST_NODEV, NoDev},
 		{unix.ST_NOEXEC, NoExec},
+		{statfsNoSymFollow, NoSymFollow},
 	} {
 		if stat.Flags&flag.stat != 0 {
 			attributes |= flag.attribute

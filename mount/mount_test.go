@@ -371,6 +371,43 @@ func TestAttributeChangesSetAndClearOnlyTheRequestedRestrictions(t *testing.T) {
 	require.NoError(t, handle.SetAttributes(mount.AttributeChange{}))
 }
 
+func TestNoSymFollowBlocksSymlinkTraversalUntilCleared(t *testing.T) {
+	if !test.MountNamespace(t) {
+		return
+	}
+
+	config := test.MountConfig(t)
+	require.NoError(t, config.Create())
+	handle, err := config.Mount(mount.NoSymFollow | mount.NoExec)
+	require.NoError(t, err)
+	test.Cleanup(t, handle)
+	require.Equal(t, mount.NoSymFollow|mount.NoExec, test.Value(t, handle.Attributes))
+
+	path := t.TempDir()
+	test.AttachMount(t, handle, nil, path, path)
+	value := filepath.Join(path, "value")
+	link := filepath.Join(path, "link")
+	require.NoError(t, os.WriteFile(value, []byte("mount contents"), 0o600))
+	require.NoError(t, os.Symlink("value", link))
+
+	_, err = os.ReadFile(link)
+	require.ErrorIs(t, err, test.ErrSymlinkLoop)
+	contents, err := os.ReadFile(value)
+	require.NoError(t, err)
+	require.Equal(t, "mount contents", string(contents))
+
+	require.NoError(t, handle.SetAttributes(mount.AttributeChange{Clear: mount.NoSymFollow}))
+	require.Equal(t, mount.NoExec, test.Value(t, handle.Attributes))
+	contents, err = os.ReadFile(link)
+	require.NoError(t, err)
+	require.Equal(t, "mount contents", string(contents))
+
+	require.NoError(t, handle.SetAttributes(mount.AttributeChange{Set: mount.NoSymFollow}))
+	require.Equal(t, mount.NoSymFollow|mount.NoExec, test.Value(t, handle.Attributes))
+	_, err = os.ReadFile(link)
+	require.ErrorIs(t, err, test.ErrSymlinkLoop)
+}
+
 func TestConfigurationErrorsPreserveCompleteDiagnostics(t *testing.T) {
 	if !test.MountNamespace(t) {
 		return
