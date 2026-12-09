@@ -15,5 +15,6 @@
 // wait that can occupy an OS thread; it does not replace Go's network poller.
 // File I/O and its deadlines remain the caller's responsibility. No raw
 // descriptors, callbacks, or underlying files are exposed.
-// Event counters and timers join a poller through their own Register methods.
+// Event counters, timers, and pidfd process handles join a poller through
+// their own Register methods.
 package epoll

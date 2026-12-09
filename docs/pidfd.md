@@ -8,13 +8,33 @@ Good for supervisors that need a stable process handle for exit observation and 
 
 ## Observe a command
 
-Start an `exec.Cmd`, call `pidfd.OpenProcess(command.Process)`, and defer closing the returned `*pidfd.Process`. `process.WaitReady()` waits for the last thread to exit without consuming child status. Call `command.Wait()` to reap the child and complete os/exec pipe cleanup. Closing a pidfd neither kills nor reaps the process.
+Start an `exec.Cmd`, call `pidfd.OpenProcess(command.Process)`, and defer closing the returned `*pidfd.Process`. `process.WaitReady()` waits for the last thread to exit without consuming child status. Closing this observation handle releases its reference. Call `command.Wait()` to reap the child and complete os/exec pipe cleanup.
 
 `OpenProcess` borrows `command.Process` only during acquisition and owns a close-on-exec duplicate of its stable native handle. It does not consume, release, signal, or reap the original process. Either owner can close independently. Unavailable native handles return `os.ErrNoHandle`; errors after Wait or Release are preserved. There is no PID fallback. Failed acquisition returns nil and closes all acquired descriptors.
 
 Use `pidfd.Open(pid)` when only a numeric PID is available. Numeric lookup can race with exit, reaping, and PID reuse; keep the intended process alive or unreaped during acquisition. Once acquired, a handle retains its process identity.
 
 See the executable [observation example](../pidfd/example_test.go) for a bounded command lifecycle and the [package documentation](../pidfd/doc.go) for the package boundary.
+
+## Observe worker exits with epoll
+
+Call `process.Register(poller, epoll.Readable|epoll.OneShot)` for each worker.
+Keep the worker or its `exec.Cmd` keyed by the returned registration. A bounded
+`poller.Wait` can report exits alongside timers and other readiness sources.
+Linux reports `epoll.Readable` at exit and adds `epoll.Hangup` after reaping.
+Exit readiness persists, including when registering a process handle after its
+worker has been reaped. One-shot delivery disables the registration after the
+first event. Call `Cmd.Wait` to reap and finish pipe cleanup for an `exec.Cmd`.
+
+Close the registration to stop watching, or close the poller to release all its
+registrations. Each registration owns a duplicate, so closing the process
+handle leaves its registrations active. A valid registration call racing with
+process close can succeed or return `os.ErrClosed`. See the
+[registration example](../pidfd/example_test.go) and the [epoll guide](epoll.md).
+
+An adopted pidfd retains any kernel autokill policy. The last descriptor
+reference can belong to a registration, in which case releasing it triggers
+the kernel's last-close policy. [Linux pidfs](https://github.com/gregkh/linux/blob/v7.3.8/fs/pidfs.c)
 
 ## Adopt an existing handle
 
@@ -36,9 +56,9 @@ Multiple `WaitReady` observers can all succeed, including after reaping. Multipl
 
 Methods are safe concurrently, but do not copy an initialized process. The zero value returns `os.ErrInvalid`. Repeated close, signaling, duplication, and waits after close match `os.ErrClosed`. Nil receivers are unsupported. Close interrupts pending waits. A concurrent signal, duplication, or reap may still succeed.
 
-Each process owns a pidfd and a private eventfd used to wake every pending poll wait on close. Each blocked waiter may occupy an OS thread. There is no context, deadline, or wait-many API, and preexisting deadlines on adopted files do not affect waits. This avoids changing flags shared with another descriptor owner.
+Each process owns a pidfd and a private eventfd used to wake every pending local poll wait on close. Each blocked waiter may occupy an OS thread. Use epoll registration for bounded waits over multiple sources. Preexisting deadlines on adopted files do not affect waits. The package preserves flags shared with another descriptor owner.
 
-The pidfd and wake descriptor remain private. Use `Signal`, `DuplicateFile`, `WaitReady`, and `Wait` directly.
+The pidfd and wake descriptor remain private. Use `Signal`, `DuplicateFile`, `Register`, `WaitReady`, and `Wait` directly.
 
 Thread pidfds, process-group signaling, process creation, ptrace waits, stop/continue notifications, and resource-usage accounting are omitted.
 

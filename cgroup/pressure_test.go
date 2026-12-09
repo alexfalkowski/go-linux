@@ -7,7 +7,9 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alexfalkowski/go-linux/v7/cgroup"
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
@@ -125,4 +127,179 @@ func TestIRQPressurePreservesKernelAvailability(t *testing.T) {
 		require.Contains(t, stats, "full")
 		require.NotContains(t, stats, "some")
 	}
+}
+
+func TestWatchPressureObservesCPUStalls(t *testing.T) {
+	leaf := test.CgroupWithController(t, cgroup.CPU)
+	quota := cgroup.CPUBandwidth{Quota: 10 * time.Millisecond, Period: 50 * time.Millisecond}
+	require.NoError(t, leaf.SetCPUMax(quota))
+	firstWatch, err := leaf.WatchPressure(cgroup.CPU, cgroup.PressureSome, time.Millisecond, 2*time.Second)
+	require.NoError(t, err)
+	test.Cleanup(t, firstWatch)
+	secondWatch, err := leaf.WatchPressure(cgroup.CPU, cgroup.PressureSome, time.Millisecond, 2*time.Second)
+	require.NoError(t, err, "the same pressure file must support independent triggers")
+	test.Cleanup(t, secondWatch)
+
+	firstCtx, first := test.Command(t, "TestCgroupWorkloadChild", "--", "cgroup-cpu")
+	firstInput := test.StartCgroupWorkload(t, first)
+	secondCtx, second := test.Command(t, "TestCgroupWorkloadChild", "--", "cgroup-cpu")
+	secondInput := test.StartCgroupWorkload(t, second)
+	require.NoError(t, leaf.AddProcess(first.Process.Pid))
+	require.NoError(t, leaf.AddProcess(second.Process.Pid))
+	require.NoError(t, leaf.Close())
+
+	_, err = io.WriteString(firstInput, "\n")
+	require.NoError(t, err)
+	_, err = io.WriteString(secondInput, "\n")
+	require.NoError(t, err)
+	require.NoError(t, firstWatch.Wait(5*time.Second), "the first trigger should report CPU stalls after Group.Close")
+	require.NoError(t, firstWatch.Close())
+	require.NoError(t, secondWatch.Wait(5*time.Second), "closing one trigger must leave the other notification available")
+	require.NoError(t, first.Wait())
+	require.NoError(t, firstCtx.Err())
+	require.NoError(t, second.Wait())
+	require.NoError(t, secondCtx.Err())
+}
+
+func TestWatchPressureExpiresAndCloseInterruptsWaiting(t *testing.T) {
+	leaf := test.DelegatedCgroup(t)
+	before := test.Descriptors(t)
+	watcher, err := leaf.WatchPressure(cgroup.Memory, cgroup.PressureFull, time.Millisecond, 2*time.Second)
+	require.NoError(t, err)
+	test.Cleanup(t, watcher)
+
+	require.ErrorIs(t, watcher.Wait(0), os.ErrDeadlineExceeded)
+	const timeout = 20 * time.Millisecond
+	started := time.Now()
+	require.ErrorIs(t, watcher.Wait(timeout), os.ErrDeadlineExceeded)
+	require.GreaterOrEqual(t, time.Since(started), timeout, "the quiet watcher must honor the wait budget")
+
+	waited := make(chan error, 2)
+	for range 2 {
+		go func() {
+			waited <- watcher.Wait(-1)
+		}()
+	}
+	test.Pending(t, waited)
+	require.NoError(t, watcher.Close())
+	require.Equal(t, before, test.Descriptors(t), "Close must release both watcher descriptors before returning")
+	for range 2 {
+		require.ErrorIs(t, test.Receive(t, waited), os.ErrClosed)
+	}
+	require.ErrorIs(t, watcher.Wait(0), os.ErrClosed)
+	require.ErrorIs(t, watcher.Close(), os.ErrClosed)
+}
+
+func TestWatchPressureCanRetryCloseAfterDeniedWake(t *testing.T) {
+	group := test.DelegatedCgroupProcess(t)
+	if group == nil {
+		return
+	}
+	test.RecordChildCoverage(t)
+
+	before := test.Descriptors(t)
+	watcher, err := group.WatchPressure(cgroup.Memory, cgroup.PressureFull, time.Millisecond, 2*time.Second)
+	require.NoError(t, err)
+	test.Cleanup(t, watcher)
+	started := make(chan int, 1)
+	waited := make(chan error, 1)
+	go func() {
+		started <- test.LockThread()
+		waited <- watcher.Wait(-1)
+	}()
+	thread := test.Receive(t, started)
+	test.WaitForThreadPoll(t, thread)
+
+	var closeErr error
+	test.LockedThread(t, func() {
+		test.RefuseWrites(t, test.ErrPermissionDenied)
+		closeErr = watcher.Close()
+	})
+	require.ErrorIs(t, closeErr, test.ErrPermissionDenied)
+	require.ErrorIs(t, watcher.Wait(0), os.ErrDeadlineExceeded, "the quiet watcher must still accept waits")
+	test.Pending(t, waited)
+
+	require.NoError(t, watcher.Close())
+	require.ErrorIs(t, test.Receive(t, waited), os.ErrClosed)
+	require.Equal(t, before, test.Descriptors(t), "a successful retry must release both descriptors")
+	require.ErrorIs(t, watcher.Close(), os.ErrClosed)
+}
+
+func TestWatchPressureLeavesEpollWatchCountUnchanged(t *testing.T) {
+	group := test.DelegatedCgroupProcess(t)
+	if group == nil {
+		return
+	}
+	test.RecordChildCoverage(t)
+
+	before := test.EpollWatchCount(t)
+	watcher, err := group.WatchPressure(cgroup.Memory, cgroup.PressureFull, time.Millisecond, 2*time.Second)
+	require.NoError(t, err)
+	test.Cleanup(t, watcher)
+	require.Equal(t, before, test.EpollWatchCount(t), "an active pressure watcher must not consume an epoll watch")
+}
+
+func TestWatchPressurePreservesKernelRejections(t *testing.T) {
+	leaf, path := test.DelegatedCgroupWithPath(t)
+	before := test.Descriptors(t)
+	watcher, err := leaf.WatchPressure(cgroup.CPU, cgroup.PressureSome, time.Millisecond, 11*time.Second)
+	test.NoResource(t, watcher, err, test.ErrInvalidArgument)
+	require.Equal(t, before, test.Descriptors(t), "a rejected kernel write must release its descriptor")
+
+	t.Run("no write access", func(t *testing.T) {
+		test.MakeCgroupControlReadOnly(t, filepath.Join(path, "io.pressure"))
+		watcher, err := leaf.WatchPressure(cgroup.IO, cgroup.PressureSome, time.Millisecond, 2*time.Second)
+		test.NoResource(t, watcher, err, test.ErrPermissionDenied)
+	})
+}
+
+func TestWatchPressureReportsRemovedSource(t *testing.T) {
+	parent := test.DelegatedCgroup(t)
+	leaf := test.CgroupChild(t, parent, "watched")
+	watcher, err := leaf.WatchPressure(cgroup.CPU, cgroup.PressureSome, time.Millisecond, 2*time.Second)
+	require.NoError(t, err)
+	test.Cleanup(t, watcher)
+
+	require.NoError(t, parent.Remove("watched"))
+	require.ErrorIs(t, watcher.Wait(0), test.ErrIO)
+	reopened, err := leaf.WatchPressure(cgroup.CPU, cgroup.PressureSome, time.Millisecond, 2*time.Second)
+	test.NoResource(t, reopened, err, os.ErrNotExist)
+}
+
+func TestWatchPressureValidatesArgumentsBeforeGroupState(t *testing.T) {
+	group := test.CurrentCgroup(t)
+	require.NoError(t, group.Close())
+	for _, scenario := range []struct {
+		name     string
+		resource cgroup.Controller
+		class    cgroup.PressureClass
+		stall    time.Duration
+		window   time.Duration
+	}{
+		{name: "unsupported resource", resource: cgroup.PIDs, class: cgroup.PressureSome, stall: time.Millisecond, window: 2 * time.Second},
+		{name: "unknown class", resource: cgroup.CPU, class: "unknown", stall: time.Millisecond, window: 2 * time.Second},
+		{name: "zero stall", resource: cgroup.CPU, class: cgroup.PressureSome, window: 2 * time.Second},
+		{name: "negative stall", resource: cgroup.CPU, class: cgroup.PressureSome, stall: -time.Millisecond, window: 2 * time.Second},
+		{name: "stall exceeds window", resource: cgroup.CPU, class: cgroup.PressureSome, stall: time.Second, window: time.Millisecond},
+		{name: "fractional stall", resource: cgroup.CPU, class: cgroup.PressureSome, stall: time.Microsecond + 1, window: 2 * time.Second},
+		{name: "fractional window", resource: cgroup.CPU, class: cgroup.PressureSome, stall: time.Millisecond, window: 2*time.Second + 1},
+		{name: "window overflows", resource: cgroup.CPU, class: cgroup.PressureSome, stall: time.Millisecond, window: (1 << 32) * time.Microsecond},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			watcher, err := group.WatchPressure(scenario.resource, scenario.class, scenario.stall, scenario.window)
+			test.NoResource(t, watcher, err, os.ErrInvalid)
+		})
+	}
+
+	watcher, err := group.WatchPressure(cgroup.CPU, cgroup.PressureSome, time.Millisecond, 2*time.Second)
+	test.NoResource(t, watcher, err, os.ErrClosed)
+}
+
+func TestZeroPressureWatcherRejectsOperations(t *testing.T) {
+	watcher, err := new(cgroup.Group).WatchPressure(cgroup.CPU, cgroup.PressureSome, time.Millisecond, 2*time.Second)
+	test.NoResource(t, watcher, err, os.ErrInvalid)
+
+	var zero cgroup.PressureWatcher
+	require.ErrorIs(t, zero.Wait(0), os.ErrInvalid)
+	require.ErrorIs(t, zero.Close(), os.ErrInvalid)
 }

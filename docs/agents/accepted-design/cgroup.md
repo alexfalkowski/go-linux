@@ -41,6 +41,15 @@ Cpuset lists use inclusive ranges to retain sparse IDs with memory proportional 
 
 CPU burst remains a separate operation from bandwidth because the kernel exposes two control files. A preflight quota read would race with other writers. Utilization clamps use hundredths of one percent, matching the native request without floating-point conversion. Linux determines the reported value and effective clamp. CPU and pressure reads keep each native snapshot's scope and preserve missing counters or classes. The [containerd/cgroups statistics adapter](https://github.com/containerd/cgroups/blob/v3.1.3/cgroup2/manager.go) reopens files by group path and projects selected statistics into a fixed metrics schema. Reading through the existing directory handle retains group identity across rename and preserves newer fields. PSI snapshots share the native record parser and require no trigger lifetime or background reads.
 
+PSI triggers own a fresh open file description on the group-relative pressure
+file. A separate `ppoll` wait consumes `POLLPRI` directly. The kernel clears the
+trigger's pending event when it checks readiness, so enrolling this file in Go's
+runtime poller could consume the notification. A private eventfd interrupts
+waits on close. The watcher drains admitted waits before releasing their
+descriptors. Closing the directory handle leaves the separate trigger active.
+Linux owns window enforcement and notification
+coalescing. [Linux PSI monitor implementation](https://github.com/gregkh/linux/blob/v7.3.8/kernel/sched/psi.c)
+
 Memory protection, limits, and observations follow the same independent file operations. The existing counter parser retains the optional memory accounting keys that a fixed statistics schema would turn into zero values. Peak reads expose the lifetime watermark because a reset affects only future reads on the descriptor that performed it. A stateful resettable peak would need its own owner.
 
 Proactive reclaim submits one native write. Linux can return `EAGAIN` or `EINTR` after reclaiming some pages, so a repeated write could reclaim beyond the caller's budget. Keeping this operation on the owned group preserves directory identity while using the native write directly to report partial failure. A separate typed swappiness selector distinguishes the kernel policy, numeric zero, and anonymous-only mode. [Linux 7.0 reclaim implementation](https://github.com/torvalds/linux/blob/v7.0/mm/vmscan.c).

@@ -6,6 +6,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,4 +57,18 @@ func WaitForThreadExit(t *testing.T, id int) {
 		_, err := os.Stat("/proc/self/task/" + strconv.Itoa(id))
 		return os.IsNotExist(err)
 	}, 5*time.Second, time.Millisecond, "locked worker must exit")
+}
+
+// WaitForThreadPoll waits until procfs shows the locked fixture thread in ppoll.
+func WaitForThreadPoll(t *testing.T, id int) {
+	t.Helper()
+	path := "/proc/self/task/" + strconv.Itoa(id) + "/syscall"
+	prefix := strconv.Itoa(unix.SYS_PPOLL) + " "
+	require.Eventually(t, func() bool {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		return strings.HasPrefix(string(data), prefix)
+	}, 5*time.Second, time.Millisecond, "waiter must have entered ppoll")
 }

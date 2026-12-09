@@ -9,13 +9,14 @@
 // even on failure. Acquiring a PID can race with PID reuse. Acquired handles
 // retain their process identity and must be closed deterministically.
 //
-// WaitReady observes exit without reaping. Wait consumes an eligible child's
+// WaitReady observes one process exit. Process.Register observes exits alongside
+// other epoll sources. Wait consumes an eligible child's
 // exit status and preserves ECHILD for non-children and external-reaper races.
 // Keep reaping with exec.Cmd.Wait for children managed by os/exec. os.Process
-// already supplies ordinary process management; this
-// package adds independent descriptor ownership and close-interruptible waits.
-// Close does not signal or reap the process. No deadlines or context API are
-// exposed; each blocked waiter can occupy an OS thread in poll.
+// already supplies ordinary process management. This package adds independent
+// descriptor ownership and close-interruptible waits. Each blocked WaitReady
+// can occupy an OS thread in poll. Use an epoll wait for a bounded wait across
+// registered sources.
 //
 // DuplicateFile acquires an owned os.File for a known file number in the target.
 // Linux applies ptrace permissions and security policy to each acquisition.

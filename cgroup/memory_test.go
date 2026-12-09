@@ -181,7 +181,7 @@ func TestReclaimMemoryReturnsInterruptedWrite(t *testing.T) {
 
 	var err error
 	test.LockedThread(t, func() {
-		test.InterruptWrites(t)
+		test.RefuseWrites(t, test.ErrInterrupted)
 		err = group.ReclaimMemory(4<<20, cgroup.ReclaimDefaultSwappiness)
 	})
 	require.ErrorIs(t, err, test.ErrInterrupted)
