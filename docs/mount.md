@@ -40,7 +40,9 @@ A Config that has acquired a Handle with `Mount` can also reconfigure that files
 
 ## Attributes and attachment
 
-`Attributes` supports `ReadOnly`, `NoSUID`, `NoDev`, and `NoExec`. Combine restrictions with `|`. Zero adds no restrictions. Existing filesystem and kernel policy still apply. `SetAttributes(mount.AttributeChange{Set: ..., Clear: ...})` changes explicit masks on a detached or attached handle. Set and Clear must be disjoint and contain known bits. Kernel policy can forbid clearing restrictions. Use the dedicated operations below for atime, propagation, and ID mapping.
+`Attributes` supports `ReadOnly`, `NoSUID`, `NoDev`, `NoExec`, and `NoSymFollow`. Combine restrictions with `|`. Zero adds no restrictions. Existing filesystem and kernel policy still apply. `SetAttributes(mount.AttributeChange{Set: ..., Clear: ...})` changes explicit masks on a detached or attached handle. Set and Clear must be disjoint and contain known bits. Kernel policy can forbid clearing restrictions. Use the dedicated operations below for atime, propagation, and ID mapping.
+
+Use `config.Mount(mount.NoSymFollow)` after `Create` to prepare a mount that rejects traversal through its symlinks with `ELOOP`. Use `handle.SetAttributes(mount.AttributeChange{Set: mount.NoSymFollow})` for an existing handle, or put the bit in `Clear` to restore traversal. Callers can still create, inspect, and remove symlinks. Combine with `Scope: mount.MountTree` to apply the change to child mounts as well. [Linux mount_setattr documentation](https://man7.org/linux/man-pages/man2/mount_setattr.2.html)
 
 `handle.SetAtime(mount.AtimeChange{Mode: mount.RelativeAtime, Directory: mount.NoDirectoryAtime})` selects relative access-time updates and disables updates on directories. Choose `NoAtime` to disable updates or `StrictAtime` to request traditional updates. Choose `UpdateDirectoryAtime` to clear the directory override so it follows the selected atime policy. Zero for either field keeps that part of the policy. These choices are independent.
 
@@ -52,7 +54,7 @@ A Config that has acquired a Handle with `Mount` can also reconfigure that files
 
 The caller retains the handle after either attachment success or failure. An unattached tree is released when its last reference disappears. Attached mounts remain until explicitly unmounted or their namespace is destroyed. Use `mount.Unmount(path, 0)` for a normal unmount, which fails with `EBUSY` while references keep the mount busy. `mount.Unmount(path, mount.Detach)` disconnects the mount immediately and defers release until references disappear. Open files and handles remain caller-owned. Unknown flags match `os.ErrInvalid`; other errors preserve Linux errno. Unmount follows target symlinks and kernel propagation rules, so path and namespace policy remain with the caller. The [attachment example](../mount/example_test.go) shows explicit typed cleanup.
 
-`handle.Stat()` returns standard file metadata for the mount root, including while detached. `handle.Attributes()` queries the current four supported restrictions; other kernel flags are omitted. These are snapshots and can change through other references.
+`handle.Stat()` returns standard file metadata for the mount root, including while detached. `handle.Attributes()` queries the five supported restrictions. These snapshots can change through other references.
 
 ## Clone an existing tree
 
@@ -98,7 +100,7 @@ Mount path operations wrap `*os.PathError`, with both paths carried by `*os.Link
 
 Config supports ordinary creation and reconfiguration on the [Linux 7.0 mount UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/mount.h). Exclusive superblock creation is outside its scope. `Clone` supplies CLONE/CLOEXEC and optional recursive selection; creating a mount namespace through open_tree is not exposed. Attach uses its documented empty-path selectors, without beneath/group-setting controls.
 
-`Handle.Attributes` reports four named restrictions. Structured discovery preserves the full kernel attribute mask and can observe propagation and visible ID mappings. The attribute mutation API covers the four restrictions, access-time policies, propagation, and first-time ID mapping of a detached tree. Setting `MOUNT_ATTR_NOSYMFOLLOW` and replacing or clearing an ID mapping through `open_tree_attr` are outside this API. The package provides normal and lazy unmount. Force/expire and arbitrary legacy mount calls are outside its scope. The application supplies namespace setup, rootfs contents, and cleanup policy.
+Structured discovery preserves the full kernel attribute mask and can observe propagation and visible ID mappings. The attribute mutation API covers the named restrictions, access-time policies, propagation, and first-time ID mapping of a detached tree. Replacing or clearing an ID mapping through `open_tree_attr` is outside this API. The package provides normal and lazy unmount. Force/expire and arbitrary legacy mount calls are outside its scope. The application supplies namespace setup, rootfs contents, and cleanup policy.
 
 ## Isolation, concurrency, and verification
 

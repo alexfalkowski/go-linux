@@ -3,6 +3,8 @@
 package mount_test
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +13,57 @@ import (
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
 	"github.com/stretchr/testify/require"
 )
+
+func TestWriteAtomicAtOverwritesXFSRecordAtExplicitOffset(t *testing.T) {
+	path := test.XFSFilesystem(t)
+	if path == "" {
+		return
+	}
+
+	dir := test.OpenFile(t, path)
+	segment, err := file.Open(dir, "segment", file.OpenOptions{
+		Flags: file.Direct | file.DataSync | file.ReadWrite | file.Append | file.Create,
+		Perm:  0o600,
+	})
+	require.NoError(t, err)
+	test.Cleanup(t, segment)
+	metadata, err := file.Stat(segment, file.MaskAtomicWrite|file.MaskDirectIOAlignment)
+	require.NoError(t, err)
+	require.NotZero(t, metadata.Mask&file.MaskAtomicWrite)
+	require.NotZero(t, metadata.Mask&file.MaskDirectIOAlignment)
+	require.Positive(t, metadata.DirectIOMemoryAlignment)
+	require.Positive(t, metadata.DirectIOOffsetAlignment)
+	size := 2 * metadata.AtomicWriteUnitMin
+	require.LessOrEqual(t, size, metadata.AtomicWriteUnitMax)
+	require.Zero(t, metadata.AtomicWriteUnitMin%metadata.DirectIOOffsetAlignment)
+
+	segmentPath := filepath.Join(path, "segment")
+	initial := bytes.Repeat([]byte{'a'}, int(2*size))
+	require.NoError(t, os.WriteFile(segmentPath, initial, 0o600))
+	require.NoError(t, file.Fdatasync(segment))
+	_, err = segment.Seek(17, io.SeekStart)
+	require.NoError(t, err)
+	record := test.AlignedBuffer(t, size, metadata.DirectIOMemoryAlignment)
+	copy(record, "updated journal record")
+
+	written, err := file.WriteAtomicAt(segment, record, int64(metadata.AtomicWriteUnitMin))
+	require.ErrorIs(t, err, test.ErrInvalidArgument, "direct-I/O alignment alone is insufficient for a protected write")
+	require.Zero(t, written)
+	contents, err := os.ReadFile(segmentPath)
+	require.NoError(t, err)
+	require.Equal(t, initial, contents)
+
+	written, err = file.WriteAtomicAt(segment, record, int64(size))
+	require.NoError(t, err)
+	require.Equal(t, len(record), written)
+	position, err := segment.Seek(0, io.SeekCurrent)
+	require.NoError(t, err)
+	require.Equal(t, int64(17), position)
+	contents, err = os.ReadFile(segmentPath)
+	require.NoError(t, err)
+	copy(initial[size:], record)
+	require.Equal(t, initial, contents, "the second record is replaced even on an append descriptor")
+}
 
 func TestDirectIOOnXFS(t *testing.T) {
 	path := test.XFSFilesystem(t)

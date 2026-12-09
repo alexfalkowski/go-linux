@@ -6,7 +6,8 @@
 // Open exposes openat2 resolution restrictions and unnamed temporary, direct-I/O,
 // and synchronous opening. Link publishes an unnamed temporary file.
 // Stat and StatAt query statx validity masks, birth time, attributes, mount and
-// subvolume identity, direct-I/O alignment, and atomic-write limits. Rename
+// subvolume identity, direct-I/O alignment, and atomic-write limits.
+// WriteAtomicAt writes a direct-I/O record with torn-write protection. Rename
 // exposes renameat2 replacement, exchange, and whiteout modes. Clone creates
 // whole-file reflinks. Fallocate reserves storage and changes file ranges.
 // Fadvise and Readahead guide kernel caching. Fdatasync
