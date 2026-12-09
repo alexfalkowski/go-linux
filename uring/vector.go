@@ -34,6 +34,49 @@ func (q *Queue) SubmitWritevAt(file *os.File, buffers [][]byte, offset int64) (R
 	return q.submitOperation(WritevAt(file, buffers, offset))
 }
 
+// SubmitReadvFixedAt reads from fileSlot at offset into successive slices of
+// the currently registered buffer at bufferSlot. The request takes up to 1024
+// slices with a total length from 1 byte through Linux's MAX_RW_COUNT
+// (math.MaxInt32 rounded down to a page boundary). Empty slices are skipped.
+// Every nonempty slice must lie wholly within that buffer's registered length,
+// even if the underlying allocation is larger.
+//
+// Wait reports the total bytes transferred. Keep the backing storage available
+// exclusively to the request until its completion is returned or Close drains
+// the queue. The table ownership and direct I/O fork restriction follow
+// [Queue.SubmitReadFixedAt]. The queue probes fixed-vector support on first use
+// and returns EOPNOTSUPP if the kernel lacks the opcodes.
+func (q *Queue) SubmitReadvFixedAt(fileSlot, bufferSlot int, buffers [][]byte, offset int64) (RequestID, error) {
+	return q.submitOperation(ReadvFixedAt(fileSlot, bufferSlot, buffers, offset))
+}
+
+// SubmitWritevFixedAt writes successive slices of bufferSlot to fileSlot at
+// offset, even when the file was opened with O_APPEND. Buffer bounds, length
+// limits, completion counts, and ownership follow [Queue.SubmitReadvFixedAt].
+func (q *Queue) SubmitWritevFixedAt(fileSlot, bufferSlot int, buffers [][]byte, offset int64) (RequestID, error) {
+	return q.submitOperation(WritevFixedAt(fileSlot, bufferSlot, buffers, offset))
+}
+
+// ReadvFixedAt describes a vectored read using the submitting queue's
+// registered slots, with the contract of [Queue.SubmitReadvFixedAt].
+// Slice headers are captured when the operation is submitted.
+func ReadvFixedAt(fileSlot, bufferSlot int, buffers [][]byte, offset int64) Operation {
+	prepare := func(q *Queue, maxBytes int) (submission, error) {
+		return q.prepareFixedVector(fileSlot, bufferSlot, buffers, offset, maxBytes, opReadvFixed, 0)
+	}
+	return Operation{prepare: prepare}
+}
+
+// WritevFixedAt describes a vectored write using the submitting queue's
+// registered slots, with the contract of [Queue.SubmitWritevFixedAt].
+// Slice headers are captured when the operation is submitted.
+func WritevFixedAt(fileSlot, bufferSlot int, buffers [][]byte, offset int64) Operation {
+	prepare := func(q *Queue, maxBytes int) (submission, error) {
+		return q.prepareFixedVector(fileSlot, bufferSlot, buffers, offset, maxBytes, opWritevFixed, unix.RWF_NOAPPEND)
+	}
+	return Operation{prepare: prepare}
+}
+
 func (q *Queue) prepareVector(file *os.File, buffers [][]byte, offset int64, maxBytes int, operation uint8, flags uint32) (submission, error) {
 	if file == nil || offset < 0 || !validVectorSize(buffers, maxBytes) {
 		return submission{}, os.ErrInvalid
@@ -57,14 +100,72 @@ func (q *Queue) prepareVector(file *os.File, buffers [][]byte, offset int64, max
 			vectors[index].SetLen(len(buffer))
 		}
 	}
-	req.pin.Pin(&vectors[0])
-	activePins.Store(req, struct{}{})
-	count := uint32(len(vectors)) //nolint:gosec // maxVectors bounds the vector count.
 	entry := submissionEntry{
 		opcode: operation, flags: sqeAsync, offset: uint64(offset),
-		address: uint64(uintptr(unsafe.Pointer(&vectors[0]))), length: count, opFlags: flags,
+		opFlags: flags,
 	}
-	return fileSubmission(entry, req), nil
+	staged := fileSubmission(entry, req)
+	staged.pinVectors(vectors)
+	return staged, nil
+}
+
+func (q *Queue) prepareFixedVector(fileSlot, bufferSlot int, buffers [][]byte, offset int64, maxBytes int, operation uint8, flags uint32) (submission, error) {
+	validSlots := slotInTable(fileSlot, q.files) && slotInTable(bufferSlot, len(q.buffers))
+	// Linux rejects a fixed-vector total above MAX_RW_COUNT.
+	maxBytes = min(maxBytes, maxReadWriteCount())
+	if !validSlots || offset < 0 || !validVectorSize(buffers, maxBytes) {
+		return submission{}, os.ErrInvalid
+	}
+
+	fixed := q.buffers[bufferSlot]
+	if fixed == nil {
+		return submission{}, os.ErrInvalid
+	}
+
+	vectors, err := fixedBufferVectors(fixed.data, buffers)
+	if err != nil {
+		return submission{}, err
+	}
+	if err := q.checkCapacity(1); err != nil {
+		return submission{}, err
+	}
+	if err := q.ring.probeFixedVectorIO(); err != nil {
+		return submission{}, err
+	}
+
+	entry := fixedEntry(fileSlot, bufferSlot, uint64(offset), operation, flags)
+	staged := submission{entry: entry, request: &request{fd: -1, fixed: true}}
+	staged.pinVectors(vectors)
+	return staged, nil
+}
+
+func fixedBufferVectors(registered []byte, buffers [][]byte) ([]unix.Iovec, error) {
+	base := uintptr(unsafe.Pointer(&registered[0]))
+	vectors := make([]unix.Iovec, 0, len(buffers))
+	for _, buffer := range buffers {
+		if len(buffer) == 0 {
+			// Linux rejects zero-length iovecs in the registered-buffer path.
+			continue
+		}
+
+		start := uintptr(unsafe.Pointer(&buffer[0]))
+		lastStart := len(registered) - len(buffer)
+		if lastStart < 0 || start < base || start-base > uintptr(lastStart) {
+			return nil, os.ErrInvalid
+		}
+
+		vector := unix.Iovec{Base: &buffer[0]}
+		vector.SetLen(len(buffer))
+		vectors = append(vectors, vector)
+	}
+	return vectors, nil
+}
+
+func (s *submission) pinVectors(vectors []unix.Iovec) {
+	s.request.pin.Pin(&vectors[0])
+	activePins.Store(s.request, struct{}{})
+	s.entry.address = uint64(uintptr(unsafe.Pointer(&vectors[0])))
+	s.entry.length = uint32(len(vectors)) //nolint:gosec // maxVectors bounds the vector count.
 }
 
 func validVectorSize(buffers [][]byte, maxBytes int) bool {

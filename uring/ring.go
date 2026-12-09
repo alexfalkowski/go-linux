@@ -4,6 +4,7 @@ package uring
 
 import (
 	"errors"
+	"math"
 	"os"
 	"runtime"
 	"sync/atomic"
@@ -39,12 +40,18 @@ const (
 	opFallocate   = 17
 	opRead        = 22
 	opWrite       = 23
+	opReadvFixed  = 60
+	opWritevFixed = 61
 
 	offSQRing = 0
 	offSQEs   = 0x10000000
 )
 
 const maxDepth = 32768
+
+func maxReadWriteCount() int {
+	return math.MaxInt32 &^ (os.Getpagesize() - 1)
+}
 
 type submissionOffsets struct {
 	head, tail uint32
@@ -163,15 +170,16 @@ func mapRing(fd int, params ringParams) (ring, error) {
 }
 
 type ring struct {
-	shared, entries []byte
-	sqHead, sqTail  *uint32
-	cqHead, cqTail  *uint32
-	sqes            []submissionEntry
-	cqes            []completionEntry
-	fd              int
-	sqMask, cqMask  uint32
-	fixedIOProbed   bool
-	cancelProbed    bool
+	shared, entries   []byte
+	sqHead, sqTail    *uint32
+	cqHead, cqTail    *uint32
+	sqes              []submissionEntry
+	cqes              []completionEntry
+	fd                int
+	sqMask, cqMask    uint32
+	fixedIOProbed     bool
+	fixedVectorProbed bool
+	cancelProbed      bool
 }
 
 func (r *ring) submit(entries []submissionEntry) (int, error) {

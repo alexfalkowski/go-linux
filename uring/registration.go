@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"slices"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -39,7 +40,7 @@ type operationProbe struct {
 	_          uint8
 	length     uint8
 	_          [14]byte
-	operations [opAsyncCancel + 1]probeOperation
+	operations [opWritevFixed + 1]probeOperation
 }
 
 type filesUpdate struct {
@@ -60,7 +61,7 @@ type buffersUpdate struct {
 var (
 	_ [16]byte  = [unsafe.Sizeof(filesUpdate{})]byte{}
 	_ [32]byte  = [unsafe.Sizeof(buffersUpdate{})]byte{}
-	_ [136]byte = [unsafe.Sizeof(operationProbe{})]byte{}
+	_ [512]byte = [unsafe.Sizeof(operationProbe{})]byte{}
 )
 
 type fixedBuffer struct {
@@ -287,15 +288,19 @@ func (q *Queue) prepareFixed(fileSlot, bufferSlot, length int, offset int64, max
 		return submission{}, err
 	}
 
+	entry := fixedEntry(fileSlot, bufferSlot, uint64(offset), operation, flags)
+	entry.address = uint64(uintptr(unsafe.Pointer(&fixed.data[0])))
+	entry.length = uint32(length) //nolint:gosec // Length is positive and bounded by the registered slice size.
+	return submission{entry: entry}, nil
+}
+
+func fixedEntry(fileSlot, bufferSlot int, offset uint64, operation uint8, flags uint32) submissionEntry {
 	kernelFile := int32(fileSlot)      //nolint:gosec // The file table has at most maxFixedFiles slots.
 	kernelBuffer := uint16(bufferSlot) //nolint:gosec // The buffer table has at most maxFixedBuffers slots.
-	size := uint32(length)             //nolint:gosec // Length is positive and bounded by the registered slice size.
-	entry := submissionEntry{
-		opcode: operation, flags: sqeFixedFile | sqeAsync, fd: kernelFile, offset: uint64(offset),
-		address: uint64(uintptr(unsafe.Pointer(&fixed.data[0]))), length: size,
+	return submissionEntry{
+		opcode: operation, flags: sqeFixedFile | sqeAsync, fd: kernelFile, offset: offset,
 		opFlags: flags, bufIndex: kernelBuffer,
 	}
-	return submission{entry: entry}, nil
 }
 
 func (q *Queue) checkFixedUpdate(first, count, slots int) error {
@@ -324,9 +329,25 @@ func (r *ring) probeFixedIO() error {
 	return nil
 }
 
+func (r *ring) probeFixedVectorIO() error {
+	if r.fixedVectorProbed {
+		return nil
+	}
+
+	if err := r.probeOpcodes(opReadvFixed, opWritevFixed); err != nil {
+		return err
+	}
+
+	r.fixedVectorProbed = true
+	return nil
+}
+
 func (r *ring) probeOpcodes(opcodes ...uint8) error {
 	var probe operationProbe
-	if _, err := r.register(registerProbe, unsafe.Pointer(&probe), uintptr(len(probe.operations))); err != nil {
+	// Preserve the original probe count for policies that restrict io_uring_register.
+	lastOpcode := max(opAsyncCancel, slices.Max(opcodes))
+	count := len(probe.operations[:int(lastOpcode)+1])
+	if _, err := r.register(registerProbe, unsafe.Pointer(&probe), uintptr(count)); err != nil {
 		return err
 	}
 

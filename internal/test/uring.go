@@ -73,6 +73,28 @@ func RefuseIOUringRegister(t *testing.T) {
 	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
 }
 
+// LimitIOUringOpcodeProbes lets the kernel answer the original 15-record
+// probe and leaves all other probe results empty. Use it on a locked thread
+// in an IOUringProcess child to model unavailable fixed-vector opcodes.
+func LimitIOUringOpcodeProbes(t *testing.T) {
+	t.Helper()
+	require.Equal(t, "io-uring-isolated", os.Args[len(os.Args)-1])
+	const registerProbe = 8 // IORING_REGISTER_PROBE
+	const originalRecords = 15
+	filter := SeccompFilter(t, []seccomp.Instruction{
+		{Code: seccomp.LoadWord, K: seccomp.SyscallOffset},
+		{Code: seccomp.JumpEqual, K: unix.SYS_IO_URING_REGISTER, Jf: 5},
+		{Code: seccomp.LoadWord, K: seccomp.ArgumentsOffset + 8},
+		{Code: seccomp.JumpEqual, K: registerProbe, Jf: 3},
+		{Code: seccomp.LoadWord, K: seccomp.ArgumentsOffset + 3*8},
+		{Code: seccomp.JumpEqual, K: originalRecords, Jt: 1},
+		// Return zero without populating the caller's opcode records.
+		{Code: seccomp.Return, K: uint32(seccomp.Errno)},
+		{Code: seccomp.Return, K: uint32(seccomp.Allow)},
+	})
+	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
+}
+
 // RefuseIOUringEntriesUnmap rejects munmap of the SQE array on this locked
 // child thread. A basic SQE is 64 bytes and the test uses a power-of-two depth.
 func RefuseIOUringEntriesUnmap(t *testing.T, depth uint32) {
