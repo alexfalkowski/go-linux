@@ -102,7 +102,7 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
     # DAC_OVERRIDE lets dependency setup and reports write to the checkout.
     run_verification_container "$rootless_image" --cap-drop ALL --cap-add SYS_PTRACE --cap-add DAC_OVERRIDE \
       --security-opt no-new-privileges --security-opt "seccomp=$facility_profile" \
-      -- verify_facility "$rootless_suite" "$rootless_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
+      -- verify_facility "$rootless_suite" "$rootless_arch"
     exit
   fi
   printf 'executor=machine container=%s arch=%s privileged=false uid=%s seccomp=moby-f862455+%s\n' \
@@ -111,7 +111,7 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
     --security-opt "seccomp=$facility_profile" --env "GO_LINUX_TEST_DISPOSABLE_VM=${GO_LINUX_TEST_DISPOSABLE_VM:-}" \
     "${facility_options[@]}" \
     -- bash -eo pipefail -c 'make dep; make "$@"' verification "verify-$rootless_suite" \
-    "arch=$rootless_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
+    "arch=$rootless_arch"
   exit
 fi
 
@@ -120,11 +120,11 @@ printf 'executor=machine container=%s arch=%s privileged=false uid=%s seccomp=mo
 if [[ $rootless_suite == seccomp-notify ]]; then
   run_nonroot_container "$rootless_image" seccomp-notify \
     --security-opt "seccomp=$rootless_profile" \
-    -- make verify-seccomp-notify "arch=$rootless_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
+    -- make verify-seccomp-notify "arch=$rootless_arch"
   exit
 fi
 
 run_nonroot_container "$rootless_image" rootless \
   --security-opt "seccomp=$rootless_profile" \
-  --env package --env GO_LINUX_TEST_KERNEL \
-  -- make verify-rootless "arch=$rootless_arch" "kernel=${GO_LINUX_TEST_KERNEL:-}"
+  --env package \
+  -- make verify-rootless "arch=$rootless_arch"

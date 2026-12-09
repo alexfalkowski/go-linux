@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package mount provides filesystem configuration, mount operations, and
-// structured mount discovery on Linux 7.0+.
+// structured mount discovery.
 //
 // Open acquires a Config. Supply parameters using SetFlag, SetString, SetBinary,
 // SetPath, and SetFile. Create prepares the filesystem, and Mount acquires a

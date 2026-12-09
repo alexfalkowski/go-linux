@@ -7,7 +7,7 @@ set -eo pipefail
 source "$(dirname "$0")/container.sh"
 
 if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ]]; then
-  printf 'usage: make verify-netlink-container image=<tag> arch=<amd64|arm64> [kernel=<supported|7.0|newer>]\n' >&2
+  printf 'usage: make verify-netlink-container image=<tag> arch=<amd64|arm64>\n' >&2
   exit 2
 fi
 
@@ -16,4 +16,4 @@ netlink_arch=$2
 
 printf 'executor=machine container=%s arch=%s privileged=true\n' "$netlink_image" "$netlink_arch"
 
-run_privileged_container "$netlink_image" netlink "$netlink_arch" "kernel=${GO_LINUX_TEST_KERNEL:-supported}"
+run_privileged_container "$netlink_image" netlink "$netlink_arch"

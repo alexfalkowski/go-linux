@@ -1,6 +1,6 @@
 # 📁 file
 
-`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, linking and rename, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. The module supports Linux 7.0+ and the Go floor in `go.mod`. Filesystem support and security policy can vary by operation.
+`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, linking and rename, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
 
 ## Good for
 

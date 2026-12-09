@@ -24,7 +24,6 @@
 // unaffected, except that cross-directory Refer is denied even when unhandled.
 // Already-open files, unhandled metadata operations, and network operations
 // outside the selected rights are not a complete sandbox. Requested rights are
-// never silently removed. ABI discovery preserves kernel and policy errors;
-// known rights unavailable in that ABI match EOPNOTSUPP. Unknown inputs match
-// os.ErrInvalid. Kernel errno remains accessible through standard error wrappers.
+// passed to Linux unchanged. Invalid policy choices match os.ErrInvalid.
+// Kernel errno remains accessible through standard error wrappers.
 package landlock

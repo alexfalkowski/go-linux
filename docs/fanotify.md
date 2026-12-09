@@ -8,7 +8,7 @@ Good for on-access scanners that inspect an opened file and may decide whether a
 
 ## Requirements and supported modes
 
-The package targets Linux 7.0+ with `CONFIG_FANOTIFY`. Both supported classes require `CAP_SYS_ADMIN` in the initial user namespace and permission from the syscall/security policy. Acquiring capabilities in a new user namespace, or using rootless Docker's `--privileged`, does not supply that privilege. Permission events additionally require `CONFIG_FANOTIFY_ACCESS_PERMISSIONS`. Errors retain Linux errno; `EPERM` alone does not establish which prerequisite failed.
+The package targets the [supported Linux kernel](support.md) with `CONFIG_FANOTIFY`. Both supported classes require `CAP_SYS_ADMIN` in the initial user namespace and permission from the syscall/security policy. Acquiring capabilities in a new user namespace, or using rootless Docker's `--privileged`, does not supply that privilege. Permission events additionally require `CONFIG_FANOTIFY_ACCESS_PERMISSIONS`. Errors retain Linux errno; `EPERM` alone does not establish which prerequisite failed.
 
 | Class | Events | Event file access |
 | --- | --- | --- |

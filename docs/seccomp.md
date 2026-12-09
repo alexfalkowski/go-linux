@@ -1,6 +1,6 @@
 # 🛡️ seccomp
 
-`github.com/alexfalkowski/go-linux/v7/seccomp` constructs and loads classic-BPF syscall filters on native amd64 and arm64 Linux 7.0+. It uses [seccomp(2)](https://man7.org/linux/man-pages/man2/seccomp.2.html) and [PR_SET_NO_NEW_PRIVS](https://man7.org/linux/man-pages/man2/PR_SET_NO_NEW_PRIVS.2const.html). Loading requires kernel filter support, permission under existing security policy, and either no-new-privileges or effective CAP_SYS_ADMIN in the caller's user namespace. These mechanisms do not constitute a complete sandbox.
+`github.com/alexfalkowski/go-linux/v7/seccomp` constructs and loads classic-BPF syscall filters on native amd64 and arm64 the [supported Linux kernel](support.md). It uses [seccomp(2)](https://man7.org/linux/man-pages/man2/seccomp.2.html) and [PR_SET_NO_NEW_PRIVS](https://man7.org/linux/man-pages/man2/PR_SET_NO_NEW_PRIVS.2const.html). Loading requires kernel filter support, permission under existing security policy, and either no-new-privileges or effective CAP_SYS_ADMIN in the caller's user namespace. These mechanisms do not constitute a complete sandbox.
 
 ## Good for
 

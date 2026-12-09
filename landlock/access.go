@@ -60,7 +60,7 @@ const IOCTLDev FilesystemAccess = unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
 
 // ResolveUnix permits connecting to pathname Unix sockets and sending datagrams
 // to them outside the domain (ABI 9, Linux 7.1). Servers created in the same
-// domain remain accessible. It is optional beyond the Linux 7.0 baseline.
+// domain remain accessible.
 const ResolveUnix FilesystemAccess = unix.LANDLOCK_ACCESS_FS_RESOLVE_UNIX
 
 // NetworkAccess is a mask of LANDLOCK_ACCESS_NET rights on port numbers.
@@ -74,7 +74,6 @@ const BindTCP NetworkAccess = unix.LANDLOCK_ACCESS_NET_BIND_TCP
 const ConnectTCP NetworkAccess = unix.LANDLOCK_ACCESS_NET_CONNECT_TCP
 
 // BindUDP permits binding UDP sockets to a local port (ABI 10, Linux 7.2).
-// This optional right is not available at the Linux 7.0 baseline.
 const BindUDP NetworkAccess = unix.LANDLOCK_ACCESS_NET_BIND_UDP
 
 // ConnectSendUDP permits UDP connect and datagram sends to a remote port
@@ -119,25 +118,4 @@ func (config Config) valid() bool {
 	knownScopes := config.Scoped & ^supportedScopes == 0
 	nonempty := config.HandledFS != 0 || config.HandledNet != 0 || config.Scoped != 0
 	return knownFilesystem && knownNetwork && knownScopes && nonempty
-}
-
-func (config Config) minimumABI() int {
-	switch {
-	case config.HandledNet&(BindUDP|ConnectSendUDP) != 0:
-		return 10
-	case config.HandledFS&ResolveUnix != 0:
-		return 9
-	case config.Scoped != 0:
-		return 6
-	case config.HandledFS&IOCTLDev != 0:
-		return 5
-	case config.HandledNet != 0:
-		return 4
-	case config.HandledFS&Truncate != 0:
-		return 3
-	case config.HandledFS&Refer != 0:
-		return 2
-	default:
-		return 1
-	}
 }

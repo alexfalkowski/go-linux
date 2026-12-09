@@ -6,13 +6,13 @@ The library exposes Linux mechanisms through typed Go operations. The [package i
 
 | Dimension | Support boundary |
 | --- | --- |
-| Operating system | Linux 7.0 minimum throughout v7, including later Linux 7.x releases and their patch updates. Repository Go files use the `linux` build constraint. |
+| Operating system | Latest upstream stable patch, recorded in the [kernel pin](../internal/testenv/kernel). Repository Go files use the `linux` build constraint. |
 | Native architectures | amd64 and arm64 |
 | Go | Minimum Go 1.27.0, declared in [go.mod](../go.mod); CI uses the configured image's single toolchain |
 | Implementation | Pure Go with maintained `golang.org/x/sys/unix` bindings and public runtime integration; no cgo or private runtime hooks |
-| Runtime verification | Native architecture lanes and facility-specific isolation; exact Linux 7.0 is required by the baseline lanes specified in [verification](verification.md) |
+| Runtime verification | Pinned-kernel guests for HugeTLB and Landlock on both architectures. The full facility matrix runs on [CircleCI-managed host kernels](verification.md#track-the-stable-kernel). |
 
-Newer kernels do not prove the Linux 7.0 baseline. Other architectures and non-Linux operating systems are outside the supported set. Kernel configuration, filesystem support, namespace ownership, seccomp/LSM policy, resource limits, and permissions remain separate requirements. No constructor promises that every operation will be permitted, and errors never silently select a weaker mechanism.
+Upgrade the host or guest kernel when upgrading to a library release with a newer pin. Use the corresponding earlier library release if your deployment stays on an older kernel. The Go module path remains `github.com/alexfalkowski/go-linux/v7`. Kernel configuration, filesystem support, namespace ownership, seccomp/LSM policy, resource limits, and permissions remain separate requirements. No constructor promises that every operation will be permitted, and errors never silently select a weaker mechanism.
 
 ## Feature requirements
 
@@ -82,7 +82,7 @@ The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/l
 | [keyring](keyring.md) | Partial | Private sessions and nested rings, scoped lookup and creation, typed key identities, metadata and security labels, payload reads and updates, search, existing-key and helper-backed requests, destination policy, helper authorization and completion, link and unlink, atomic moves, clearing, deny-all link restrictions, permissions and ownership, expiry, revoke, invalidate, and kernel capability discovery. |
 | [capability](capability.md) | Implemented | All 41 baseline capability masks, thread sets, bounding drops, and ambient controls. Go child credentials/ambient setup complement this; securebits and file-capability policy are omitted. |
 | [seccomp](seccomp.md) | Partial | Native classic-BPF construction, ABI guards, selected actions, action discovery, thread/all-thread loading, and calling-thread notification listeners with ID validation, synthetic or continue responses, and file injection with separate or atomic replies. |
-| [landlock](landlock.md) | Implemented | Baseline ABI 8 filesystem/TCP/scoped IPC policy, logging, and kernel all-thread restriction; explicit optional newer rights. Errata discovery and newer rule interfaces are omitted. |
+| [landlock](landlock.md) | Implemented | Filesystem, pathname Unix socket, TCP and UDP port rights, scoped IPC policy, logging, and kernel all-thread restriction. Errata discovery and newer rule interfaces are omitted. |
 | [mqueue](mqueue.md) | Partial | Named queue ownership, attributes, prioritized whole-message I/O, absolute realtime timeouts, epoll readiness, and one-shot `SIGEV_THREAD` observation and `SIGEV_NONE` reservation. Process-signal delivery (`SIGEV_SIGNAL`) is outside the API. Linux `mq_notify` rejects `SIGEV_THREAD_ID`. |
 | [sysvipc](sysvipc.md) | Implemented | System V message queues with typed selection, semaphore sets with atomic timed batches and exit undo, and shared memory segments with writable or read-only attachments. All support ownership settings and explicit removal. Bulk semaphore values, fixed-address mappings, huge-page creation, and shared memory locking controls are excluded. |
 | [procfs](procfs.md) | Implemented | Selected process, descriptor, mapping, mount, system CPU, and memory observations through a private Prometheus backend. Path views do not pin process identity or provide exhaustive procfs capture. |
@@ -155,7 +155,7 @@ The library follows [Go module compatibility and semantic versioning](https://go
 
 Linux errno identity is preserved through `errors.Is`/`errors.As`; error text is diagnostic rather than a machine-readable format. Unknown kernel output values are preserved where documented. Successful ownership transfer and `Adopt` failure consumption remain explicit; borrowing leaves the original resource caller-owned. Closing a local handle is distinct from undoing a kernel effect. [API conventions](agents/accepted-design/api.md) define those shared design decisions.
 
-The Linux floor and supported native architectures are part of the support contract. The Go minimum follows maintained Go releases and may advance in a documented minor release; consumers should check `go.mod` before upgrading. Verification evidence applies to its recorded revision and environment, not every kernel configuration or future toolchain.
+Each release targets the stable Linux patch in its kernel pin on amd64 and arm64. Kernel pin updates use the existing Go module path. The minimum Go version may advance in a documented minor release. Check the release's kernel pin and `go.mod` before upgrading. Verification evidence applies to its recorded revision and environment.
 
 Internal packages and implementation dependencies are outside the stable library API; callers must not depend on upstream procfs types leaking through project packages.
 

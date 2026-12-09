@@ -30,7 +30,7 @@ const LandlockRestrictSyscall = unix.SYS_LANDLOCK_RESTRICT_SELF
 
 // LandlockAvailable checks actual ABI discovery. Disabled/absent Landlock is
 // optional unless required coverage was selected. Unexpected policy errors fail.
-// Newer optional ABIs skip on baseline runners even in required mode.
+// Hosted facility runs require ABI 8. The pinned guests require all selected rights.
 func LandlockAvailable(t *testing.T, minimum int) int {
 	t.Helper()
 	version, err := landlock.ABI()
@@ -41,9 +41,14 @@ func LandlockAvailable(t *testing.T, minimum int) int {
 		t.Skipf("Landlock unavailable: %v", err)
 	}
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, version, 8, "Linux 7.0 baseline requires ABI 8")
 	if version < minimum {
-		t.Skipf("optional Landlock ABI %d requires newer than observed ABI %d", minimum, version)
+		options, err := testenv.FromEnvironment()
+		require.NoError(t, err)
+		if options.Required() {
+			require.GreaterOrEqual(t, version, 8, "required host coverage needs Landlock ABI 8")
+			require.Equal(t, testenv.ObserveHostKernel, options.Kernel, "pinned coverage requires Landlock ABI %d, observed %d", minimum, version)
+		}
+		t.Skipf("Landlock ABI %d requires at least %d", version, minimum)
 	}
 	return version
 }

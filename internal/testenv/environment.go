@@ -4,6 +4,7 @@ package testenv
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -73,6 +74,15 @@ const SkipUnavailable PrerequisitePolicy = 0
 // FailUnavailable requires all selected prerequisites.
 const FailUnavailable PrerequisitePolicy = 1
 
+// KernelPolicy selects which kernel a verification run covers.
+type KernelPolicy uint8
+
+// ObserveHostKernel records the running kernel for host facility checks.
+const ObserveHostKernel KernelPolicy = 0
+
+// RequirePinnedKernel requires the upstream stable patch selected by the repository.
+const RequirePinnedKernel KernelPolicy = 1
+
 // HugeTLBCoverage selects which HugeTLB accounting scenarios to run.
 type HugeTLBCoverage uint8
 
@@ -101,23 +111,32 @@ const SkipDmemFixture DmemCoverage = 0
 const IncludeDmemFixture DmemCoverage = 1
 
 // FromEnvironment reads only the documented GO_LINUX_TEST settings. It
-// validates them without echoing unrecognized inherited values into diagnostics.
+// requires selected prerequisites by default and validates settings without
+// echoing unrecognized inherited values into diagnostics.
 func FromEnvironment() (Options, error) {
 	options := Options{
 		Profile:          os.Getenv("GO_LINUX_TEST_PROFILE"),
 		Architecture:     os.Getenv("GO_LINUX_TEST_ARCH"),
-		Kernel:           os.Getenv("GO_LINUX_TEST_KERNEL"),
 		Delegation:       os.Getenv("GO_LINUX_TEST_CGROUP"),
 		CgroupIODevice:   os.Getenv("GO_LINUX_TEST_CGROUP_IO_DEVICE"),
 		CgroupRDMADevice: os.Getenv("GO_LINUX_TEST_CGROUP_RDMA_DEVICE"),
+		Prerequisites:    FailUnavailable,
+	}
+	switch os.Getenv("GO_LINUX_TEST_RUNNER_KERNEL") {
+	case "", "pinned":
+		options.Kernel = RequirePinnedKernel
+	case "host":
+		options.Kernel = ObserveHostKernel
+	default:
+		return Options{}, errors.New("GO_LINUX_TEST_RUNNER_KERNEL must be pinned or host")
 	}
 	if value := os.Getenv("GO_LINUX_TEST_REQUIRED"); value != "" {
 		required, err := strconv.ParseBool(value)
 		if err != nil {
 			return Options{}, errors.New("GO_LINUX_TEST_REQUIRED must be a boolean")
 		}
-		if required {
-			options.Prerequisites = FailUnavailable
+		if !required {
+			options.Prerequisites = SkipUnavailable
 		}
 	}
 	if err := options.readCgroupCoverage(); err != nil {
@@ -153,8 +172,8 @@ type Options struct {
 	// Architecture optionally requires both Go and uname to match amd64 or arm64.
 	Architecture string
 
-	// Kernel selects supported (also the empty default), 7.0, or newer coverage.
-	Kernel string
+	// Kernel selects host observation or exact pinned-patch verification.
+	Kernel KernelPolicy
 
 	// Prerequisites selects how missing prerequisites are handled. Zero permits skips.
 	Prerequisites PrerequisitePolicy
@@ -352,9 +371,6 @@ func normalize(options Options) (Options, error) {
 	if options.Profile == "" {
 		options.Profile = "rootless"
 	}
-	if options.Kernel == "" {
-		options.Kernel = "supported"
-	}
 	switch options.Profile {
 	case "rootless", "namespaces", "cgroup", "seccomp-notify", "sched", "rlimit", "uring", "perf", "userfaultfd", "userfaultfd-fork", "keyring", "request-key", "ipc":
 	default:
@@ -366,13 +382,11 @@ func normalize(options Options) (Options, error) {
 	default:
 		return Options{}, errors.New("architecture must be amd64 or arm64")
 	}
-	switch options.Kernel {
-	case "supported", "7.0", "newer":
-	default:
-		return Options{}, errors.New("kernel must be supported, 7.0, or newer")
-	}
 	if options.Prerequisites > FailUnavailable {
 		return Options{}, errors.New("invalid prerequisite policy")
+	}
+	if options.Kernel > RequirePinnedKernel {
+		return Options{}, errors.New("invalid kernel policy")
 	}
 
 	return options, checkCgroupOptions(options)
@@ -606,8 +620,10 @@ func checkCgroupIODevice(path string) error {
 }
 
 func checkRunner(report Report, options Options) error {
-	if err := checkKernel(report.Kernel, options.Kernel); err != nil {
-		return err
+	if options.Kernel == RequirePinnedKernel {
+		if err := checkKernel(report.Kernel); err != nil {
+			return err
+		}
 	}
 	if options.Architecture == "" {
 		return nil
@@ -621,26 +637,22 @@ func checkRunner(report Report, options Options) error {
 	return nil
 }
 
-func checkKernel(release, selection string) error {
-	var major, minor uint
-	if _, err := fmt.Sscanf(release, "%d.%d", &major, &minor); err != nil {
-		return errors.New("cannot determine kernel major/minor")
+//go:embed kernel
+var kernel string
+
+func checkKernel(release string) error {
+	version, _, _ := strings.Cut(kernel, "\n")
+	if release == version {
+		return nil
 	}
 
-	var accepted bool
-	switch selection {
-	case "7.0":
-		accepted = major == 7 && minor == 0
-	case "newer":
-		accepted = major > 7 || (major == 7 && minor > 0)
-	default:
-		accepted = major >= 7
-	}
-	if !accepted {
-		return fmt.Errorf("kernel %s does not satisfy requested %s coverage (minimum Linux 7.0)", release, selection)
+	suffix, matches := strings.CutPrefix(release, version)
+	distributionSuffix := strings.HasPrefix(suffix, "-") || strings.HasPrefix(suffix, "+")
+	if matches && distributionSuffix && !strings.HasPrefix(suffix, "-rc") {
+		return nil
 	}
 
-	return nil
+	return fmt.Errorf("kernel %s does not match the pinned stable kernel %s", release, version)
 }
 
 func inspect() (Report, error) {

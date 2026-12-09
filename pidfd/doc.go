@@ -1,8 +1,8 @@
 //go:build linux
 
 // Package pidfd owns Linux process descriptors for signaling, exit observation,
-// eligible child reaping, and file duplication. It requires Linux 7.0 or later
-// with permitted pidfd, pidfs inspection, eventfd, poll, and waitid operations.
+// eligible child reaping, and file duplication. It requires permitted pidfd,
+// pidfs inspection, eventfd, poll, and waitid operations.
 //
 // OpenProcess borrows an os.Process to acquire an independently owned handle.
 // Open acquires a numeric PID; Adopt consumes an existing close-on-exec pidfd

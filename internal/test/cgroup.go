@@ -37,7 +37,11 @@ func CurrentCgroup(t *testing.T) *cgroup.Group {
 			return group
 		}
 	}
-	t.Skip("read-only cgroup tests require a visible v2 membership and /sys/fs/cgroup mount")
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	const reason = "read-only cgroup tests require a visible v2 membership and /sys/fs/cgroup mount"
+	require.False(t, options.Required(), reason)
+	t.Skip(reason)
 	return nil
 }
 

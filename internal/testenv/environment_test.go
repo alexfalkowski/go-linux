@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -219,25 +218,13 @@ func TestRunnerArchitectureMismatchFailsEvenWhenOptional(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestKernelSelectionAcceptsOnlyTheMatchingRunner(t *testing.T) {
-	report, err := testenv.Check(testenv.Options{})
+func TestHostKernelSelectionKeepsPrerequisitesRequired(t *testing.T) {
+	t.Setenv("GO_LINUX_TEST_RUNNER_KERNEL", "host")
+	t.Setenv("GO_LINUX_TEST_REQUIRED", "")
+	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
-
-	baseline := strings.HasPrefix(report.Kernel, "7.0.")
-	for _, scenario := range []struct {
-		name      string
-		selection string
-		accepted  bool
-	}{
-		{name: "Linux 7.0 baseline", selection: "7.0", accepted: baseline},
-		{name: "newer Linux kernel", selection: "newer", accepted: !baseline},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			result, err := testenv.Check(testenv.Options{Kernel: scenario.selection})
-			require.Equal(t, scenario.accepted, err == nil, "runner kernel: %s; result: %v", report.Kernel, err)
-			require.Empty(t, result.Skip, "a kernel mismatch must fail rather than skip")
-		})
-	}
+	require.Equal(t, testenv.ObserveHostKernel, options.Kernel)
+	require.True(t, options.Required())
 }
 
 func TestInvalidVerificationSettingsFailBeforeProbing(t *testing.T) {
@@ -245,7 +232,7 @@ func TestInvalidVerificationSettingsFailBeforeProbing(t *testing.T) {
 		{name: "profile", setting: "GO_LINUX_TEST_PROFILE"},
 		{name: "required prerequisites", setting: "GO_LINUX_TEST_REQUIRED"},
 		{name: "architecture", setting: "GO_LINUX_TEST_ARCH"},
-		{name: "kernel", setting: "GO_LINUX_TEST_KERNEL"},
+		{name: "runner kernel", setting: "GO_LINUX_TEST_RUNNER_KERNEL"},
 		{name: "delegation", setting: "GO_LINUX_TEST_CGROUP"},
 		{name: "hugetlb pool", setting: "GO_LINUX_TEST_CGROUP_HUGETLB_POOL"},
 	} {
@@ -272,9 +259,10 @@ func TestMissingProbeExecutableFailsInsteadOfSkipping(t *testing.T) {
 	require.Equal(t, "error", report.NamespaceProbe)
 }
 
-func TestUnsetVerificationSettingsSelectOptionalRootlessCoverage(t *testing.T) {
+func TestUnsetVerificationSettingsRequireRootlessCoverage(t *testing.T) {
 	for _, name := range []string{
-		"GO_LINUX_TEST_PROFILE", "GO_LINUX_TEST_REQUIRED", "GO_LINUX_TEST_ARCH", "GO_LINUX_TEST_KERNEL",
+		"GO_LINUX_TEST_PROFILE", "GO_LINUX_TEST_REQUIRED", "GO_LINUX_TEST_ARCH",
+		"GO_LINUX_TEST_RUNNER_KERNEL",
 		"GO_LINUX_TEST_CGROUP", "GO_LINUX_TEST_CGROUP_HUGETLB_POOL",
 		"GO_LINUX_TEST_CGROUP_RDMA_DEVICE", "GO_LINUX_TEST_CGROUP_IO_DEVICE", "GO_LINUX_TEST_CGROUP_MISC_SEV",
 		"GO_LINUX_TEST_CGROUP_DMEM_FIXTURE",
@@ -284,7 +272,12 @@ func TestUnsetVerificationSettingsSelectOptionalRootlessCoverage(t *testing.T) {
 
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
-	require.Equal(t, testenv.Options{Profile: "rootless", Kernel: "supported"}, options)
+	require.Equal(t, testenv.Options{Profile: "rootless", Prerequisites: testenv.FailUnavailable, Kernel: testenv.RequirePinnedKernel}, options)
+
+	t.Setenv("GO_LINUX_TEST_REQUIRED", "false")
+	options, err = testenv.FromEnvironment()
+	require.NoError(t, err)
+	require.Equal(t, testenv.Options{Profile: "rootless", Prerequisites: testenv.SkipUnavailable, Kernel: testenv.RequirePinnedKernel}, options)
 }
 
 func TestMiscSEVSelectionIsExplicit(t *testing.T) {

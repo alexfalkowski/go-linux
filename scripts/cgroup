@@ -48,7 +48,7 @@ if [[ $# -ne 2 || -z $1 || ( $2 != amd64 && $2 != arm64 ) ||
   ( $cgroup_io_storage != true && $cgroup_io_storage != false ) ||
   ( $cgroup_rdma_rxe != true && $cgroup_rdma_rxe != false ) ||
   ( $cgroup_dmem_fixture != true && $cgroup_dmem_fixture != false ) ]]; then
-  printf 'usage: make verify-cgroup-container image=<tag> arch=<amd64|arm64> [kernel=7.0] [io-storage=true] [rdma-rxe=true] [dmem-fixture=true]\n' >&2
+  printf 'usage: make verify-cgroup-container image=<tag> arch=<amd64|arm64> [io-storage=true] [rdma-rxe=true] [dmem-fixture=true]\n' >&2
   exit 2
 fi
 
@@ -89,4 +89,4 @@ fi
 printf 'executor=machine container=%s arch=%s privileged=true cgroupns=private\n' "$cgroup_image" "$cgroup_arch"
 
 "${cgroup_provider[@]}" run_privileged_container_command "$cgroup_image" --cgroupns=private "${cgroup_device_options[@]}" -- \
-  verify_cgroup_delegation "$cgroup_arch" "${GO_LINUX_TEST_KERNEL:-supported}" "$cgroup_io_device" "$cgroup_rdma_rxe" "$cgroup_dmem_fixture"
+  verify_cgroup_delegation "$cgroup_arch" "$cgroup_io_device" "$cgroup_rdma_rxe" "$cgroup_dmem_fixture"

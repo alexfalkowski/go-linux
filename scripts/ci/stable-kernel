@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Check or update the pinned upstream stable kernel and both guest images.
+
+set -eo pipefail
+
+readonly pin=internal/testenv/kernel archive=https://kernel.ubuntu.com/mainline
+case "${1:-}" in
+  check|update) action=$1 ;;
+  *) printf 'usage: scripts/ci/stable-kernel <check|update>\n' >&2; exit 2 ;;
+esac
+
+upstream=$(curl -fsSL --retry 3 --max-time 30 https://www.kernel.org/releases.json |
+  jq -er '.latest_stable.version | select(test("^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"))')
+version=$upstream
+if [[ $version =~ ^[0-9]+\.[0-9]+$ ]]; then
+  version+=.0
+fi
+
+if [[ $action == check ]]; then
+  read -r pinned < "$pin"
+  if [[ $pinned == "$version" ]]; then
+    printf 'Linux %s is the latest stable kernel.\n' "$pinned"
+    exit 0
+  fi
+  printf 'Linux %s is pinned. Latest stable is %s. Run make update-kernel.\n' "$pinned" "$version" >&2
+  exit 1
+fi
+
+# Assemble both records before atomically replacing the pin.
+candidate=$(mktemp "$pin.XXXXXX")
+trap 'rm -f -- "$candidate"' EXIT
+printf '%s\n' "$version" > "$candidate"
+for arch in amd64 arm64; do
+  directory="v$upstream/$arch"
+  if ! record=$(curl -fsSL --retry 3 --max-time 30 "$archive/$directory/CHECKSUMS" |
+    awk -v version="$version" -v arch="$arch" '
+      length($1) == 64 && $1 ~ /^[0-9a-f]+$/ &&
+      index($2, "linux-image-unsigned-" version "-") == 1 &&
+      $2 ~ ("-generic_[0-9.]+-[0-9]+\\.[0-9]+_" arch "\\.deb$") {
+        checksum = $1; file = $2; matches++
+      }
+      END {
+        if (matches != 1) exit 1
+        print checksum, file
+      }'); then
+    printf 'No unique generic %s image for Linux %s in the Ubuntu Mainline archive.\n' "$arch" "$version" >&2
+    exit 1
+  fi
+  read -r checksum file <<< "$record"
+  curl -fsSIL --retry 3 --max-time 30 "$archive/$directory/$file" >/dev/null
+  printf '%s %s %s/%s\n' "$arch" "$checksum" "$directory" "$file" >> "$candidate"
+done
+if cmp -s "$candidate" "$pin"; then
+  printf 'The Linux %s guest pin is current.\n' "$version"
+  exit 0
+fi
+chmod 644 "$candidate"
+mv -- "$candidate" "$pin"
+printf 'Updated the kernel pin to Linux %s.\n' "$version"

@@ -6,9 +6,9 @@ See the [usage guide](../../landlock.md) for the public workflow and [verificati
 
 ## Preserve the requested policy
 
-Handled filesystem/network masks and IPC scopes express separate kernel mechanisms. Explicit named rights make a policy stable across kernel upgrades; an automatic "all rights" mask would unexpectedly change behavior when the library grows. The builder probes the kernel ABI and refuses unsupported named restrictions rather than following upstream sample code's best-effort masking. Applications can consciously choose a smaller policy after discovery, but the library cannot decide which guarantee is expendable. Unknown inputs are invalid; a known optional restriction unavailable on the running ABI is unsupported. Neither outcome returns a partially configured owner.
+Handled filesystem and network masks and IPC scopes express separate kernel mechanisms. An explicit set of named rights preserves an application's chosen policy across upgrades. The builder validates Go input and passes the full request to Linux. Linux rejects unknown native restrictions before allocating a ruleset. Callers can query the ABI when they need to discover the running kernel independently of construction.
 
-The baseline contract comes from [Linux 7.0 UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/landlock.h) and its [syscall implementation](https://github.com/torvalds/linux/blob/v7.0/security/landlock/syscalls.c). Maintained x/sys supplies syscall numbers, constants, the ruleset structure, and path rule binding. Creation passes the three-field baseline prefix of the extensible ruleset structure, leaving newer quiet fields unused. The missing port-rule binding is the UAPI's two uint64 fields; this small local layout avoids a new dependency or copied syscall tables. Path rule packing is handled by the maintained binding and Linux's fixed-size copy.
+The maintained x/sys bindings supply syscall numbers, constants, the ruleset structure, and the path rule binding. Creation passes the three fields supported by this API. The local port-rule binding represents the UAPI's two uint64 fields. [Linux 7.3 UAPI](https://github.com/torvalds/linux/blob/v7.3/include/uapi/linux/landlock.h) · [Kernel syscall implementation](https://github.com/torvalds/linux/blob/v7.3/security/landlock/syscalls.c).
 
 ## Separate a builder from applied domains
 

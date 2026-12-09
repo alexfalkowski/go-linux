@@ -3,7 +3,7 @@
 `github.com/alexfalkowski/go-linux/v7/sched` controls CPU placement, CPU
 scheduling, and block I/O priority for Linux workers. Use it to pin a polling
 loop to eligible CPUs or tune the scheduling of a background storage worker.
-The package requires Linux 7.0+ and permission to use the selected syscalls.
+The package requires the [supported Linux kernel](support.md) and permission to use the selected syscalls.
 [Linux affinity manual](https://man7.org/linux/man-pages/man2/sched_setaffinity.2.html).
 
 ## Place a worker

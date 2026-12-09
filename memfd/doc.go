@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package memfd creates Linux memory-backed files with irreversible file seals.
-// It requires Linux 7.0 or later and permitted memfd_create and fcntl syscalls.
+// It requires permitted memfd_create and fcntl syscalls.
 //
 // New returns a sealable, non-executable file by default. File supports ordinary
 // Go I/O, seeking, sizing, and metadata without exposing its descriptor. Map

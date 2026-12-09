@@ -32,8 +32,8 @@
 // or WatchEvents to reconcile asynchronous changes.
 //
 // See the [cgroup v2 interface] and the package usage guide for prerequisites.
-// The library targets Linux 7.0 or later; kernel configuration, enabled parent
-// controllers, and delegated write permissions remain runtime requirements.
+// Kernel configuration, enabled parent controllers, and delegated write
+// permissions remain runtime requirements.
 //
 // [cgroup v2 interface]: https://docs.kernel.org/admin-guide/cgroup-v2.html
 package cgroup

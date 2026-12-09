@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package eventfd provides Linux event counters with Go polling and deadlines.
-// It requires Linux 7.0 or later and permitted eventfd2 and polling operations.
+// It requires permitted eventfd2 and polling operations.
 //
 // New creates an owned Counter. Default mode drains the accumulated count on
 // each read; Semaphore mode consumes one unit per read. Close the counter when
