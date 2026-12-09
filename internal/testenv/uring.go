@@ -48,7 +48,7 @@ func RunIOUringProbeChild() {
 // IOUringCoverage selects the I/O required by a verification scenario.
 type IOUringCoverage uint8
 
-// AllIO requires positional I/O, fixed I/O, cancellation, and eventfd notifications.
+// AllIO requires positional I/O, scalar and vectored fixed I/O, cancellation, and eventfd notifications.
 const AllIO IOUringCoverage = 0
 
 // OrdinaryIO requires positional I/O using caller files and buffers.
@@ -63,12 +63,16 @@ const CancellationIO IOUringCoverage = 3
 // EventFDIO requires positional I/O and completion notifications through eventfd.
 const EventFDIO IOUringCoverage = 4
 
+// IncludeFixedVectorIO requires IncludeFixedIO and vectored I/O on the registered buffer.
+const IncludeFixedVectorIO IOUringCoverage = 5
+
 var ioUringProbeArgs = [...]string{
-	AllIO:          "--go-linux-io-uring-probe",
-	OrdinaryIO:     "--go-linux-io-uring-ordinary-probe",
-	IncludeFixedIO: "--go-linux-io-uring-fixed-probe",
-	CancellationIO: "--go-linux-io-uring-cancellation-probe",
-	EventFDIO:      "--go-linux-io-uring-eventfd-probe",
+	AllIO:                "--go-linux-io-uring-probe",
+	OrdinaryIO:           "--go-linux-io-uring-ordinary-probe",
+	IncludeFixedIO:       "--go-linux-io-uring-fixed-probe",
+	CancellationIO:       "--go-linux-io-uring-cancellation-probe",
+	EventFDIO:            "--go-linux-io-uring-eventfd-probe",
+	IncludeFixedVectorIO: "--go-linux-io-uring-fixed-vector-probe",
 }
 
 // The child classifies the original error tree before crossing the process
@@ -78,7 +82,7 @@ type ioUringProbeError struct {
 	Message string `json:"message"`
 	// Errno preserves a native error when the probe reported one.
 	Errno unix.Errno `json:"errno,omitempty"`
-	// Unavailable reports that the probe saw a single denied operation.
+	// Unavailable reports a denied syscall or an unsupported opcode.
 	Unavailable bool `json:"unavailable,omitempty"`
 }
 
@@ -150,8 +154,8 @@ func runIOUringProbe(coverage IOUringCoverage) (failure *ioUringProbeError, err 
 }
 
 func ioUringUnavailable(err error) bool {
-	// The probe joins operation and cleanup errors. Only a single denied
-	// syscall qualifies for a skip, so a cleanup failure stays visible.
+	// The probe joins operation and cleanup errors. A skip requires a single
+	// unavailable prerequisite, so a cleanup failure stays visible.
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
 		return len(causes) == 1 && ioUringUnavailable(causes[0])
@@ -163,6 +167,8 @@ func ioUringUnavailable(err error) bool {
 	}
 
 	switch call.Syscall {
+	case "io_uring_register probe":
+		return errors.Is(call.Err, unix.EOPNOTSUPP)
 	case "io_uring_setup", "io_uring_enter submit", "io_uring_enter wait", "io_uring_register":
 		return errors.Is(call.Err, unix.EPERM) || errors.Is(call.Err, unix.EACCES) || errors.Is(call.Err, unix.ENOSYS)
 	default:
@@ -193,9 +199,9 @@ func probeIOUring(file *os.File, coverage IOUringCoverage) (err error) {
 			return err
 		}
 
-		return probeIOUringFixedWrite(queue, file)
-	case IncludeFixedIO:
-		return probeIOUringFixedWrite(queue, file)
+		return probeIOUringFixedWrites(queue, file, coverage)
+	case IncludeFixedIO, IncludeFixedVectorIO:
+		return probeIOUringFixedWrites(queue, file, coverage)
 	case CancellationIO:
 		return probeIOUringCancel(queue, id)
 	case EventFDIO:
@@ -242,11 +248,12 @@ func probeIOUringEventFD(queue *uring.Queue, file *os.File) (err error) {
 	return queue.UnregisterEventFD()
 }
 
-func probeIOUringFixedWrite(queue *uring.Queue, file *os.File) error {
+func probeIOUringFixedWrites(queue *uring.Queue, file *os.File, coverage IOUringCoverage) error {
 	if err := queue.RegisterFiles([]*os.File{file}); err != nil {
 		return err
 	}
-	if err := queue.RegisterBuffers([][]byte{{2}}); err != nil {
+	buffers := [][]byte{{2}}
+	if err := queue.RegisterBuffers(buffers); err != nil {
 		return err
 	}
 
@@ -255,7 +262,17 @@ func probeIOUringFixedWrite(queue *uring.Queue, file *os.File) error {
 	if err != nil {
 		return err
 	}
+	if err := checkIOUringWriteCompletion(queue, id); err != nil {
+		return err
+	}
+	if coverage == IncludeFixedIO {
+		return nil
+	}
 
+	id, err = queue.SubmitWritevFixedAt(slot, slot, buffers, offset)
+	if err != nil {
+		return err
+	}
 	return checkIOUringWriteCompletion(queue, id)
 }
 

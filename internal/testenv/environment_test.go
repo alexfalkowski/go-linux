@@ -97,6 +97,33 @@ func TestIOUringRegistrationDenialLeavesOrdinaryCoverageAvailable(t *testing.T) 
 	require.Empty(t, required.Skip)
 }
 
+func TestMissingFixedVectorOpcodesSkipOnlyOptionalVectorCoverage(t *testing.T) {
+	if !test.IOUringProcess(t, testenv.IncludeFixedIO) {
+		return
+	}
+	test.RequireIOUring(t, testenv.CancellationIO)
+
+	test.LockThread()
+	test.LimitIOUringOpcodeProbes(t)
+
+	scalar, err := testenv.Check(testenv.Options{Profile: "uring", IOUringCoverage: testenv.IncludeFixedIO})
+	require.NoError(t, err)
+	require.Equal(t, "available", scalar.IOUringProbe)
+	cancel, err := testenv.Check(testenv.Options{Profile: "uring", IOUringCoverage: testenv.CancellationIO})
+	require.NoError(t, err)
+	require.Equal(t, "available", cancel.IOUringProbe)
+
+	options := testenv.Options{Profile: "uring", IOUringCoverage: testenv.IncludeFixedVectorIO}
+	optional, err := testenv.Check(options)
+	require.NoError(t, err)
+	require.Contains(t, optional.Skip, "io_uring_register probe")
+
+	options.Prerequisites = testenv.FailUnavailable
+	required, err := testenv.Check(options)
+	require.ErrorIs(t, err, test.ErrNotSupported)
+	require.Empty(t, required.Skip)
+}
+
 func TestSelectedProfileMeetsRunnerRequirements(t *testing.T) {
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)

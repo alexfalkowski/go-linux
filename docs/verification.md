@@ -509,14 +509,19 @@ decision to a local host report, run `scripts/ci/verify-uring-links
 amd64 tcg` (or select `arm64`).
 
 The environment report includes the observed `io_uring_disabled` setting and
-the outcome of ordinary and fixed writes to a temporary file, a
+the outcome of ordinary, scalar fixed, and vectored fixed writes to a temporary file, a
 cancellation issued after the target completes, and an eventfd notification
-for a completed write.
+for a completed write. On hosts missing fixed-vector opcodes, optional runs
+skip scenarios that require them. Scalar fixed I/O and cancellation have
+independent prerequisites. Required runs fail on a missing opcode.
 The probe runs in a child with a five-second deadline. The parent reaps it and
 removes the temporary file even after a timeout. A timeout fails verification.
 The required lane tests partial buffer updates with a read-only replacement,
 locked-memory exhaustion in a child, and ordinary writes when registration
-is denied. It covers scatter/gather offsets and short counts, descriptor
+is denied. Fixed-vector scenarios check discontiguous slices in vector order,
+rejection outside the selected slot, and table ownership until completion.
+An independent batch checks completion IDs and continued I/O after a short read.
+The suite covers scatter/gather offsets and short counts, descriptor
 cleanup after a refused vector submission, and buffer lifetime through
 garbage collection. It exercises both file-sync modes and checks that syncing
 a path-only file reports the kernel error in its completion.

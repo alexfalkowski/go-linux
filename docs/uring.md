@@ -118,6 +118,22 @@ and sync the directory to persist a new segment's name.
 [Journal segment example](../uring/example_test.go) ·
 [Linux fix](https://github.com/gregkh/linux/commit/a3b8965deb899b7f23ddb221294cfc92fccfed14).
 
+## Independent batches
+
+A storage worker can submit several unrelated reads with
+`queue.SubmitBatch(uring.ReadAt(file, first, 0), uring.ReadAt(file, second, 4096))`.
+The batch uses one kernel submission. Operations can execute in any order,
+and a short read, end of file, or failure leaves the other requests free to
+complete. Vectored and fixed operations can use the same batch. Match each
+completion to the operation by ID. See the [batch example](../uring/example_test.go).
+
+The queue needs room for every operation, including space occupied by unread
+completions. Validation or staging errors submit nothing. If Linux accepts
+only a prefix, SubmitBatch returns its IDs in input order along with a
+submission error. Collect those completions or drain them with Close before
+reusing the associated buffers. Use `SubmitLinked` when one operation must
+follow another or needs a link timeout.
+
 ## Linked operations
 
 A journal worker can submit a write and its dependent sync together with
@@ -188,6 +204,17 @@ start at zero. The registered slice lengths determine the maximum transfer
 sizes. Wait returns the same completion type as ordinary submissions. See
 the [fixed write example](../uring/example_test.go).
 
+Use `SubmitWritevFixedAt(fileSlot, bufferSlot, slices, offset)` to gather a
+header and payload from discontiguous parts of one registered buffer.
+`SubmitReadvFixedAt` scatters file bytes into the selected slices in vector
+order. Every nonempty slice must fit wholly within the buffer registered at
+`bufferSlot`. The request takes up to 1024 slices, skips empty slices, and
+requires a total length from 1 byte through Linux's page-aligned `MAX_RW_COUNT`.
+Wait reports the byte count across the slices, including short transfers.
+`ReadvFixedAt` and `WritevFixedAt` describe the same operations for
+independent batches and linked chains.
+See the [fixed-vector journal example](../uring/example_test.go).
+
 The file table owns separate kernel references. A caller may close a file
 after registration. Register and update temporarily duplicate the supplied
 files, and closing those duplicates has the POSIX record-lock effect
@@ -218,7 +245,8 @@ Linux and the runner's seccomp policy must allow `io_uring_setup` and
 `io_uring_enter`. Fixed I/O also requires `io_uring_register`, the probed
 fixed read and write opcodes, and enough locked-memory allowance for the
 buffer table. See [verification](verification.md#io_uring-verification) for
-the isolated profile.
+the isolated profile. Fixed-vector I/O probes `READV_FIXED` and `WRITEV_FIXED`
+on first use and returns `EOPNOTSUPP` if the kernel lacks them.
 
 ## Cancel a request
 
@@ -286,8 +314,9 @@ already posted or in flight can still be observed after unregistering.
 ## Linux opcode coverage
 
 The queue supports `READ`, `WRITE`, `READV`, `WRITEV`, `FALLOCATE`, `FSYNC`,
-`READ_FIXED`, `WRITE_FIXED`, `POLL_ADD`, `TIMEOUT`, `LINK_TIMEOUT`, and
-`ASYNC_CANCEL` from the `IORING_OP_*` enumeration. Each request produces
+`READ_FIXED`, `WRITE_FIXED`, `READV_FIXED`, `WRITEV_FIXED`, `POLL_ADD`,
+`TIMEOUT`, `LINK_TIMEOUT`, and `ASYNC_CANCEL` from the `IORING_OP_*`
+enumeration. Each request produces
 one terminal completion. Consuming it frees the queue slot and releases
 resources held for that request. Multishot requests and zero-copy
 sends can produce additional completions and need different capacity and

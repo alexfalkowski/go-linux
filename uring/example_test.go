@@ -53,6 +53,51 @@ func TestExampleQueue(t *testing.T) {
 	test.RequireExampleOutput(t, ExampleQueue, "true 4")
 }
 
+// The worker reads two pages and uses request IDs to find the bytes for each page.
+//
+//	page data
+func ExampleQueue_SubmitBatch() {
+	file, err := os.CreateTemp("", "pages")
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if _, err := file.WriteString("pagedata"); err != nil {
+		panic(err)
+	}
+
+	queue, err := uring.New(2)
+	if err != nil {
+		panic(err)
+	}
+	defer queue.Close()
+
+	first, second := make([]byte, 4), make([]byte, 4)
+	ids, submitErr := queue.SubmitBatch(uring.ReadAt(file, first, 0), uring.ReadAt(file, second, 4))
+	results := make(map[uring.RequestID]int, len(ids))
+	for range ids {
+		result, err := queue.WaitTimeout(time.Second)
+		if err != nil {
+			panic(err)
+		}
+		if result.Err != nil {
+			panic(result.Err)
+		}
+		results[result.ID] = result.N
+	}
+	if submitErr != nil {
+		panic(submitErr)
+	}
+
+	fmt.Println(string(first[:results[ids[0]]]), string(second[:results[ids[1]]]))
+}
+
+func TestExampleQueueSubmitBatch(t *testing.T) {
+	test.RequireIOUring(t, testenv.OrdinaryIO)
+	test.RequireExampleOutput(t, ExampleQueue_SubmitBatch, "page data")
+}
+
 // After the journal write and data sync complete, the worker prints their results.
 //
 //	written=true bytes=13 synced=true
@@ -252,6 +297,53 @@ func ExampleQueue_SubmitWriteFixedAt() {
 func TestExampleFixedWrite(t *testing.T) {
 	test.RequireIOUring(t, testenv.IncludeFixedIO)
 	test.RequireExampleOutput(t, ExampleQueue_SubmitWriteFixedAt, "true 4")
+}
+
+// The worker writes the header and payload from one registered buffer.
+//
+//	13 bytes: headerpayload
+func ExampleQueue_SubmitWritevFixedAt() {
+	file, err := os.CreateTemp("", "journal")
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+
+	queue, err := uring.New(1)
+	if err != nil {
+		panic(err)
+	}
+	defer queue.Close()
+
+	buffer := []byte("header...payload")
+	if err := queue.RegisterFiles([]*os.File{file}); err != nil {
+		panic(err)
+	}
+	if err := queue.RegisterBuffers([][]byte{buffer}); err != nil {
+		panic(err)
+	}
+	if _, err := queue.SubmitWritevFixedAt(0, 0, [][]byte{buffer[:6], buffer[9:]}, 0); err != nil {
+		panic(err)
+	}
+	result, err := queue.WaitTimeout(time.Second)
+	if err != nil {
+		panic(err)
+	}
+	if result.Err != nil {
+		panic(result.Err)
+	}
+	content, err := os.ReadFile(file.Name())
+	if err != nil {
+		panic(err)
+	}
+
+	fmt.Printf("%d bytes: %s\n", result.N, content)
+}
+
+func TestExampleFixedVectorWrite(t *testing.T) {
+	test.RequireIOUring(t, testenv.IncludeFixedVectorIO)
+	test.RequireExampleOutput(t, ExampleQueue_SubmitWritevFixedAt, "13 bytes: headerpayload")
 }
 
 // The worker waits for pipe readiness, then reads the message itself.

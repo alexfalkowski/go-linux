@@ -276,7 +276,7 @@ func (q *Queue) submitOperation(operation Operation) (RequestID, error) {
 
 func (q *Queue) track(id RequestID, req *request) {
 	q.pending[id] = req
-	if req == nil {
+	if req.usesFixedTables() {
 		q.fixedPending++
 	}
 }
@@ -338,10 +338,8 @@ func (q *Queue) reap(wait completionWait) (completionEntry, error, error) {
 	}
 
 	delete(q.pending, id)
-	// Fixed requests use the table's resources in place of per-request pins.
-	if req == nil {
+	if req.usesFixedTables() {
 		q.fixedPending--
-		return entry, nil, nil
 	}
 
 	return entry, req.release(), nil
@@ -352,8 +350,14 @@ func (q *Queue) reap(wait completionWait) (completionEntry, error, error) {
 var activePins sync.Map
 
 type request struct {
-	pin runtime.Pinner
-	fd  int
+	pin   runtime.Pinner
+	fd    int
+	fixed bool
+}
+
+func (r *request) usesFixedTables() bool {
+	// Scalar fixed I/O needs only the table's pins and kernel references.
+	return r == nil || r.fixed
 }
 
 func (r *request) release() error {

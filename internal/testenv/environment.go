@@ -189,7 +189,7 @@ type Options struct {
 	DmemCoverage DmemCoverage
 
 	// IOUringCoverage selects the operations the uring profile probes.
-	// The default includes ordinary I/O, fixed I/O, and cancellation.
+	// The default is [AllIO].
 	IOUringCoverage IOUringCoverage
 }
 

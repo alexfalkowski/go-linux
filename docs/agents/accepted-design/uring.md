@@ -10,9 +10,9 @@ Go and the existing x/sys syscall numbers. Its private layouts follow the
 is the implementation reference for the shared mappings. The basic queue fits
 a direct binding and needs no additional runtime or module dependency.
 
-Each submission publishes either one SQE or one complete soft-link chain
-before entering the kernel. Linux needs the chain in a single enter to
-apply its links. `IORING_SETUP_SUBMIT_ALL` lets Linux consume later SQEs
+Each submission publishes one SQE, an independent batch, or one complete
+soft-link chain before entering the kernel. Linux needs the chain in a single
+enter to apply its links. `IORING_SETUP_SUBMIT_ALL` lets Linux consume later SQEs
 after one fails preparation and report each outcome. With SQ polling
 disabled, the observed SQ head identifies the accepted prefix. Go retains
 those requests and withdraws and releases the suffix after enter returns.
@@ -49,8 +49,10 @@ to the rest of the chain.
 [Soft-link error propagation](https://github.com/gregkh/linux/commit/a3b8965deb899b7f23ddb221294cfc92fccfed14).
 
 Typed operation values share preparation and ownership with standalone
-submissions. Staging the chain before publishing its SQEs keeps validation
-and file-acquisition errors from starting an incomplete chain. Linux
+submissions. Staging all operations before publishing their SQEs keeps
+validation and file-acquisition errors from starting an incomplete batch
+or chain. Independent batches omit link flags, so a short transfer or failed
+request leaves other requests free to complete. Linux
 handles dependent execution, short-I/O failure, and downstream cancellation
 while preserving each completion. A linked I/O with a successor must fit
 within Linux's page-aligned `MAX_RW_COUNT` because the kernel compares its
@@ -79,7 +81,14 @@ The queue probes the fixed read and write opcodes on demand. The standard
 submission path continues to work on runners that permit only setup and enter.
 
 The kernel owns the fixed-file references. Go retains and pins each backing
-slice separately from the kernel's page registration. Table mutation requires
+slice separately from the kernel's page registration. Fixed-vector requests
+check every nonempty slice against the current registered length of one buffer
+slot. They pin the iovec through completion and reuse the table's existing
+backing pins. Scalar fixed I/O and cancellation keep their original 15-record
+opcode probes for compatibility with syscall filters. Only fixed-vector I/O
+requests 62 records. [Linux registered-vector import](https://github.com/gregkh/linux/blob/v7.3.8/io_uring/rsrc.c#L1687)
+
+Table mutation requires
 all fixed completions to be consumed, so the queue can release a replaced
 buffer immediately after Linux accepts the update without needing a second
 retirement mechanism. Buffer updates commit only the reported prefix. File
