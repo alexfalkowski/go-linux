@@ -1,9 +1,10 @@
 # 🔄 Asynchronous file I/O
 
-Use `uring` to keep several positional reads or writes outstanding on regular
-files from a storage worker. Open files with the standard library. Create a
-queue with `uring.New(depth)` and close it explicitly. The [executable
-example](../uring/example_test.go) shows a write and its completion.
+Use `uring` to queue positional reads and writes, reserve space for log
+segments, and sync regular files from a storage worker. Open files with the
+standard library. Create a queue with `uring.New(depth)` and close it
+explicitly. The [executable example](../uring/example_test.go) shows a write
+and its completion.
 
 This read uses a queue with no other outstanding requests.
 
@@ -61,9 +62,10 @@ For memory outside the Go heap, keep its owner open too. A failed single-request
 submission returns zero and releases any file and buffer acquired for that attempt.
 
 Queue depth is between 1 and 32768 and includes unread completions for I/O,
-sync, timeout, and poll requests. Submit at capacity returns `uring.ErrQueueFull`.
-Wait on an empty queue returns `uring.ErrNoPending`. The zero value returns
-`os.ErrInvalid`. Operations on a closed queue return `os.ErrClosed`.
+allocation, sync, timeout, and poll requests. Submit at capacity returns
+`uring.ErrQueueFull`. Wait on an empty queue returns `uring.ErrNoPending`.
+The zero value returns `os.ErrInvalid`. Operations on a closed queue return
+`os.ErrClosed`.
 
 Calls from multiple goroutines serialize, with cancellation able to submit
 while Wait or Close is blocked.
@@ -93,6 +95,28 @@ with a zero byte count. Check its `Err` for the kernel's outcome. Sync
 operates on the whole file and leaves synchronization of its directory
 entry to the caller. Requests submitted independently can execute in
 any order. See the [journal write and sync example](../uring/example_test.go).
+
+## File allocation
+
+While a journal worker writes to the current segment, it can reserve blocks
+for the next one with `queue.SubmitFallocate(segment, file.KeepSize, 0, 64*1024)`.
+`file.KeepSize` preserves the segment's current size.
+Wait for the allocation's completion before relying on the reservation.
+Each allocation uses one queue slot and completes with a zero byte count.
+Check `Completion.Err` for filesystem support, alignment, and file access
+errors. The request preserves the file offset and keeps its own file
+reference through completion. Coordinate overlapping range changes and I/O.
+See [allocation modes and valid ranges](file.md#allocation-and-ranges).
+
+To start a new segment in one submission, use `SubmitLinked` with
+`uring.Fallocate(segment, file.KeepSize, 0, 64*1024)`, a write, and a sync.
+On the supported kernel, a failed allocation cancels the dependent write
+and sync. Older kernels missing the linked-allocation fix can execute both
+operations after the failure. On those kernels, wait for a successful
+standalone allocation before submitting the write. Check all completions
+and sync the directory to persist a new segment's name.
+[Journal segment example](../uring/example_test.go) ·
+[Linux fix](https://github.com/gregkh/linux/commit/a3b8965deb899b7f23ddb221294cfc92fccfed14).
 
 ## Linked operations
 
@@ -259,29 +283,28 @@ the counter handle and its epoll registrations under their respective owners.
 Closing the counter handle leaves the queue registration installed. Signals
 already posted or in flight can still be observed after unregistering.
 
-## Remaining Linux 7.0 submission opcodes
+## Linux opcode coverage
 
-The queue supports `READ`, `WRITE`, `READV`, `WRITEV`, `FSYNC`, `READ_FIXED`,
-`WRITE_FIXED`, `POLL_ADD`, `TIMEOUT`, `LINK_TIMEOUT`, and `ASYNC_CANCEL` from
-the `IORING_OP_*` enumeration. Polls and timers produce one terminal
-completion each. The remaining opcodes are outside the current queue API.
-[Linux 7.0 opcode enumeration](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/io_uring.h).
+The queue supports `READ`, `WRITE`, `READV`, `WRITEV`, `FALLOCATE`, `FSYNC`,
+`READ_FIXED`, `WRITE_FIXED`, `POLL_ADD`, `TIMEOUT`, `LINK_TIMEOUT`, and
+`ASYNC_CANCEL` from the `IORING_OP_*` enumeration. Each request produces
+one terminal completion. Consuming it frees the queue slot and releases
+resources held for that request. Multishot requests and zero-copy
+sends can produce additional completions and need different capacity and
+resource lifetimes. [Queue design](agents/accepted-design/uring.md).
 
-| Area | Remaining opcodes without the `IORING_OP_` prefix |
-| --- | --- |
-| Poll, timeout, and epoll | `POLL_REMOVE`, `TIMEOUT_REMOVE`, `EPOLL_CTL`, `EPOLL_WAIT` |
-| File and directory operations | `SYNC_FILE_RANGE`, `FALLOCATE`, `OPENAT`, `OPENAT2`, `CLOSE`, `STATX`, `FADVISE`, `MADVISE`, `SPLICE`, `TEE`, `RENAMEAT`, `UNLINKAT`, `MKDIRAT`, `SYMLINKAT`, `LINKAT`, `FSETXATTR`, `SETXATTR`, `FGETXATTR`, `GETXATTR`, `FTRUNCATE`, `PIPE` |
-| Fixed, selected, and multishot buffers | `FILES_UPDATE`, `PROVIDE_BUFFERS`, `REMOVE_BUFFERS`, `READ_MULTISHOT`, `FIXED_FD_INSTALL`, `READV_FIXED`, `WRITEV_FIXED` |
-| Socket operations | `SENDMSG`, `RECVMSG`, `ACCEPT`, `CONNECT`, `SEND`, `RECV`, `SHUTDOWN`, `SOCKET`, `SEND_ZC`, `SENDMSG_ZC`, `BIND`, `LISTEN`, `RECV_ZC` |
-| Ring communication, device commands, and waits | `NOP`, `NOP128`, `MSG_RING`, `URING_CMD`, `URING_CMD128`, `WAITID`, `FUTEX_WAIT`, `FUTEX_WAKE`, `FUTEX_WAITV` |
+Use standard Go APIs for ordinary file operations and TCP or UDP networking.
+See the package guides for restricted path lookup, extended metadata, and
+Unix and Netlink messages. [File](file.md) · [Socket](socket.md).
 
 `SubmitCancel` handles cancellation by request ID. Fixed file updates use
-the registration syscall. Poll updates, multishot requests, and async-only
-eventfd notifications remain outside the current API.
+the registration syscall. Poll updates and async-only eventfd notifications
+remain outside the current API.
 
 `New` configures the ring for this queue's submission and completion model.
 Caller-selected setup flags, including kernel submission polling and I/O
 polling, lie outside that contract. The registered-resource API covers fixed
 file and buffer tables and completion eventfd registration. Provided buffer
 rings, resource tags, ring restrictions, and registered-ring descriptors need
-different lifetime and submission contracts. [Linux 7.0 setup and registration UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/io_uring.h).
+different lifetime and submission contracts. See the [Linux 7.0 UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/io_uring.h)
+for the full set of submission opcodes, setup flags, and registration commands.

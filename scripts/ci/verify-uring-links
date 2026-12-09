@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Require linked fallocate cancellation on the native kernel or the pinned guest.
+
+set -eo pipefail
+
+if [[ $# != 2 || ( $1 != amd64 && $1 != arm64 ) || ( $2 != tcg && $2 != kvm ) ]]; then
+  printf 'usage: scripts/ci/verify-uring-links <amd64|arm64> <tcg|kvm>\n' >&2
+  exit 2
+fi
+
+readonly test=TestFallocateFailureCancelsLinkedWriteAndSync
+readonly reason='host kernel continued the linked write and sync after failed allocation'
+package=$(awk '$1 == "module" { print $2 "/uring"; exit }' go.mod)
+outcome=$(jq -ers --arg package "$package" --arg test "$test" --arg reason "$reason" '
+  if any(.[]; .Action == "fail" or .Action == "build-fail") then error("native test failure") else . end
+  | map(select(.Package == $package and .Test == $test))
+  | [.[] | .Action | select(. == "pass" or . == "skip")] as $results
+  | if $results == ["pass"] then "pass"
+    elif $results == ["skip"] and any(.[]; .Action == "output" and
+      (.Output | sub("^\\s*[^:]+\\.go:[0-9]+: "; "") | rtrimstr("\n") == $reason))
+    then "guest"
+    else error("missing or unexpected native result for " + $test) end
+' test/reports/specs.json)
+if [[ $outcome == pass ]]; then
+  exit 0
+fi
+
+if [[ ${CIRCLECI:-} == true ]]; then
+  bash scripts/ci/install-vm-deps "$1"
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+exec bash scripts/ci/verify-vm uring-links "$1" "$2"

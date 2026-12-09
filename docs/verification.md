@@ -483,6 +483,16 @@ The launcher permits `io_uring_setup`, `io_uring_enter`, and
 capabilities as a nonroot user. The kernel's existing io_uring policy also
 applies. On an ordinary-user runner that permits the same syscalls, run
 `make verify-uring arch=amd64` directly.
+
+CI runs the full io_uring suite on the managed host. If a failed allocation
+returns `EBADF` but its linked write and sync both succeed and change the
+file, CI reruns just `TestFallocateFailureCancelsLinkedWriteAndSync` in the
+small pinned-kernel guest and requires a pass. A host with the kernel fix
+finishes this check directly. The guest writes separate
+`uring-links-*` reports alongside the host results. To apply the same
+decision to a local host report, run `bash scripts/ci/verify-uring-links
+amd64 tcg` (or select `arm64`).
+
 The environment report includes the observed `io_uring_disabled` setting and
 the outcome of ordinary and fixed writes to a temporary file, a
 cancellation issued after the target completes, and an eventfd notification

@@ -230,6 +230,7 @@ jobs:
     steps:
       - checkout-submodules
       - run: make verify-uring-container image="$GO_LINUX_CI_IMAGE" arch=<< parameters.arch >>
+      - run: bash scripts/ci/verify-uring-links << parameters.arch >> << pipeline.parameters.vm-accelerator >>
       - store_test_results:
           path: test/reports
       - store_artifacts:
@@ -366,8 +367,6 @@ jobs:
         type: enum
         enum: [arm64, amd64]
     executor: managed-<< parameters.arch >>
-    environment:
-      GOTOOLCHAIN: go1.27.4
     working_directory: ~/go-linux
     steps:
       - checkout-submodules

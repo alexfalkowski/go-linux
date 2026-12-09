@@ -35,7 +35,7 @@ type Completion struct {
 	ID RequestID
 	// N is the number of bytes transferred by I/O. Zero can indicate end
 	// of file. For poll requests, N holds the event mask (see PollEvents).
-	// Sync, timeout, and cancellation completions have a zero N.
+	// Allocation, sync, timeout, and cancellation completions have a zero N.
 	N int
 }
 

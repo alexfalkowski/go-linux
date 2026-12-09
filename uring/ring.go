@@ -36,6 +36,7 @@ const (
 	opTimeout     = 11
 	opAsyncCancel = 14
 	opLinkTimeout = 15
+	opFallocate   = 17
 	opRead        = 22
 	opWrite       = 23
 

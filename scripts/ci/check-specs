@@ -3,7 +3,7 @@
 
 set -eo pipefail
 
-if [[ $# -ne 2 || -z $1 || $1 == */ ]]; then
+if (( $# < 2 || $# > 3 )) || [[ -z $1 || $1 == */ ]]; then
   printf 'usage: make check-specs package=<path> tests="TestOne TestTwo"\n' >&2
   exit 2
 fi
@@ -14,7 +14,7 @@ if [[ ${#tests[@]} -eq 0 ]]; then
   exit 2
 fi
 
-readonly package=$1 report=test/reports/specs.json
+readonly package=$1 report=${3:-test/reports/specs.json}
 if [[ ! -s $report ]]; then
   printf 'Missing test events in %s. Run verification first.\n' "$report" >&2
   exit 1

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alexfalkowski/go-linux/v7/eventfd"
+	"github.com/alexfalkowski/go-linux/v7/file"
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
 	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
 	"github.com/alexfalkowski/go-linux/v7/uring"
@@ -105,18 +106,18 @@ func TestExampleVectoredWriteAndSync(t *testing.T) {
 	test.RequireExampleOutput(t, ExampleQueue_SubmitSync, "written=true bytes=13 synced=true")
 }
 
-// The journal record is durable after its write and linked data sync complete.
+// The worker reserves a new journal segment, writes its first record, and syncs it.
 //
-//	wrote 13 bytes and synced
+//	reserved a segment, wrote 13 bytes and synced
 func ExampleQueue_SubmitLinked() {
-	file, err := os.CreateTemp("", "journal")
+	segment, err := os.CreateTemp("", "journal")
 	if err != nil {
 		panic(err)
 	}
-	defer os.Remove(file.Name())
-	defer file.Close()
+	defer os.Remove(segment.Name())
+	defer segment.Close()
 
-	queue, err := uring.New(2)
+	queue, err := uring.New(3)
 	if err != nil {
 		panic(err)
 	}
@@ -124,8 +125,9 @@ func ExampleQueue_SubmitLinked() {
 
 	record := [][]byte{[]byte("header"), []byte("payload")}
 	ids, submitErr := queue.SubmitLinked(
-		uring.WritevAt(file, record, 0),
-		uring.Sync(file, uring.SyncData),
+		uring.Fallocate(segment, file.KeepSize, 0, 64*1024),
+		uring.WritevAt(segment, record, 0),
+		uring.Sync(segment, uring.SyncData),
 	)
 	results := make(map[uring.RequestID]uring.Completion)
 	for range ids {
@@ -138,7 +140,10 @@ func ExampleQueue_SubmitLinked() {
 	if submitErr != nil {
 		panic(submitErr)
 	}
-	write, flushed := results[ids[0]], results[ids[1]]
+	reserved, write, flushed := results[ids[0]], results[ids[1]], results[ids[2]]
+	if reserved.Err != nil {
+		panic(reserved.Err)
+	}
 	if write.Err != nil {
 		panic(write.Err)
 	}
@@ -149,12 +154,12 @@ func ExampleQueue_SubmitLinked() {
 		panic(flushed.Err)
 	}
 
-	fmt.Printf("wrote %d bytes and synced\n", write.N)
+	fmt.Printf("reserved a segment, wrote %d bytes and synced\n", write.N)
 }
 
-func TestExampleLinkedWriteAndSync(t *testing.T) {
+func TestExampleLinkedJournalSegment(t *testing.T) {
 	test.RequireIOUring(t, testenv.OrdinaryIO)
-	test.RequireExampleOutput(t, ExampleQueue_SubmitLinked, "wrote 13 bytes and synced")
+	test.RequireExampleOutput(t, ExampleQueue_SubmitLinked, "reserved a segment, wrote 13 bytes and synced")
 }
 
 // Both IDs receive a completion, even when the read finishes before cancellation.

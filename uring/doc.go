@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package uring provides owned Linux io_uring queues for asynchronous
-// positional and vectored file I/O, file sync, fixed file and buffer tables,
+// positional and vectored file I/O, file allocation and sync, fixed file and buffer tables,
 // linked operations, timeouts, request cancellation, one-shot readiness polls,
 // and eventfd completion notifications.
 // Callers correlate completions with request IDs and leave each submitted

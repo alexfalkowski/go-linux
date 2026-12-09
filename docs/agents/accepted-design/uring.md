@@ -36,6 +36,18 @@ caller-owned slice headers. Whole-file sync uses the same descriptor ownership
 and completion slots as ordinary file I/O. A caller orders standalone writes
 and sync by checking write completions before submitting sync.
 
+A journal worker can reserve a new segment while writing to the current one,
+or link allocation, its first write, and sync. File allocation reuses the
+mode and range rules from the file package, and each request retains a
+regular-file reference through its terminal completion. Linux runs
+allocation on a worker and takes a signed 64-bit byte range. Allocation
+uses no caller buffer and reports success with a zero byte count. A failed
+allocation must cancel the linked write before the worker can change the
+journal. This depends on Linux propagating a negative completion result
+to the rest of the chain.
+[Allocation implementation](https://github.com/gregkh/linux/blob/v7.3.8/io_uring/sync.c) ·
+[Soft-link error propagation](https://github.com/gregkh/linux/commit/a3b8965deb899b7f23ddb221294cfc92fccfed14).
+
 Typed operation values share preparation and ownership with standalone
 submissions. Staging the chain before publishing its SQEs keeps validation
 and file-acquisition errors from starting an incomplete chain. Linux
