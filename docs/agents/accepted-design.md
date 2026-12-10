@@ -59,6 +59,8 @@ accepted-design workflow is in [bin/AGENTS.md](../../bin/AGENTS.md#downstream-re
   semaphore batches, undo, and shared memory attachment lifetime.
 - [timerfd](accepted-design/timerfd.md) covers clock domains, exceptional reads,
   and readiness lifetime.
+- [uevent](accepted-design/uevent.md) covers device-event framing, sender
+  identity, queue loss, and recovery.
 - [uring](accepted-design/uring.md) covers queue ownership, memory ordering,
   and completion-based buffer lifetimes.
 - [userfaultfd](accepted-design/userfaultfd.md) covers borrowed mapping
