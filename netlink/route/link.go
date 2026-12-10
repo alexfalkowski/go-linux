@@ -167,7 +167,7 @@ type LinkChange struct {
 type VethConfig struct {
 	// Name identifies the first endpoint in the connection's network namespace.
 	Name string
-	// PeerName identifies the other endpoint in that same namespace.
+	// PeerName identifies the other endpoint in its network namespace.
 	PeerName string
 }
 
@@ -206,25 +206,11 @@ func (c *Conn) AddLink(name string, kind LinkKind) error {
 // Deleting either endpoint deletes the pair, including a peer moved elsewhere.
 // Closing the connection leaves the pair in place.
 func (c *Conn) AddVeth(config VethConfig) error {
-	validNames := validLiteralName(config.Name) && validLiteralName(config.PeerName)
-	if !validNames || config.Name == config.PeerName {
+	if !config.validNames() || config.Name == config.PeerName {
 		return os.ErrInvalid
 	}
 
-	peer, err := appendAttributes(make([]byte, unix.SizeofIfInfomsg), []netlink.Attribute{
-		{Type: unix.IFLA_IFNAME, Data: append([]byte(config.PeerName), 0)},
-	})
-	if err != nil {
-		return err
-	}
-
-	const vethInfoPeer = 1 // VETH_INFO_PEER in linux/veth.h, absent from x/sys/unix.
-	data, err := netlink.MarshalAttributes([]netlink.Attribute{{Type: vethInfoPeer, Data: peer}})
-	if err != nil {
-		return err
-	}
-
-	return c.addLink(config.Name, "veth", data)
+	return c.addVeth(config)
 }
 
 // ChangeLink applies RTM_NEWLINK to an existing positive index. Invalid indices,
@@ -295,6 +281,24 @@ func (c *Conn) DeleteLink(index int) error {
 	return c.execute(unix.RTM_DELLINK, 0, indexedLinkHeader(index))
 }
 
+func (c *Conn) addVeth(config VethConfig, peerAttributes ...netlink.Attribute) error {
+	attributes := make([]netlink.Attribute, 1, 1+len(peerAttributes))
+	attributes[0] = netlink.Attribute{Type: unix.IFLA_IFNAME, Data: append([]byte(config.PeerName), 0)}
+	attributes = append(attributes, peerAttributes...)
+	peer, err := appendAttributes(make([]byte, unix.SizeofIfInfomsg), attributes)
+	if err != nil {
+		return err
+	}
+
+	const vethInfoPeer = 1 // VETH_INFO_PEER in linux/veth.h, absent from x/sys/unix.
+	data, err := netlink.MarshalAttributes([]netlink.Attribute{{Type: vethInfoPeer, Data: peer}})
+	if err != nil {
+		return err
+	}
+
+	return c.addLink(config.Name, "veth", data)
+}
+
 func (c *Conn) addLink(name string, kind LinkKind, linkData []byte) error {
 	infoAttributes := []netlink.Attribute{{Type: unix.IFLA_INFO_KIND, Data: append([]byte(kind), 0)}}
 	if linkData != nil {
@@ -331,6 +335,10 @@ func indexedLinkHeader(index int) []byte {
 	data := make([]byte, unix.SizeofIfInfomsg)
 	binary.NativeEndian.PutUint32(data[4:], uint32(index)) //nolint:gosec // Validated positive s32 index.
 	return data
+}
+
+func (v VethConfig) validNames() bool {
+	return validLiteralName(v.Name) && validLiteralName(v.PeerName)
 }
 
 func validLiteralName(name string) bool {
