@@ -8,7 +8,7 @@
 
 Linux APIs with idiomatic Go interfaces.
 
-`github.com/alexfalkowski/go-linux/v7` provides 32 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
+`github.com/alexfalkowski/go-linux/v7` provides focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
 
 go-linux follows the latest stable Linux kernel on amd64 and arm64. See the [support policy](docs/support.md) for the current target and [verification guide](docs/verification.md) for tested environments. Use the Go version in [go.mod](go.mod).
 
@@ -91,6 +91,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [sysfs](docs/sysfs.md) | Inspecting block devices and network-interface attributes | [lsblk device discovery](https://github.com/util-linux/util-linux/blob/master/lsblk-cmd/lsblk.8.adoc) |
 | [sysvipc](docs/sysvipc.md) | Dispatching typed jobs, atomically reserving resources, and sharing mapped bytes across independent workers | [System V IPC on Linux](https://man7.org/linux/man-pages/man7/sysvipc.7.html) |
 | [timerfd](docs/timerfd.md) | Scheduling readiness events against an explicit Linux clock | [systemd event timers](https://github.com/systemd/systemd/blob/main/src/libsystemd/sd-event/sd-event.c) |
+| [uevent](docs/uevent.md) | Observing kernel device additions, removals, and changes | [udevadm monitor --kernel](https://www.freedesktop.org/software/systemd/man/latest/udevadm.html#udevadm%20monitor) |
 | [uring](docs/uring.md) | Queuing positional and vectored I/O, segment allocation, and file sync in a storage worker | [liburing](https://github.com/axboe/liburing) |
 | [userfaultfd](docs/userfaultfd.md) | Supplying contents on demand for mapped application data | [Linux userspace paging](https://docs.kernel.org/admin-guide/mm/userfaultfd.html) |
 | [xattr](docs/xattr.md) | Preserving file metadata in backups and restores | [GNU tar extended attributes](https://www.gnu.org/software/tar/manual/html_node/Extended-File-Attributes.html) |
