@@ -60,10 +60,10 @@ coverage-workspace-stage:
 coverage-workspace-merge:
 	@scripts/coverage-workspace merge
 
-# Record prerequisites and run both required isolated Netlink suites.
+# Record prerequisites and run the required isolated Netlink suites.
 verify-netlink:
 	@bash -eo pipefail -c '$(MAKE) test-environment profile=namespaces required=true | tee test/reports/environment.json'
-	@$(MAKE) specs package= PACKAGES="$(MODULE)/netlink $(MODULE)/netlink/route" profile=namespaces required=true
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/netlink $(MODULE)/netlink/route $(MODULE)/netlink/sockdiag" profile=namespaces required=true
 
 # Run required Netlink verification in privileged Docker (image and native arch required).
 verify-netlink-container: export image := $(value image)
