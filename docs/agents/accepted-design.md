@@ -45,6 +45,8 @@ accepted-design workflow is in [bin/AGENTS.md](../../bin/AGENTS.md#downstream-re
   semantics, and data translation.
 - [pty](accepted-design/pty.md) covers handle-based peer acquisition, descriptor
   ownership, and child attachment.
+- [quota](accepted-design/quota.md) covers filesystem selection and project
+  accounting.
 - [rlimit](accepted-design/rlimit.md) covers process targeting, atomic updates,
   and Go child inheritance.
 - [sched](accepted-design/sched.md) covers numeric thread identity, dynamic

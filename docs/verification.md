@@ -365,9 +365,17 @@ Use a native Linux host with rootful Docker, initial-user-namespace `CAP_SYS_ADM
 make verify-mount-container image=alexfalkowski/go:5.28 arch=amd64
 ```
 
-The launcher uses the image's `mkfs.xfs` and util-linux `mount`, installs `btrfs-progs` inside the disposable container when needed, refreshes Go dependencies, and runs `make verify-mount`. The target records `environment.json` and runs the mount package's required namespace suite. The tmpfs fixtures use private user and mount namespaces, including the inotify scenario that observes Unmount followed by Ignored. The XFS and Btrfs fixtures retain initial-user-namespace privilege in private mount namespaces with private propagation. They loop-mount disposable sparse filesystem images and release them with unmount and loop autoclear. On XFS, `file.Clone` is checked through both caller-owned handles. FIEMAP verifies shared physical mappings before a destination write, and the test verifies that the source contents survive that write. The unshare scenarios check physical mappings before and after each unshare mode. Required prerequisite and operation failures fail the command. Reports are bind-mounted back to `test/reports/`. Use a writable disposable source copy when dependency ownership prevents refresh.
+The launcher uses the image's `mkfs.xfs`, `mkfs.ext4`, and util-linux `mount`, installs `btrfs-progs` inside the disposable container when needed, refreshes Go dependencies, and runs `make verify-mount`. The target records `environment.json` and runs the mount and quota packages' required namespace suites. The tmpfs fixtures use private user and mount namespaces, including the inotify scenario that observes Unmount followed by Ignored. The XFS, Btrfs, and ext4 loop fixtures retain initial-user-namespace privilege in private mount namespaces with private propagation. They loop-mount disposable sparse filesystem images and release them with unmount and loop autoclear. On XFS, `file.Clone` is checked through both caller-owned handles. FIEMAP verifies shared physical mappings before a destination write, and the test verifies that the source contents survive that write. The unshare scenarios check physical mappings before and after each unshare mode. Required prerequisite and operation failures fail the command. Reports are bind-mounted back to `test/reports/`. Use a writable disposable source copy when dependency ownership prevents refresh.
 
-With `mkfs.xfs`, the Btrfs tools, and util-linux `mount` installed directly, `make verify-mount arch=amd64` runs the same discovery and mount suite.
+With `mkfs.xfs`, the Btrfs tools, `mkfs.ext4`, and util-linux `mount` installed directly, `make verify-mount arch=amd64` runs the same discovery and filesystem suites.
+
+To run the quota scenarios alone on a host with loop devices, ext4 project
+accounting, and initial-user-namespace `CAP_SYS_ADMIN`, use
+`make specs package=quota profile=namespaces required=true`. One disposable
+ext4 image enables project quota accounting. The test observes an allocation
+in one of two projects, compares the charge with a separate kernel quota
+report, and verifies accounting after unlink and after close. A second image
+has quota accounting disabled and verifies the errno and descriptor ownership.
 
 CircleCI also selects the ext4 write-zeroes test with `write-zeroes=true`. Use this option on a disposable native runner with a loadable, initially unloaded `scsi_debug` module, root or passwordless `sudo`, and rootful Docker.
 

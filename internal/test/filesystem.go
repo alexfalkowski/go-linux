@@ -21,6 +21,32 @@ import (
 
 const loopFilesystemPrerequisite = "loop filesystem prerequisite unavailable: "
 
+// Ext4Quota selects project accounting for a disposable ext4 filesystem.
+type Ext4Quota uint8
+
+// Ext4NoQuota disables quota accounting.
+const Ext4NoQuota Ext4Quota = 0
+
+// Ext4ProjectQuota enables journaled project accounting.
+const Ext4ProjectQuota Ext4Quota = 1
+
+// Ext4Filesystem runs the current test on disposable ext4 in a bounded private
+// mount namespace. Only the child receives a writable path.
+func Ext4Filesystem(t *testing.T, mode Ext4Quota) string {
+	t.Helper()
+
+	fixture := loopFilesystem{name: "ext4", magic: unix.EXT4_SUPER_MAGIC}
+	switch mode {
+	case Ext4NoQuota:
+		fixture.formatOptions = []string{"-q", "-b", "4096", "-O", "^quota"}
+	case Ext4ProjectQuota:
+		fixture.formatOptions = []string{"-q", "-b", "4096", "-O", "project,quota", "-E", "quotatype=prjquota"}
+	default:
+		require.FailNow(t, "invalid ext4 quota mode", "%d", mode)
+	}
+	return fixture.setup(t)
+}
+
 // XFSFilesystem runs the current test on disposable reflink-enabled XFS in a
 // bounded private mount namespace. Only the child receives a writable path.
 func XFSFilesystem(t *testing.T) string {
