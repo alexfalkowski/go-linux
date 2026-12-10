@@ -35,13 +35,19 @@ case "$suite" in
     boot_args=lsm=landlock
     tests=(TestNewAcceptsPathnameAndUDPRights TestResolveUnixAllowsSelectedPath TestUDPRightsEnforceDestinationPort)
     ;;
+  taskstats)
+    package_dir=taskstats
+    boot_args=
+    tests=(TestTaskstatsExitAccounting TestTaskstatsCloseInterruptsRead TestTaskstatsRejectedRegistrationReleasesSocketOnClose TestTaskstatsLostRegistrationAckRollsBack TestTaskstatsCloseRetriesRejectedRemoval)
+    prefix=taskstats-
+    ;;
   uring-links)
     package_dir=uring
     boot_args=
     tests=(TestFallocateFailureCancelsLinkedWriteAndSync)
     prefix=uring-links-
     ;;
-  *) printf 'suite must be hugetlb, landlock, or uring-links\n' >&2; exit 2 ;;
+  *) printf 'suite must be hugetlb, landlock, taskstats, or uring-links\n' >&2; exit 2 ;;
 esac
 
 case "$accelerator" in

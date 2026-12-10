@@ -29,6 +29,10 @@ case "$suite" in
     export GO_LINUX_TEST_PROFILE=rootless
     /bin/busybox ip link set lo up
     ;;
+  taskstats)
+    export GO_LINUX_TEST_PROFILE=namespaces
+    /bin/busybox ln -s busybox /bin/sh
+    ;;
   uring-links)
     export GO_LINUX_TEST_PROFILE=uring
     /bin/busybox mkdir -p /etc

@@ -45,6 +45,7 @@ All rows assume the supported platform/toolchain and permission for the relevant
 | [keyring](keyring.md) | `CONFIG_KEYS`, permitted `add_key`, `request_key`, and `keyctl` operations, key quota, and the relevant possession and permissions on the calling OS thread. |
 | [mqueue](mqueue.md) | `CONFIG_POSIX_MQUEUE`, permitted message queue syscalls, the intended IPC namespace, and available queue capacity and per-user quota. |
 | [sysvipc](sysvipc.md) | `CONFIG_SYSVIPC`, permitted System V IPC syscalls, the intended IPC namespace, and available IPC capacity. |
+| [taskstats](taskstats.md) | `CONFIG_TASKSTATS`, procfs, `CAP_NET_ADMIN`, and the initial user, PID, and network namespaces. |
 | [capability](capability.md) | Thread credential operations permitted; bounding-set drops require CAP_SETPCAP, and existing permitted/inheritable sets constrain transitions |
 | [seccomp](seccomp.md) | Kernel filter support and either no-new-privileges or applicable CAP_SYS_ADMIN; policies must accommodate the workload and Go runtime |
 | [landlock](landlock.md) | Landlock enabled and the ABI required by selected rights/synchronization; enforcement uses no-new-privileges or applicable authority |
@@ -91,6 +92,7 @@ The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/l
 | [landlock](landlock.md) | Implemented | Filesystem, pathname Unix socket, TCP and UDP port rights, scoped IPC policy, logging, and kernel all-thread restriction. Errata discovery and newer rule interfaces are omitted. |
 | [mqueue](mqueue.md) | Partial | Named queue ownership, attributes, prioritized whole-message I/O, absolute realtime timeouts, epoll readiness, and one-shot `SIGEV_THREAD` observation and `SIGEV_NONE` reservation. Process-signal delivery (`SIGEV_SIGNAL`) is outside the API. Linux `mq_notify` rejects `SIGEV_THREAD_ID`. |
 | [sysvipc](sysvipc.md) | Implemented | System V message queues with typed selection, semaphore sets with atomic timed batches and exit undo, and shared memory segments with writable or read-only attachments. All support ownership settings and explicit removal. Bulk semaphore values, fixed-address mappings, huge-page creation, and shared memory locking controls are excluded. |
+| [taskstats](taskstats.md) | Implemented | CPU-selected exit subscriptions with typed task and thread-group records, deadlines, and loss reporting. |
 | [procfs](procfs.md) | Implemented | Selected process, descriptor, mapping, mount, system CPU, and memory observations through a private Prometheus backend. Path views do not pin process identity or provide exhaustive procfs capture. |
 | [sysfs](sysfs.md) | Implemented | Block/network discovery, selected typed identity fields, and bounded explicit attribute reads through a private Prometheus backend. No mutation or device-specific control. |
 

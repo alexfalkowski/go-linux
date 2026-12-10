@@ -240,6 +240,24 @@ The [namespace lane](#namespace-verification) additionally checks the zero-to-on
 
 The required `build` and `build-namespace` matrices cover Landlock's rootless, credential-transition, and device-node scenarios. Retain the environment and standard reports directly under `test/reports/`.
 
+### Taskstats guest
+
+Run `make verify-taskstats-vm arch=amd64` or `arch=arm64` with the
+[QEMU host prerequisites](#hugetlb-guest). The pinned guest provides
+`CAP_NET_ADMIN` in the initial user, PID, and network namespaces. The
+tests drain exits while the worker runs and check CPU time for its final
+task and thread group after reaping. They exercise read deadlines, close
+interruption, invalid CPUs, and retry after the kernel rejects removal. A
+socket filter drops the registration acknowledgement. The guest observes exit
+delivery on the owned socket and checks that delivery stops after rollback.
+Results use the `taskstats-` prefix under `test/reports/`.
+
+On a Linux runner with the [taskstats prerequisites](taskstats.md#requirements-and-loss),
+run `make specs package=taskstats profile=namespaces required=true`.
+Use `make check-specs package=taskstats tests="TestTaskstatsExitAccounting TestTaskstatsCloseInterruptsRead TestTaskstatsRejectedRegistrationReleasesSocketOnClose TestTaskstatsLostRegistrationAckRollsBack TestTaskstatsCloseRetriesRejectedRemoval"`
+to require passes for the same cases. The ordinary package run exercises
+the ABI and rejection paths.
+
 ### Landlock guest
 
 Run `make verify-landlock-vm arch=amd64` or `arch=arm64` with the [QEMU host prerequisites](#hugetlb-guest). The required CircleCI `build-landlock` jobs boot the checksum-pinned stable kernel with Landlock and loopback enabled. Each guest must pass ruleset creation and both enforcement tests with the race detector. The enforcement tests allow one endpoint and verify that the kernel denies access to another. The job stages the Landlock profile for the coverage merge and saves the guest console in `test/reports/landlock-vm-console.log`.

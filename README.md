@@ -91,6 +91,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [socket](docs/socket.md) | Exchanging Unix messages, open files, and credentials | [systemd service notifications](https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html) |
 | [sysfs](docs/sysfs.md) | Inspecting block devices and network-interface attributes | [lsblk device discovery](https://github.com/util-linux/util-linux/blob/master/lsblk-cmd/lsblk.8.adoc) |
 | [sysvipc](docs/sysvipc.md) | Dispatching typed jobs, atomically reserving resources, and sharing mapped bytes across independent workers | [System V IPC on Linux](https://man7.org/linux/man-pages/man7/sysvipc.7.html) |
+| [taskstats](docs/taskstats.md) | Collecting final CPU accounting for threads and processes on selected CPUs | [Linux taskstats](https://docs.kernel.org/accounting/taskstats.html) |
 | [timerfd](docs/timerfd.md) | Scheduling readiness events against an explicit Linux clock | [systemd event timers](https://github.com/systemd/systemd/blob/main/src/libsystemd/sd-event/sd-event.c) |
 | [uevent](docs/uevent.md) | Observing kernel device additions, removals, and changes | [udevadm monitor --kernel](https://www.freedesktop.org/software/systemd/man/latest/udevadm.html#udevadm%20monitor) |
 | [uring](docs/uring.md) | Queuing positional and vectored I/O, segment allocation, and file sync in a storage worker | [liburing](https://github.com/axboe/liburing) |
