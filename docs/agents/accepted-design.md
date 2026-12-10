@@ -59,6 +59,8 @@ accepted-design workflow is in [bin/AGENTS.md](../../bin/AGENTS.md#downstream-re
   and observation semantics.
 - [sysvipc](accepted-design/sysvipc.md) covers message selection, atomic
   semaphore batches, undo, and shared memory attachment lifetime.
+- [taskstats](accepted-design/taskstats.md) covers exit subscription ownership,
+  accounting scopes, and delivery loss.
 - [timerfd](accepted-design/timerfd.md) covers clock domains, exceptional reads,
   and readiness lifetime.
 - [uevent](accepted-design/uevent.md) covers device-event framing, sender

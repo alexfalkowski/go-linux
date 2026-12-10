@@ -110,6 +110,11 @@ verify-landlock-vm: export accelerator := $(or $(value accelerator),tcg)
 verify-landlock-vm:
 	@scripts/ci/verify-vm landlock "$$GO_LINUX_TEST_ARCH" "$$accelerator"
 
+# Verify Taskstats exit accounting and subscription cleanup on the pinned stable kernel (arch required, accelerator=tcg or kvm).
+verify-taskstats-vm: export accelerator := $(or $(value accelerator),tcg)
+verify-taskstats-vm:
+	@scripts/ci/verify-vm taskstats "$$GO_LINUX_TEST_ARCH" "$$accelerator"
+
 # Check the pinned guest kernel against the latest upstream stable release.
 check-kernel:
 	@scripts/ci/stable-kernel check
