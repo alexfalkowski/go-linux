@@ -70,10 +70,10 @@ verify-netlink-container: export image := $(value image)
 verify-netlink-container:
 	@scripts/netlink "$$image" "$$GO_LINUX_TEST_ARCH"
 
-# Record prerequisites and run required namespace, process supervision, device-metadata, pidfd, capability, and security scenarios.
+# Record prerequisites and run required namespace, process supervision, device-metadata, pidfd, PTY, capability, and security scenarios.
 verify-namespace:
 	@bash -eo pipefail -c '$(MAKE) test-environment profile=namespaces required=true | tee test/reports/environment.json'
-	@$(MAKE) specs package= PACKAGES="$(MODULE)/namespace $(MODULE)/file $(MODULE)/capability $(MODULE)/seccomp $(MODULE)/landlock $(MODULE)/pidfd $(MODULE)/process $(MODULE)/internal/testenv" profile=namespaces required=true
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/namespace $(MODULE)/file $(MODULE)/capability $(MODULE)/seccomp $(MODULE)/landlock $(MODULE)/pidfd $(MODULE)/process $(MODULE)/pty $(MODULE)/internal/testenv" profile=namespaces required=true
 
 # Run namespace, capability, and security privilege verification in privileged Docker (image and native arch required).
 verify-namespace-container: export image := $(value image)

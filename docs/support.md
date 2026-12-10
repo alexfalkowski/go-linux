@@ -25,6 +25,7 @@ All rows assume the supported platform/toolchain and permission for the relevant
 | [eventfd](eventfd.md), [timerfd](timerfd.md), [epoll](epoll.md) | Descriptor creation, polling, and duplication permitted; ordinary operations need no extra capabilities; timer clocks remain explicit |
 | [pidfd](pidfd.md) | Process-handle operations permitted, with ptrace attach permission and applicable security policy for file duplication. Reaping requires an eligible child and one designated reaper. |
 | [process](process.md) | Child-subreaper prctl and waitid permitted. A dedicated supervisor owns the eligible child wait set. |
+| [pty](pty.md) | Accessible `/dev/ptmx`, a usable devpts instance with available terminal and descriptor capacity, and permitted terminal ioctls |
 | [file](file.md) | Path access and filesystem support for the selected operation. Allocation requires a writable handle, and readahead requires a readable handle. |
 | [xattr](xattr.md) | Filesystem and attribute-namespace support plus access to the selected object; system/security attributes can require privilege |
 | [inotify](inotify.md) | Access to watched objects and available per-user watch/instance capacity; consumers must reconcile reported queue overflow |
@@ -52,7 +53,7 @@ Use a dedicated locked goroutine and bounded subprocess where the package guide 
 
 ## Coverage index
 
-This index describes the 31 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed scenario has a callable contract. **Partial** identifies additional mechanisms outside the current API that could extend the scenario. The linked usage guides describe operations, accepted flags, returned fields, and omissions.
+This index describes the 32 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed scenario has a callable contract. **Partial** identifies additional mechanisms outside the current API that could extend the scenario. The linked usage guides describe operations, accepted flags, returned fields, and omissions.
 
 The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/linux/tree/v7.0/include/uapi/linux), its [memory definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/asm-generic/mman-common.h), and the [v2 cgroup contract](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html), alongside the public APIs. It is a scope comparison; operation evidence and configuration-specific limits remain in the verification guides.
 
@@ -64,6 +65,7 @@ The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/l
 | [mmap](mmap.md) | Partial | Owned anonymous and file mappings with shared/private views, resizing, protection, synchronization, immediate and on-fault locks, page residency, and whole-region advice for reclamation, inheritance, dumps, population, huge pages, and guards. |
 | [pidfd](pidfd.md) | Partial | Stable acquired process identity, signals, exit observation for one process or several through epoll, designated child reaping, and owned duplicates of open target files. Pidfd information and namespace ioctls remain outside this API. |
 | [process](process.md) | Implemented | Process-wide child-subreaper controls and blocking or nonblocking wait-any for eligible children, including adopted descendants. Startup and signal handling use standard Go. |
+| [pty](pty.md) | Implemented | Matched pseudoterminal descriptors, handle-based peer acquisition, and window-size changes. Standard Go owns process startup and I/O. |
 | [mount](mount.md) | Partial | Filesystem configuration and reconfiguration, detached creation and cloning, mount restrictions including `NoSymFollow`, atime, propagation, detached ID mapping, attachment, root switching, diagnostics, unmount, and discovery. Exclusive superblock creation, mount-beneath attachment, and changing an existing ID mapping remain outside this API. |
 | [epoll](epoll.md) | Implemented | Owned registrations, identity-preserving readiness, level/edge/one-shot modes, bounded waits, and close interruption. Ordinary Go I/O retains runtime polling; signal-mask waits and power/exclusive controls are omitted. |
 | [file](file.md) | Partial | Restricted openat2 lookup, unnamed temporary files and publication, direct and synchronous opening, statx metadata including direct-I/O alignment, subvolume identity and atomic-write limits, single-buffer torn-write-protected writes, atomic rename modes including whiteouts, range allocation, hole punching, zero-range, collapse, insert, reflink unsharing, write-zeroes, access advice, readahead, file data and filesystem synchronization, and advisory whole-file and POSIX/OFD byte-range locks on standard files. |
