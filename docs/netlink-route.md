@@ -43,29 +43,28 @@ Mutations need applicable `CAP_NET_ADMIN` and kernel support in the connection's
 
 ### Connect a workload to a bridge
 
-Create both veth endpoints in the source network namespace, then use the indices from `Links` to attach the host endpoint and move the peer. Run these mutations in a network namespace you administer. The target is a live network `*namespace.Handle`, such as one opened from a child process's `/proc/<pid>/ns/net`. [Namespace usage guide](namespace.md).
+Use `AddVethWithPeerIn` to create `host0` in the connection's network namespace and `eth0` directly in the workload's namespace. The target is a live network `*namespace.Handle`, such as one opened from a child process's `/proc/<pid>/ns/net`. The request borrows the handle and requires network administration privileges in both namespaces. [Namespace usage guide](namespace.md).
 
 ```go
 if err := conn.AddLink("bridge0", route.Bridge); err != nil {
     return err
 }
-if err := conn.AddVeth(route.VethConfig{Name: "host0", PeerName: "peer0"}); err != nil {
+if err := conn.AddVethWithPeerIn(route.VethConfig{Name: "host0", PeerName: "eth0"}, target); err != nil {
     return err
 }
-// Resolve bridgeIndex, hostIndex, and peerIndex by name with conn.Links().
+// Resolve bridgeIndex and hostIndex by name with conn.Links().
 if err := conn.SetLinkMaster(hostIndex, bridgeIndex); err != nil {
-    return err
-}
-if err := conn.MoveLink(peerIndex, target, route.LinkMove{Name: "eth0"}); err != nil {
     return err
 }
 ```
 
-`AddVeth` creates the pair in one exclusive request. Use distinct literal names from 1 to 15 bytes. Deleting either endpoint removes both, even across namespaces. Deleting a bridge detaches its ports. `ClearLinkMaster` detaches one port while keeping its link. Replacing a master can detach the old one before Linux rejects the new one. Use `Links` and `MasterIndex` to reconcile the state after an error. [Veth creation and deletion example](../netlink/route/example_test.go).
+Use literal names from 1 to 15 bytes. Each name must be available in its own namespace, so separate workloads can each have an `eth0`. A destination-name conflict returns the kernel's `EEXIST` error and leaves existing links in place. After an ambiguous exchange error, inspect both namespaces before retrying. Use `AddVeth` with distinct names when both endpoints belong in the connection's namespace. Deleting either endpoint removes the pair, including across namespaces. [Same-namespace veth example](../netlink/route/example_test.go).
+
+Deleting a bridge detaches its ports. `ClearLinkMaster` detaches one port while keeping its link. Replacing a master can detach the old one before Linux rejects the new one. Use `Links` and `MasterIndex` to reconcile the state after an error.
 
 `MoveLink` borrows the target handle and requires administration privileges for both namespaces. With `LinkMove{}`, the old name must be free in the destination. Supply a literal `Name` to request a rename, including when the target is the source namespace. Linux can move a link first and then reject the rename, leaving the link in the target under its old name. A move brings the link down and can remove namespace-local configuration, including addresses, routes, or master membership. The index may change. Observe both namespaces after an ambiguous result and resolve the link in the target before configuring it. Open a target connection on a dedicated locked goroutine or inside the workload process. `MoveLink` itself leaves the calling thread's namespace unchanged. [Namespace entry and connection example](namespace.md#change-a-dedicated-thread).
 
-Bring the bridge, port, and peer links up as needed. Use `AddAddress` and `AddRoute` for the workload's IP configuration and standard `net` for traffic. This API uses the bridge driver's defaults for STP and VLAN configuration. Closing a connection or a namespace handle releases that reference. When the kernel destroys a namespace containing either veth endpoint, it removes the pair.
+Bring the bridge, port, and peer links up as needed. Use a connection opened in the workload's namespace to resolve the peer index and configure it with `AddAddress` and `AddRoute`. Use standard `net` for traffic. This API uses the bridge driver's defaults for STP and VLAN configuration. Closing a connection or a namespace handle releases that reference. When the kernel destroys a namespace containing either veth endpoint, it removes the pair.
 
 ### Configure addresses and routes
 

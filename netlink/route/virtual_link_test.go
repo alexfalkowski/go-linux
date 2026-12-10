@@ -12,6 +12,7 @@ import (
 
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
 	"github.com/alexfalkowski/go-linux/v7/namespace"
+	"github.com/alexfalkowski/go-linux/v7/netlink"
 	"github.com/alexfalkowski/go-linux/v7/netlink/route"
 	"github.com/stretchr/testify/require"
 )
@@ -42,17 +43,41 @@ func TestVirtualLinkMutationsRejectInvalidInputs(t *testing.T) {
 
 func TestVirtualLinkMutationsRespectConnectionLifetime(t *testing.T) {
 	network := test.Namespace(t, namespace.Network)
+	veth := route.VethConfig{Name: "fixture", PeerName: "peer"}
 	var zero route.Conn
-	require.ErrorIs(t, zero.AddVeth(route.VethConfig{Name: "fixture", PeerName: "peer"}), os.ErrInvalid)
+	require.ErrorIs(t, zero.AddVeth(veth), os.ErrInvalid)
+	require.ErrorIs(t, zero.AddVethWithPeerIn(veth, network), os.ErrInvalid)
 	require.ErrorIs(t, zero.MoveLink(2, network, route.LinkMove{}), os.ErrInvalid)
 
 	closed := test.Route(t)
 	require.NoError(t, closed.Close())
 	require.ErrorIs(t, closed.AddLink("fixture", route.Bridge), os.ErrClosed)
-	require.ErrorIs(t, closed.AddVeth(route.VethConfig{Name: "fixture", PeerName: "peer"}), os.ErrClosed)
+	require.ErrorIs(t, closed.AddVeth(veth), os.ErrClosed)
+	require.ErrorIs(t, closed.AddVethWithPeerIn(veth, network), os.ErrClosed)
 	require.ErrorIs(t, closed.SetLinkMaster(2, 3), os.ErrClosed)
 	require.ErrorIs(t, closed.ClearLinkMaster(2), os.ErrClosed)
 	require.ErrorIs(t, closed.MoveLink(2, network, route.LinkMove{}), os.ErrClosed)
+}
+
+func TestAddVethWithPeerInRejectsInvalidInputs(t *testing.T) {
+	conn := test.Route(t)
+	network := test.Namespace(t, namespace.Network)
+	user := test.Namespace(t, namespace.User)
+	closed := test.Namespace(t, namespace.Network)
+	require.NoError(t, closed.Close())
+
+	veth := route.VethConfig{Name: "fixture", PeerName: "peer"}
+	require.ErrorIs(t, conn.AddVethWithPeerIn(veth, nil), os.ErrInvalid)
+	require.ErrorIs(t, conn.AddVethWithPeerIn(veth, new(namespace.Handle)), os.ErrInvalid)
+	require.ErrorIs(t, conn.AddVethWithPeerIn(veth, user), os.ErrInvalid)
+	require.ErrorIs(t, conn.AddVethWithPeerIn(veth, closed), os.ErrClosed)
+
+	require.NoError(t, conn.Close())
+	for _, config := range []route.VethConfig{
+		{}, {Name: "fixture%d", PeerName: "peer"}, {Name: "fixture", PeerName: "bad/name"},
+	} {
+		require.ErrorIs(t, conn.AddVethWithPeerIn(config, network), os.ErrInvalid, "%+v", config)
+	}
 }
 
 func TestMoveLinkRequiresALiveNetworkNamespace(t *testing.T) {
@@ -121,6 +146,45 @@ func TestVethPeerNameConflictLeavesExistingLinkAndNoNewPair(t *testing.T) {
 	names := test.InterfaceNames(t)
 	require.NotContains(t, names, "fixture")
 	require.Equal(t, original.Index, test.RouteLink(t, conn, "occupied").Index)
+}
+
+func TestVethDestinationNameConflictLeavesExistingPair(t *testing.T) {
+	if !test.NetworkNamespace(t) {
+		return
+	}
+
+	child, _ := test.NamespaceChild(t, namespace.Network)
+	target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "net"))
+	conn := test.Route(t)
+	require.NoError(t, conn.AddVethWithPeerIn(route.VethConfig{Name: "host0", PeerName: "eth0"}, target))
+	host := test.RouteLink(t, conn, "host0")
+	localNames := test.InterfaceNames(t)
+	var (
+		peerNames []string
+		peerIndex int
+	)
+	test.InNetworkNamespace(t, target, func() {
+		peer, err := net.InterfaceByName("eth0")
+		require.NoError(t, err)
+		peerIndex = peer.Index
+		peerNames = test.InterfaceNames(t)
+	})
+	require.Positive(t, peerIndex)
+
+	before := test.DescriptorCount(t)
+	err := conn.AddVethWithPeerIn(route.VethConfig{Name: "host1", PeerName: "eth0"}, target)
+	require.ErrorIs(t, err, test.ErrExists)
+	var acknowledgement *netlink.Error
+	require.ErrorAs(t, err, &acknowledgement)
+	require.Equal(t, before, test.DescriptorCount(t), "a rejected request releases its duplicate")
+	require.ElementsMatch(t, localNames, test.InterfaceNames(t), "a rejected request creates no local endpoint")
+	require.Equal(t, host.Index, test.RouteLink(t, conn, "host0").Index, "the original local endpoint survives")
+	test.InNetworkNamespace(t, target, func() {
+		peer, err := net.InterfaceByName("eth0")
+		require.NoError(t, err)
+		require.Equal(t, peerIndex, peer.Index, "the original destination endpoint survives")
+		require.ElementsMatch(t, peerNames, test.InterfaceNames(t), "a rejected request creates no destination endpoint")
+	})
 }
 
 func TestBridgeMembershipCanBeClearedWithoutDeletingThePort(t *testing.T) {
@@ -235,6 +299,61 @@ func TestBridgeForwardsTrafficToAMovedVethEndpoint(t *testing.T) {
 	n, from, err := receiver.ReadFromUDPAddrPort(buffer[:])
 	require.NoError(t, err)
 	require.Equal(t, clientIP.Addr(), from.Addr())
+	require.Equal(t, packet, buffer[:n])
+}
+
+func TestBridgeForwardsTrafficBetweenVethPeersCreatedInSeparateNamespaces(t *testing.T) {
+	if !test.NetworkNamespace(t) {
+		return
+	}
+
+	conn := test.Route(t)
+	require.NoError(t, conn.AddLink("bridge0", route.Bridge))
+	bridge := test.RouteLink(t, conn, "bridge0")
+	up := route.LinkChange{Flags: route.Up, Change: route.Up}
+	require.NoError(t, conn.ChangeLink(bridge.Index, up))
+	localNames := test.InterfaceNames(t)
+
+	endpoints := []struct {
+		name    string
+		address netip.Prefix
+	}{
+		{name: "port0", address: netip.MustParsePrefix("192.0.2.10/24")},
+		{name: "eth0", address: netip.MustParsePrefix("192.0.2.20/24")},
+	}
+	var sockets [2]*net.UDPConn
+	for i, endpoint := range endpoints {
+		child, _ := test.NamespaceChild(t, namespace.Network)
+		target := test.OpenNamespace(t, test.NamespacePath(child.Process.Pid, "net"))
+		before := test.DescriptorCount(t)
+		require.NoError(t, conn.AddVethWithPeerIn(route.VethConfig{Name: endpoint.name, PeerName: "eth0"}, target))
+		require.Equal(t, before, test.DescriptorCount(t), "a successful request releases its duplicate")
+		localNames = append(localNames, endpoint.name)
+		require.ElementsMatch(t, localNames, test.InterfaceNames(t), "only the local endpoint appears in the source namespace")
+		port := test.RouteLink(t, conn, endpoint.name)
+		require.NoError(t, conn.SetLinkMaster(port.Index, bridge.Index))
+		require.NoError(t, conn.ChangeLink(port.Index, up))
+
+		test.InNetworkNamespace(t, target, func() {
+			peer, err := net.InterfaceByName("eth0")
+			require.NoError(t, err, "the peer has its final name in the destination namespace")
+			peerConn := test.Route(t)
+			require.NoError(t, peerConn.ChangeLink(peer.Index, up))
+			require.NoError(t, peerConn.AddAddress(route.AddressConfig{Index: peer.Index, Prefix: endpoint.address}))
+			sockets[i] = test.ListenUDP(t, endpoint.address.Addr())
+		})
+		require.NotNil(t, sockets[i])
+	}
+	require.NoError(t, conn.Close())
+
+	packet := []byte("across the bridge")
+	written, err := sockets[0].WriteToUDPAddrPort(packet, sockets[1].LocalAddr().(*net.UDPAddr).AddrPort())
+	require.NoError(t, err)
+	require.Equal(t, len(packet), written)
+	var buffer [64]byte
+	n, from, err := sockets[1].ReadFromUDPAddrPort(buffer[:])
+	require.NoError(t, err)
+	require.Equal(t, endpoints[0].address.Addr(), from.Addr())
 	require.Equal(t, packet, buffer[:n])
 }
 

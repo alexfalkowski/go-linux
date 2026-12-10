@@ -18,6 +18,33 @@ type LinkMove struct {
 	Name string
 }
 
+// AddVethWithPeerIn creates Name in the connection's network namespace
+// and PeerName in target in one exclusive create request. Both names must be
+// literal interface names of 1 to 15 bytes, available in their respective
+// namespaces. The operation requires network administration privileges in both.
+//
+// The caller retains ownership of target. A nil, uninitialized, or non-network
+// target matches [os.ErrInvalid]. A closed target matches [os.ErrClosed]. The
+// calling thread stays in its current namespace.
+//
+// Deleting either endpoint deletes the pair. Closing the connection releases
+// the socket. After an ambiguous exchange error, inspect both namespaces to
+// determine whether creation succeeded.
+func (c *Conn) AddVethWithPeerIn(config VethConfig, target *namespace.Handle) error {
+	if !config.validNames() || target == nil || c.conn == nil {
+		return os.ErrInvalid
+	}
+
+	fd, err := c.duplicateNetworkNamespace(target)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+
+	namespaceFD := scalar(unix.IFLA_NET_NS_FD, uint32(fd)) //nolint:gosec // A Linux descriptor is a nonnegative C int.
+	return c.addVeth(config, namespaceFD)
+}
+
 // MoveLink moves a positive index from the connection's network namespace to
 // target, a live network namespace handle borrowed for the request. It does not
 // change the calling thread's namespace. Linux may bring the link down, remove
