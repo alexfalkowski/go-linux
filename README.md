@@ -84,6 +84,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [process](docs/process.md) | Adopting and reaping orphaned workers as a supervisor or PID namespace init | [Tini subreaping](https://github.com/krallin/tini#subreaping) |
 | [procfs](docs/procfs.md) | Building process monitors and system statistics collectors | [htop process collection](https://github.com/htop-dev/htop/blob/main/linux/LinuxProcessTable.c) |
 | [pty](docs/pty.md) | Attaching a pseudoterminal to a child and setting its window size | [runc terminal setup](https://github.com/opencontainers/runc/blob/main/docs/terminals.md#new-terminal) |
+| [quota](docs/quota.md) | Measuring filesystem bytes and inodes charged to a project | [Kubernetes local storage measurement](https://kubernetes.io/docs/concepts/storage/ephemeral-storage/#ephemeral-storage-consumption-management) |
 | [rlimit](docs/rlimit.md) | Inspecting and applying process resource limits before a worker starts its workload | [util-linux prlimit](https://github.com/util-linux/util-linux/blob/master/sys-utils/prlimit.c) |
 | [sched](docs/sched.md) | Placing Linux worker threads on selected CPUs and setting CPU policy and block I/O priority | [util-linux taskset](https://github.com/util-linux/util-linux/blob/master/schedutils/taskset.c) |
 | [seccomp](docs/seccomp.md) | Restricting the syscalls a workload may invoke | [runc syscall filters](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |

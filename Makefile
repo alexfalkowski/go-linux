@@ -118,10 +118,11 @@ check-kernel:
 update-kernel:
 	@scripts/ci/stable-kernel update
 
-# Record prerequisites and run required isolated mount and filesystem tests.
+# Record prerequisites and run required isolated mount, filesystem, and quota tests.
 verify-mount:
 	@bash -eo pipefail -c '$(MAKE) test-environment profile=namespaces required=true | tee test/reports/environment.json'
-	@$(MAKE) specs package=mount profile=namespaces required=true
+	@$(MAKE) specs package= PACKAGES="$(MODULE)/mount $(MODULE)/quota" profile=namespaces required=true
+	@$(MAKE) check-specs package=quota tests="TestProjectUsageTracksOpenUnlinkedFileOnExt4 TestProjectUsagePreservesDisabledAccountingError"
 
 # Run required mount verification in privileged Docker (image and arch required). Select write-zeroes=true on a disposable host.
 verify-mount-container: export image := $(value image)
