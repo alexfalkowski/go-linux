@@ -8,7 +8,7 @@
 
 Linux APIs with idiomatic Go interfaces.
 
-`github.com/alexfalkowski/go-linux/v7` provides 31 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
+`github.com/alexfalkowski/go-linux/v7` provides 32 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
 
 go-linux follows the latest stable Linux kernel on amd64 and arm64. See the [support policy](docs/support.md) for the current target and [verification guide](docs/verification.md) for tested environments. Use the Go version in [go.mod](go.mod).
 
@@ -83,6 +83,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [pidfd](docs/pidfd.md) | Observing and signaling a stable process identity and duplicating open worker files | [systemd child monitoring](https://www.freedesktop.org/software/systemd/man/latest/sd_event_add_child.html) |
 | [process](docs/process.md) | Adopting and reaping orphaned workers as a supervisor or PID namespace init | [Tini subreaping](https://github.com/krallin/tini#subreaping) |
 | [procfs](docs/procfs.md) | Building process monitors and system statistics collectors | [htop process collection](https://github.com/htop-dev/htop/blob/main/linux/LinuxProcessTable.c) |
+| [pty](docs/pty.md) | Attaching a pseudoterminal to a child and setting its window size | [runc terminal setup](https://github.com/opencontainers/runc/blob/main/docs/terminals.md#new-terminal) |
 | [rlimit](docs/rlimit.md) | Inspecting and applying process resource limits before a worker starts its workload | [util-linux prlimit](https://github.com/util-linux/util-linux/blob/master/sys-utils/prlimit.c) |
 | [sched](docs/sched.md) | Placing Linux worker threads on selected CPUs and setting CPU policy and block I/O priority | [util-linux taskset](https://github.com/util-linux/util-linux/blob/master/schedutils/taskset.c) |
 | [seccomp](docs/seccomp.md) | Restricting the syscalls a workload may invoke | [runc syscall filters](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |

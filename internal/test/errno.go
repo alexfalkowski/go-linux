@@ -103,6 +103,9 @@ const ErrNetworkUnreachable = syscall.ENETUNREACH
 // ErrNotExist preserves Linux ENOENT for exact error assertions.
 const ErrNotExist = syscall.ENOENT
 
+// ErrNotTerminal preserves Linux ENOTTY for terminal error assertions.
+const ErrNotTerminal = syscall.ENOTTY
+
 // ErrNoMemory preserves Linux ENOMEM for exact error assertions.
 const ErrNoMemory = syscall.ENOMEM
 

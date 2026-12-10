@@ -43,6 +43,8 @@ accepted-design workflow is in [bin/AGENTS.md](../../bin/AGENTS.md#downstream-re
   wait-any ownership.
 - [procfs](accepted-design/procfs.md) covers dependency reuse, observation
   semantics, and data translation.
+- [pty](accepted-design/pty.md) covers handle-based peer acquisition, descriptor
+  ownership, and child attachment.
 - [rlimit](accepted-design/rlimit.md) covers process targeting, atomic updates,
   and Go child inheritance.
 - [sched](accepted-design/sched.md) covers numeric thread identity, dynamic
