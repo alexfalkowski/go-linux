@@ -66,7 +66,7 @@ links to go-linux decisions by area.
   [CircleCI](.circleci/config.yml) and use `write-zeroes=true` only on the
   disposable runner required by the ext4 fixture.
 - For [Netlink isolation](docs/verification.md#netlink-isolation), run
-  `make verify-netlink-container image=<tag> arch=<amd64|arm64>` for both
+  `make verify-netlink-container image=<tag> arch=<amd64|arm64>` for all
   required suites in one standard test run. Verification launchers default to
   the [pinned stable patch](internal/testenv/kernel).
 - Use `make check-kernel` to compare the pin with upstream and

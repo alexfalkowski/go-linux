@@ -8,7 +8,7 @@
 
 Linux APIs with idiomatic Go interfaces.
 
-`github.com/alexfalkowski/go-linux/v7` provides 30 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
+`github.com/alexfalkowski/go-linux/v7` provides 31 focused Linux facilities that compose with standard Go interfaces. Use it for kernel features that ordinary file, network, and process APIs do not express. Continue using the standard library for ordinary Go I/O and process creation.
 
 go-linux follows the latest stable Linux kernel on amd64 and arm64. See the [support policy](docs/support.md) for the current target and [verification guide](docs/verification.md) for tested environments. Use the Go version in [go.mod](go.mod).
 
@@ -78,6 +78,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [namespace](docs/namespace.md) | Inspecting or entering isolated Linux resource views | [runc namespaces](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
 | [netlink](docs/netlink.md) | Building kernel requests and discovering Generic Netlink families | [iw wireless configuration](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html) |
 | [netlink/route](docs/netlink-route.md) | Inspecting and configuring interfaces, addresses, multipath routes, nexthop objects, neighbors, and policy rules | [iproute2 routing commands](https://github.com/iproute2/iproute2/blob/main/ip/iproute.c) |
+| [netlink/sockdiag](docs/netlink-sockdiag.md) | Listing TCP endpoints, states, and queues in a network namespace | [Prometheus TCP collector](https://github.com/prometheus/node_exporter/blob/master/collector/tcpstat_linux.go) |
 | [perf](docs/perf.md) | Counting and sampling CPU time, faults, and hardware events during a bounded workload | [Linux perf stat](https://github.com/torvalds/linux/blob/v7.0/tools/perf/Documentation/perf-stat.txt) |
 | [pidfd](docs/pidfd.md) | Observing and signaling a stable process identity and duplicating open worker files | [systemd child monitoring](https://www.freedesktop.org/software/systemd/man/latest/sd_event_add_child.html) |
 | [process](docs/process.md) | Adopting and reaping orphaned workers as a supervisor or PID namespace init | [Tini subreaping](https://github.com/krallin/tini#subreaping) |

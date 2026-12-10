@@ -32,6 +32,7 @@ All rows assume the supported platform/toolchain and permission for the relevant
 | [mount](mount.md) | Modern mount API, filesystem support, applicable CAP_SYS_ADMIN, and an explicitly isolated/private mount namespace before mutations |
 | [socket](socket.md) | Unix/Netlink message sockets permitted; protocol, multicast, and file-passing permissions apply; use standard `net` for TCP/UDP/streams |
 | [netlink](netlink.md), [netlink/route](netlink-route.md) | Selected kernel protocol/family/groups available; routing mutations normally require CAP_NET_ADMIN in the applicable network namespace |
+| [netlink/sockdiag](netlink-sockdiag.md) | Internet TCP socket diagnostics and the selected IP family available in the kernel, with the read-only Netlink exchange permitted by process policy |
 | [namespace](namespace.md) | Namespace kernel support, applicable authority/quotas, and permitted transitions; new user namespaces/mappings use standard Go child startup |
 | [cgroup](cgroup.md) | A v2 hierarchy; mutations require an explicit writable delegation with the requested controllers enabled and correct topology |
 | [sched](sched.md) | An eligible CPU for the requested affinity, applicable authority for priority, and kernel admission for deadline budgets |
@@ -51,7 +52,7 @@ Use a dedicated locked goroutine and bounded subprocess where the package guide 
 
 ## Coverage index
 
-This index describes the 30 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed scenario has a callable contract. **Partial** identifies additional mechanisms outside the current API that could extend the scenario. The linked usage guides describe operations, accepted flags, returned fields, and omissions.
+This index describes the 31 facilities against the selected storage, worker, and container scenarios. **Implemented** means the listed scenario has a callable contract. **Partial** identifies additional mechanisms outside the current API that could extend the scenario. The linked usage guides describe operations, accepted flags, returned fields, and omissions.
 
 The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/linux/tree/v7.0/include/uapi/linux), its [memory definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/asm-generic/mman-common.h), and the [v2 cgroup contract](https://docs.kernel.org/7.0/admin-guide/cgroup-v2.html), alongside the public APIs. It is a scope comparison; operation evidence and configuration-specific limits remain in the verification guides.
 
@@ -72,6 +73,7 @@ The comparison uses the [versioned Linux 7.0 UAPI](https://github.com/torvalds/l
 | [socket](socket.md) | Implemented | Unix datagram/seqpacket messages, file transfer, credentials, deadlines, and Netlink transport. Standard `net` owns ordinary stream/Internet networking. |
 | [netlink](netlink.md) | Implemented | Framing, attributes, ACK diagnostics, matched requests/dumps, multicast/loss, and Generic Netlink family discovery. Family-specific policy and automatic resynchronization remain external. |
 | [netlink/route](netlink-route.md) | Partial | Link, address, neighbor, route, nexthop, and rule observations and notifications. Configure dummy links, veth pairs, bridges and membership, namespace moves, selected addresses and routes, ordinary IPv4/IPv6 neighbors, policy rules, weighted inline routes, and shared nexthop objects. Resolve flows against kernel policy. Route metrics and encapsulation mutations and resilient group management remain outside the typed API. |
+| [netlink/sockdiag](netlink-sockdiag.md) | Implemented | IPv4 and IPv6 TCP socket dumps filtered by state, with endpoints and receive and send queues. |
 | [namespace](namespace.md) | Implemented | Eight handle types, identity/hierarchy, adoption, and explicit supported thread transitions. New-user-namespace startup/mappings use Go child startup; hostname and time-offset mutation are omitted. |
 | [cgroup](cgroup.md) | Implemented | Explicit delegated v2 handles, atomic command placement, process migration, CPU limits and utilization clamps, local CPU throttling, memory and swap controls and accounting, proactive memory reclaim, PIDs limits, peaks and events, block I/O controls and statistics, pressure snapshots, cpuset placement and partitions, HugeTLB, RDMA, misc, and device-memory controls and accounting, subtree freezing and kill, and event snapshots/watchers. The guide identifies controller-specific omissions and newer optional fields. |
 | [sched](sched.md) | Partial | Dynamic CPU affinity, scheduling policies with nice, real-time priority, deadline budgets and utilization clamps, and thread or process-group block I/O priority. SCHED_EXT policy identity is observable. External BPF schedulers own its configuration. |
