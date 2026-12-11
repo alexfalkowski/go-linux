@@ -37,7 +37,7 @@ executors:
     resource_class: arm.medium
   release:
     docker:
-      - image: alexfalkowski/release:8.64
+      - image: alexfalkowski/release:8.66
   alpine:
     docker:
       - image: alpine:latest
