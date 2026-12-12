@@ -12,7 +12,8 @@
 // the digest that Linux enforces for a protected file.
 // WriteAtomicAt writes a direct-I/O record with torn-write protection. Rename
 // exposes renameat2 replacement, exchange, and whiteout modes. Clone creates
-// whole-file reflinks. Fallocate reserves storage and changes file ranges.
+// whole-file reflinks. ReadExtents inspects logical mappings in sparse files.
+// Fallocate reserves storage and changes file ranges.
 // Fadvise and Readahead guide kernel caching. Fdatasync
 // synchronizes file data, SyncFS synchronizes the containing filesystem, and
 // Flock applies whole-file advisory locks. SetRecordLock, WaitRecordLock, and

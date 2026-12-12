@@ -3,13 +3,30 @@
 package test
 
 import (
+	"errors"
 	"os"
 	"testing"
 	"unsafe"
 
+	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
+
+// RequireExtentQuery checks a fixture's first FIEMAP call. A filesystem
+// without FIEMAP support skips the scenario only in optional runs.
+func RequireExtentQuery(t *testing.T, err error) {
+	t.Helper()
+
+	if errors.Is(err, unix.EOPNOTSUPP) {
+		options, optionsErr := testenv.FromEnvironment()
+		require.NoError(t, optionsErr)
+		const reason = "temporary filesystem lacks FIEMAP; set TMPDIR to a directory on a supporting filesystem"
+		require.False(t, options.Required(), reason)
+		t.Skip(reason)
+	}
+	require.NoError(t, err)
+}
 
 // CloneFile creates shared extents through FICLONE on a test-owned destination.
 func CloneFile(t *testing.T, destination, source *os.File) {

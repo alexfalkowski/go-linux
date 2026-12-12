@@ -186,6 +186,35 @@ func ExampleStatFS() {
 	fmt.Printf("%d bytes available, %d inodes free\n", available, stats.FreeInodes)
 }
 
+// This example uses a temporary filesystem that supports FIEMAP.
+//
+//	First extent starts at byte 1048576
+func ExampleReadExtents() {
+	f, err := os.CreateTemp("", "sparse-image-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+
+	const dataOffset = 1 << 20
+	record := []byte("image data")
+	if _, err := f.WriteAt(record, dataOffset); err != nil {
+		panic(err)
+	}
+	if err := f.Sync(); err != nil {
+		panic(err)
+	}
+
+	page, err := file.ReadExtents(f, 0, dataOffset+uint64(len(record)), 1)
+	if err != nil {
+		panic(err)
+	}
+	if len(page.Extents) != 0 {
+		fmt.Printf("First extent starts at byte %d\n", page.Extents[0].Offset)
+	}
+}
+
 func ExampleRename() {
 	path, err := os.MkdirTemp("", "rename-example-")
 	if err != nil {
