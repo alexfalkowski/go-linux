@@ -387,6 +387,14 @@ The launcher uses the image's `mkfs.xfs`, `mkfs.ext4`, and util-linux `mount`, i
 
 With `mkfs.xfs`, the Btrfs tools, `mkfs.ext4`, and util-linux `mount` installed directly, `make verify-mount arch=amd64` runs the same discovery and filesystem suites.
 
+The mount suite requires ext4 fs-verity support, including SHA-256 and SHA-512.
+It formats disposable ext4 images with and without the `verity` feature. The
+enabled image exercises writer exclusion, protection after reopening, and
+measurement against known `fsverity digest` values. The disabled image checks
+EOPNOTSUPP for both ioctls. `make verify-mount` requires passing events for all
+three scenarios. The independent digest values are embedded in the tests, so
+the runner only needs `mkfs.ext4` with support for the `verity` feature.
+
 To run the quota scenarios alone on a host with loop devices, ext4 project
 accounting, and initial-user-namespace `CAP_SYS_ADMIN`, use
 `make specs package=quota profile=namespaces required=true`. One disposable

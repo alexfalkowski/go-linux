@@ -1,6 +1,6 @@
 # 📁 file
 
-`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, filesystem capacity, protected writes, linking and rename, reflink, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
+`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, filesystem capacity, fs-verity, protected writes, linking and rename, reflink, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
 
 ## Good for
 
@@ -75,6 +75,37 @@ Use keyed `file.Metadata` literals in tests or adapters. Positional literals wri
 Call `file.StatFS(dir)` to read space and inode counts for the filesystem containing an open directory. You can also use a regular file or a `file.Path` handle. The operation borrows the handle and leaves its offset unchanged.
 
 `Blocks` is total capacity in data blocks. `FreeBlocks` includes free blocks reserved for privileged users, and `AvailableBlocks` reports the free blocks available to unprivileged users. Multiply a block count by `FragmentSize` to get bytes after checking that the size is positive and that the product fits. `BlockSize` is the optimal I/O transfer size in bytes. `Inodes` and `FreeInodes` are counts supplied by the filesystem. The reported values can change before a subsequent write. [Executable example](../file/example_test.go) · [Linux statfs(2)](https://man7.org/linux/man-pages/man2/statfs.2.html)
+
+## File integrity with fs-verity
+
+After writing an artifact, close its writable handles and unmap any writable
+mappings. Reopen the artifact read-only and call `file.EnableVerity` before
+publishing it. The caller needs write permission on the file. Enablement uses
+unsalted SHA-256 with 4096-byte Merkle tree blocks and requires a filesystem and
+kernel policy that support those parameters and unsigned enablement. Building
+the tree can block. Linux checks subsequent reads and permanently prevents
+changes to the contents. The file can still be renamed or removed.
+
+When consuming a published artifact, compare the measured algorithm and bytes
+with the values from a trusted manifest. Authenticate artifacts on a filesystem
+you trust to enforce fs-verity. Continue reading through the handle whose digest
+you measured.
+
+```go
+digest, err := file.MeasureVerity(artifact)
+if err != nil {
+    return err
+}
+if digest.Algorithm != expectedAlgorithm || !bytes.Equal(digest.Bytes, expectedDigest) {
+    return errors.New("artifact fs-verity digest mismatch")
+}
+```
+
+Measurement uses the digest Linux enforces, which includes the Merkle tree root
+and file size. A supporting filesystem returns ENODATA for an unprotected file.
+Enablement returns EEXIST for an already protected file. Both operations borrow
+the handle, preserve its offset, and return native errors such as ENOTTY or
+EOPNOTSUPP when the operation is unavailable. [Linux fs-verity API](https://docs.kernel.org/filesystems/fsverity.html#user-api)
 
 ## Rename modes
 
@@ -189,4 +220,4 @@ Every input is borrowed for one call and stays caller-owned on success and failu
 
 Options rejected by Go validation match `os.ErrInvalid` before file access. Nil files match `os.ErrInvalid`, and closed files match `os.ErrClosed`. Kernel failures such as EEXIST, ELOOP, EXDEV, EAGAIN, EACCES, and ENOTDIR retain identity through `errors.Is`. `Link`, `Rename`, and `Clone` use `*os.LinkError`. Other operations use `*os.PathError`. A failed `Open` returns nil with nothing for the caller to clean up.
 
-Run `package=file make specs` for the real-kernel race/coverage suite. The [verification guide](verification.md#file-verification) describes temporary filesystem prerequisites and the isolated metadata scenario. The [design note](agents/accepted-design/file.md) explains API tradeoffs.
+Run `make specs package=file` for the real-kernel race and coverage suite. The [file verification guide](verification.md#file-verification) describes temporary filesystem prerequisites and the isolated metadata scenario. The [mount verification guide](verification.md#mount-verification) covers the fs-verity scenarios. The [design note](agents/accepted-design/file.md) explains API tradeoffs.

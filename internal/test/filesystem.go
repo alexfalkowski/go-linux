@@ -21,28 +21,33 @@ import (
 
 const loopFilesystemPrerequisite = "loop filesystem prerequisite unavailable: "
 
-// Ext4Quota selects project accounting for a disposable ext4 filesystem.
-type Ext4Quota uint8
+// Ext4Profile selects features for a disposable ext4 filesystem.
+type Ext4Profile uint8
 
-// Ext4NoQuota disables quota accounting.
-const Ext4NoQuota Ext4Quota = 0
+// Ext4NoQuota disables quota accounting and verity.
+const Ext4NoQuota Ext4Profile = 0
 
 // Ext4ProjectQuota enables journaled project accounting.
-const Ext4ProjectQuota Ext4Quota = 1
+const Ext4ProjectQuota Ext4Profile = 1
+
+// Ext4Verity enables fs-verity.
+const Ext4Verity Ext4Profile = 2
 
 // Ext4Filesystem runs the current test on disposable ext4 in a bounded private
 // mount namespace. Only the child receives a writable path.
-func Ext4Filesystem(t *testing.T, mode Ext4Quota) string {
+func Ext4Filesystem(t *testing.T, profile Ext4Profile) string {
 	t.Helper()
 
 	fixture := loopFilesystem{name: "ext4", magic: unix.EXT4_SUPER_MAGIC}
-	switch mode {
+	switch profile {
 	case Ext4NoQuota:
-		fixture.formatOptions = []string{"-q", "-b", "4096", "-O", "^quota"}
+		fixture.formatOptions = []string{"-q", "-b", "4096", "-O", "^quota,^verity"}
 	case Ext4ProjectQuota:
 		fixture.formatOptions = []string{"-q", "-b", "4096", "-O", "project,quota", "-E", "quotatype=prjquota"}
+	case Ext4Verity:
+		fixture.formatOptions = []string{"-q", "-b", "4096", "-O", "verity,^quota"}
 	default:
-		require.FailNow(t, "invalid ext4 quota mode", "%d", mode)
+		require.FailNow(t, "invalid ext4 fixture profile", "%d", profile)
 	}
 	return fixture.setup(t)
 }
