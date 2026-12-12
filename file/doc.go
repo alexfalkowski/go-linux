@@ -8,6 +8,8 @@
 // Stat and StatAt query statx validity masks, birth time, attributes, mount and
 // subvolume identity, direct-I/O alignment, and atomic-write limits.
 // StatFS queries space and inode counts for the containing filesystem.
+// EnableVerity protects file contents with fs-verity, and MeasureVerity reads
+// the digest that Linux enforces for a protected file.
 // WriteAtomicAt writes a direct-I/O record with torn-write protection. Rename
 // exposes renameat2 replacement, exchange, and whiteout modes. Clone creates
 // whole-file reflinks. Fallocate reserves storage and changes file ranges.

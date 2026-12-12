@@ -27,6 +27,17 @@ const DataSyncFlag = unix.O_DSYNC
 // SyncFlag is the native file-integrity synchronization status flag.
 const SyncFlag = unix.O_SYNC
 
+// EnableSHA512Verity protects a test file using the native SHA-512 ioctl request.
+func EnableSHA512Verity(t *testing.T, file *os.File) {
+	t.Helper()
+
+	args := unix.FsverityEnableArg{Version: 1, Hash_algorithm: unix.FS_VERITY_HASH_ALG_SHA512, Block_size: 4096}
+	FileControl(t, file, func(fd uintptr) {
+		_, _, errno := unix.Syscall(unix.SYS_IOCTL, fd, unix.FS_IOC_ENABLE_VERITY, uintptr(unsafe.Pointer(&args)))
+		require.Zero(t, errno, "FS_IOC_ENABLE_VERITY with SHA-512: %v", errno)
+	})
+}
+
 // FileCreationMask observes the process umask without modifying it.
 func FileCreationMask(t *testing.T) os.FileMode {
 	t.Helper()

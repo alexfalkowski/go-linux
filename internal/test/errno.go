@@ -37,6 +37,9 @@ const ErrBadAddress = syscall.EFAULT
 // ErrBusy preserves Linux EBUSY for exact error assertions.
 const ErrBusy = syscall.EBUSY
 
+// ErrTextFileBusy preserves Linux ETXTBSY when write access conflicts with another operation.
+const ErrTextFileBusy = syscall.ETXTBSY
+
 // ErrCanceled preserves Linux ECANCELED for exact error assertions.
 const ErrCanceled = syscall.ECANCELED
 

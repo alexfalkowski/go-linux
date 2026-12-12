@@ -127,6 +127,7 @@ update-kernel:
 verify-mount:
 	@bash -eo pipefail -c '$(MAKE) test-environment profile=namespaces required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package= PACKAGES="$(MODULE)/mount $(MODULE)/quota" profile=namespaces required=true
+	@$(MAKE) check-specs package=mount tests="TestEnableVerityProtectsFileAndPersistsDigest TestMeasureVerityReadsSHA512Digest TestVerityPreservesUnsupportedFilesystemErrors"
 	@$(MAKE) check-specs package=quota tests="TestProjectUsageTracksOpenUnlinkedFileOnExt4 TestProjectUsagePreservesDisabledAccountingError"
 
 # Run required mount verification in privileged Docker (image and arch required). Select write-zeroes=true on a disposable host.
