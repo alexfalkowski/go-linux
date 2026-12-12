@@ -127,10 +127,18 @@ func PathIsTmpfs(t *testing.T, path string) bool {
 func FilesystemCapacity(t *testing.T, path string) uint64 {
 	t.Helper()
 
+	stat := FilesystemStat(t, path)
+	require.Positive(t, stat.Frsize)
+	return stat.Blocks * uint64(stat.Frsize) //nolint:gosec // The fragment size is positive.
+}
+
+// FilesystemStat independently observes a mounted filesystem through its path.
+func FilesystemStat(t *testing.T, path string) unix.Statfs_t {
+	t.Helper()
+
 	var stat unix.Statfs_t
 	require.NoError(t, unix.Statfs(path, &stat))
-	require.Positive(t, stat.Bsize)
-	return stat.Blocks * uint64(stat.Bsize) //nolint:gosec // The block size is positive.
+	return stat
 }
 
 // MountOpenError independently observes fsopen's errno, closing any acquisition.
