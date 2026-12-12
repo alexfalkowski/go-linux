@@ -47,11 +47,7 @@ func TestCloneSharesExtentsAndKeepsWritesPrivate(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, len(original), info.Size())
 	require.Equal(t, original, test.ReadAt(t, destination, 0, len(original)))
-	for _, offset := range []uint64{0, secondBlock} {
-		extent := test.FileExtentAt(t, source, offset)
-		require.True(t, extent.Shared, "expected sharing at file offset %d", offset)
-		require.Equal(t, extent, test.FileExtentAt(t, destination, offset))
-	}
+	requireSharedCloneExtents(t, source, destination, 0, secondBlock)
 
 	test.WriteAt(t, destination, 0, "z")
 	require.NoError(t, destination.Sync())
@@ -139,5 +135,20 @@ func TestFallocateUnsharesOnlyTheSelectedReflinkedRange(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, original, contents)
 		})
+	}
+}
+
+func requireSharedCloneExtents(t *testing.T, source, destination *os.File, offsets ...uint64) {
+	t.Helper()
+
+	for _, offset := range offsets {
+		extent := test.FileExtentAt(t, source, offset)
+		require.True(t, extent.Shared, "expected sharing at file offset %d", offset)
+		require.Equal(t, extent, test.FileExtentAt(t, destination, offset))
+
+		page, err := file.ReadExtents(destination, offset, 1, 1)
+		require.NoError(t, err)
+		require.Len(t, page.Extents, 1)
+		require.NotZero(t, page.Extents[0].Flags&file.ExtentShared, "expected FIEMAP sharing at file offset %d", offset)
 	}
 }

@@ -1,6 +1,6 @@
 # 📁 file
 
-`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, filesystem capacity, fs-verity, protected writes, linking and rename, reflink, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
+`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, filesystem capacity, fs-verity, protected writes, linking and rename, reflink, extent inspection, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
 
 ## Good for
 
@@ -129,6 +129,39 @@ if err := file.Clone(source, workingCopy); err != nil {
 
 The caller handles metadata copying, cleanup, publication, and synchronization. Filesystem rejection and cross-device errors retain their errno so callers can decide whether to fall back to a byte copy.
 
+## Sparse-file extents
+
+Use `file.ReadExtents` to inspect mapped ranges in an open file through FIEMAP. Supply a byte offset, a positive byte length, and a page limit from 1 to 1024. For each returned extent, Linux supplies a logical offset, a length, and flags. Gaps between extents represent holes in the reported layout. The first and last extents can cross the requested boundaries, so intersect them with the range when processing bytes. [Linux FIEMAP documentation](https://docs.kernel.org/filesystems/fiemap.html#extent-mapping)
+
+Use the current file size as the exclusive end to scan the visible bytes of an open sparse image.
+
+```go
+info, err := image.Stat()
+if err != nil {
+    return err
+}
+end := uint64(info.Size())
+for offset := uint64(0); offset < end; {
+    page, err := file.ReadExtents(image, offset, end-offset, 128)
+    if err != nil {
+        return err
+    }
+    for _, extent := range page.Extents {
+        start := max(offset, extent.Offset)
+        stop := min(end, extent.Offset+extent.Length)
+        fmt.Printf("[%d, %d) flags=%#x\n", start, stop, extent.Flags)
+    }
+    if page.NextOffset == 0 {
+        break
+    }
+    offset = page.NextOffset
+}
+```
+
+Keep the original exclusive end when following `NextOffset`. A zero continuation offset means the requested range is finished, including when the page is empty. Use the flags to distinguish states such as `file.ExtentShared` and `file.ExtentUnwritten`. Buffered writes can be readable while a mapping still reports `ExtentUnwritten`. Unknown bits are preserved, and extents with delayed or unknown allocation remain part of the reported layout. [Linux FIEMAP flags](https://docs.kernel.org/filesystems/fiemap.html#extent-mapping)
+
+The call borrows the file and preserves its current position. Coordinate writers, truncation, and allocation changes across pages when the scan needs a stable layout. Call `File.Sync` first if the workflow needs to flush buffered writes before mapping. Each query can block and filesystem errors retain their errno. [File verification](verification.md#file-verification)
+
 ## Allocation and ranges
 
 Reserve storage for a log segment before writing the first record. Size preservation keeps the logical end of the file at the last written record.
@@ -212,7 +245,7 @@ Ordinary creation, I/O, logical resizing, and `File.Sync` use standard Go operat
 
 The allocation API accepts the modes in the table. `sync_file_range` is outside the current surface. [Linux 7.0 allocation definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/falloc.h)
 
-Statx accepts the named field masks above, including individual basic bits. `Clone` supports whole-file reflinks. Range cloning, extent inspection, and device control are outside the current surface. [Linux 7.0 statx definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/stat.h)
+Statx accepts the named field masks above, including individual basic bits. `Clone` supports whole-file reflinks. Range cloning and device control are outside the current surface. [Linux 7.0 statx definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/stat.h)
 
 ## Ownership, errors, and verification
 

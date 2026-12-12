@@ -24,6 +24,8 @@ WriteAtomicAt forwards one buffer using `pwritev2` with `RWF_ATOMIC`. `RWF_NOAPP
 
 Clone borrows both files and uses the maintained FICLONE binding once. The kernel handles extent sharing and returns its own access and filesystem errors. Callers choose how to prepare the destination and whether to fall back to a byte copy. [Linux FICLONE manual](https://man7.org/linux/man-pages/man2/FICLONERANGE.2const.html)
 
+ReadExtents uses one bounded FIEMAP request on a borrowed descriptor. FIEMAP preserves the file position and reports allocation states such as shared and unwritten extents. Pages expose logical byte ranges and retain the kernel's flag bits. The caller sets the page size, coordinates writers for a stable scan, and requests synchronization before querying when needed. [Linux FIEMAP documentation](https://docs.kernel.org/filesystems/fiemap.html)
+
 Reflink unsharing uses the same allocation operation and size modifier. Rewriting bytes in userspace would trigger ordinary writes, with their own failure and concurrency behavior. Letting the filesystem copy shared extents preserves its allocation rules and leaves support errors visible to the caller. [Linux 7.0 XFS implementation](https://github.com/torvalds/linux/blob/v7.0/fs/xfs/xfs_file.c)
 
 Write-zeroes uses the same binding with its own exclusive allocation mode. Ext4 prepares written mappings for subsequent overwrites. Ordinary zero-range can leave unwritten extents that require conversion on the next write. Forwarding the mode directly preserves backing-device errors and lets the filesystem handle partial blocks. [Linux 7.0 ext4 implementation](https://github.com/torvalds/linux/blob/v7.0/fs/ext4/extents.c)
