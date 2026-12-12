@@ -14,8 +14,9 @@
 // exposes renameat2 replacement, exchange, and whiteout modes. Clone creates
 // whole-file reflinks. ReadExtents inspects logical mappings in sparse files.
 // Fallocate reserves storage and changes file ranges.
-// Fadvise and Readahead guide kernel caching. Fdatasync
-// synchronizes file data, SyncFS synchronizes the containing filesystem, and
+// Fadvise and Readahead guide kernel caching. SyncRange controls buffered
+// range writeback, Fdatasync synchronizes file data, and SyncFS synchronizes
+// the containing filesystem.
 // Flock applies whole-file advisory locks. SetRecordLock, WaitRecordLock, and
 // QueryRecordLock operate on POSIX or open-file-description byte-range locks.
 // Filesystem and security policy can
