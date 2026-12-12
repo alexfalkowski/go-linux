@@ -387,6 +387,42 @@ func ExampleFdatasync() {
 	// Output: log data synchronized
 }
 
+func ExampleSyncRange() {
+	segment, err := os.CreateTemp("", "buffered-segment-*")
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(segment.Name())
+	defer segment.Close()
+
+	const first = "first record\n"
+	if _, err := segment.WriteString(first); err != nil {
+		panic(err)
+	}
+	if err := file.SyncRange(segment, file.Writeback, 0, int64(len(first))); err != nil {
+		panic(err)
+	}
+	if _, err := segment.WriteString("second record\n"); err != nil {
+		panic(err)
+	}
+	if err := file.Fdatasync(segment); err != nil {
+		panic(err)
+	}
+	if err := segment.Close(); err != nil {
+		panic(err)
+	}
+
+	contents, err := os.ReadFile(segment.Name())
+	if err != nil {
+		panic(err)
+	}
+	fmt.Print(string(contents))
+
+	// Output:
+	// first record
+	// second record
+}
+
 func ExampleFlock() {
 	path, err := os.MkdirTemp("", "locked-segment-*")
 	if err != nil {

@@ -219,6 +219,12 @@ Use `file.SyncFS(dir)` for an explicit filesystem-wide checkpoint. A regular fil
 
 For a mapped database segment, grow and allocate the file with `Fallocate` before opening a writable shared mapping. `KeepSize` alone leaves the logical end of the file where it was. After writing, use `Region.Sync` for the mapped range and `Fdatasync` for file data and metadata needed to retrieve it, including the new length. The example closes the mapping and reopens the file to check the stored header. [Mapped segment example](../file/example_test.go), [mmap synchronization](mmap.md#synchronize-a-region).
 
+### Request buffered range writeback
+
+After appending a chunk to a buffered segment, call `file.SyncRange(segment, file.Writeback, offset, length)` and check the error before continuing to write. At commit, use `file.Fdatasync(segment)` to synchronize the file data and metadata needed to retrieve it. Use `segment.Sync()` when other file metadata also matters, and synchronize the directory separately when the segment's name needs to survive a crash. Range writeback only manages page-cache data. [Executable buffered segment example](../file/example_test.go)
+
+The offset and length are in bytes. Zero length reaches through EOF. Linux operates on whole pages, so a range that starts or ends inside a page can include bytes outside the range. `WaitBefore` waits for outstanding writeback before `Writeback` submits dirty pages. `WaitAfter` waits for outstanding writeback after the request. Either wait flag can also be used on its own. Zero flags let Linux validate the request without doing writeback. Even `Writeback` alone can block. The call preserves the file offset and returns native errors so the caller can choose filesystem policy and fallback. [Linux sync_file_range(2)](https://man7.org/linux/man-pages/man2/sync_file_range.2.html)
+
 ## Whole-file advisory locking
 
 Have each cooperating writer open the shared log segment with `os.O_APPEND` so writes start at the end of the file. Call `file.Flock(segment, file.LockExclusive|file.LockNonblock)` before appending. Handle `EWOULDBLOCK` through `errors.Is` if another worker holds an incompatible lock. Readers can acquire `LockShared` while other readers hold shared locks. Call `file.Flock(segment, file.Unlock)` to release the lock and keep using the file. Pass exactly one operation, with `LockNonblock` optional. See the [executable example](../file/example_test.go).
@@ -243,7 +249,7 @@ Choose `file.OFDLocks` when workers need separate open file descriptions. Each s
 
 Ordinary creation, I/O, logical resizing, and `File.Sync` use standard Go operations. The supported opening flags are declared in [OpenFlags](../file/open.go).
 
-The allocation API accepts the modes in the table. `sync_file_range` is outside the current surface. [Linux 7.0 allocation definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/falloc.h)
+The allocation API accepts the modes in the table. [Linux 7.0 allocation definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/falloc.h)
 
 Statx accepts the named field masks above, including individual basic bits. `Clone` supports whole-file reflinks. Range cloning and device control are outside the current surface. [Linux 7.0 statx definitions](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/stat.h)
 
