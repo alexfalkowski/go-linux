@@ -14,6 +14,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestStatFSDistinguishesReservedBlocksOnExt4(t *testing.T) {
+	path := test.Ext4Filesystem(t, test.Ext4NoQuota)
+	if path == "" {
+		return
+	}
+	dir := test.OpenFile(t, path)
+
+	stats, err := file.StatFS(dir)
+	require.NoError(t, err)
+	require.Greater(t, stats.FreeBlocks, stats.AvailableBlocks)
+
+	native := test.FilesystemStat(t, path)
+	require.Equal(t, file.FilesystemStats{
+		Blocks:          native.Blocks,
+		FreeBlocks:      native.Bfree,
+		AvailableBlocks: native.Bavail,
+		BlockSize:       native.Bsize,
+		FragmentSize:    native.Frsize,
+		Inodes:          native.Files,
+		FreeInodes:      native.Ffree,
+	}, stats)
+}
+
 func TestWriteAtomicAtOverwritesXFSRecordAtExplicitOffset(t *testing.T) {
 	path := test.XFSFilesystem(t)
 	if path == "" {

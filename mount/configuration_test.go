@@ -70,15 +70,26 @@ func TestPickedContextCanReconfigureRepeatedlyAfterClosingLookupFile(t *testing.
 	require.NoError(t, err)
 	test.Cleanup(t, config)
 	test.CloseOnExec(t, test.NewDescriptor(t, before))
+	observer := test.OpenFile(t, path)
 	require.NoError(t, root.Close())
 
 	require.NoError(t, config.SetString("size", "2m"))
 	require.NoError(t, config.Reconfigure())
-	require.Equal(t, uint64(2<<20), test.FilesystemCapacity(t, path))
+	initial, err := file.StatFS(observer)
+	require.NoError(t, err)
+	require.Positive(t, initial.FragmentSize)
+	initialCapacity := initial.Blocks * uint64(initial.FragmentSize) //nolint:gosec // The fragment size is positive.
+	require.Equal(t, uint64(2<<20), initialCapacity)
+	require.Equal(t, initialCapacity, test.FilesystemCapacity(t, path))
 
 	require.NoError(t, config.SetString("size", "4m"))
 	require.NoError(t, config.Reconfigure())
-	require.Equal(t, uint64(4<<20), test.FilesystemCapacity(t, path))
+	resized, err := file.StatFS(observer)
+	require.NoError(t, err)
+	require.Equal(t, initial.FragmentSize, resized.FragmentSize)
+	resizedCapacity := resized.Blocks * uint64(initial.FragmentSize) //nolint:gosec // The fragment size is positive.
+	require.Equal(t, uint64(4<<20), resizedCapacity)
+	require.Equal(t, resizedCapacity, test.FilesystemCapacity(t, path))
 }
 
 func TestMountLeavesItsConfigAvailableForReconfiguration(t *testing.T) {

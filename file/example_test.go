@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"os"
 	"path/filepath"
 
@@ -155,6 +156,34 @@ func ExampleStat() {
 	fmt.Printf("Read offset alignment: %d bytes\n", readAlignment)
 
 	// Output: Direct I/O alignment unavailable
+}
+
+// The counts depend on the filesystem containing the open directory. This
+// sample uses an empty 1 MiB tmpfs with room for 16 inodes.
+//
+//	1048576 bytes available, 15 inodes free
+func ExampleStatFS() {
+	dir, err := os.Open(".")
+	if err != nil {
+		panic(err)
+	}
+	defer dir.Close()
+
+	stats, err := file.StatFS(dir)
+	if err != nil {
+		panic(err)
+	}
+	if stats.FragmentSize <= 0 {
+		fmt.Println("Filesystem fragment size unavailable")
+		return
+	}
+
+	high, available := bits.Mul64(stats.AvailableBlocks, uint64(stats.FragmentSize))
+	if high != 0 {
+		fmt.Println("Available bytes exceed uint64")
+		return
+	}
+	fmt.Printf("%d bytes available, %d inodes free\n", available, stats.FreeInodes)
 }
 
 func ExampleRename() {

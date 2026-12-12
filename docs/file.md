@@ -1,6 +1,6 @@
 # 📁 file
 
-`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, protected writes, linking and rename, reflink, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
+`github.com/alexfalkowski/go-linux/v7/file` adds Linux open, metadata, filesystem capacity, protected writes, linking and rename, reflink, allocation, access advice, synchronization, and locking controls to standard `*os.File` handles. Use `os` and `os.Root` for ordinary file operations. See the [support policy](support.md) for kernel and Go requirements. Filesystem support and security policy can vary by operation.
 
 ## Good for
 
@@ -69,6 +69,12 @@ For [protected direct writes](#torn-write-protection), request `MaskAtomicWrite`
 `StatAt` uses ordinary Linux resolution and permits escapes, intermediate symlinks, and mount crossings. For a constrained lookup, call `Open` with the required restrictions and then `Stat` on its result. Metadata fields can reflect different instants during concurrent mutation; neither one query nor multiple queries promise an atomic snapshot.
 
 Use keyed `file.Metadata` literals in tests or adapters. Positional literals written before the extended fields were added require conversion to keyed literals.
+
+## Filesystem capacity
+
+Call `file.StatFS(dir)` to read space and inode counts for the filesystem containing an open directory. You can also use a regular file or a `file.Path` handle. The operation borrows the handle and leaves its offset unchanged.
+
+`Blocks` is total capacity in data blocks. `FreeBlocks` includes free blocks reserved for privileged users, and `AvailableBlocks` reports the free blocks available to unprivileged users. Multiply a block count by `FragmentSize` to get bytes after checking that the size is positive and that the product fits. `BlockSize` is the optimal I/O transfer size in bytes. `Inodes` and `FreeInodes` are counts supplied by the filesystem. The reported values can change before a subsequent write. [Executable example](../file/example_test.go) · [Linux statfs(2)](https://man7.org/linux/man-pages/man2/statfs.2.html)
 
 ## Rename modes
 
