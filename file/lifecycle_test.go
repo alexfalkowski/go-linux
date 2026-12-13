@@ -4,13 +4,48 @@ package file_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alexfalkowski/go-linux/v7/file"
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRotateLogReplaysCompleteRecordsInFreshProcess(t *testing.T) {
+	const marker = "replay-rotated-log"
+	args := os.Args
+	if len(args) >= 3 && args[len(args)-2] == marker {
+		records, err := replayRotatedLog(args[len(args)-1])
+		require.NoError(t, err)
+		_, err = fmt.Fprintf(os.Stdout, "%q\n", records)
+		require.NoError(t, err)
+		return
+	}
+
+	directory := t.TempDir()
+	require.NoError(t, writeRotatedLog(directory))
+	require.NoFileExists(t, filepath.Join(directory, "0001.pending"))
+	first := test.OpenFile(t, filepath.Join(directory, "0001.log"))
+	second := test.OpenFile(t, filepath.Join(directory, "0002.log"))
+	sealed, err := first.Stat()
+	require.NoError(t, err)
+	require.EqualValues(t, len("first\nsecond\n"), sealed.Size(), "reserved space must stay outside the sealed log")
+	require.GreaterOrEqual(t, test.FileAllocatedBlocks(t, first), int64(64*1024/512), "the sealed log retains its preallocated space")
+	active, err := second.Stat()
+	require.NoError(t, err)
+	require.EqualValues(t, len("third\nfourth\npartial"), active.Size(), "the active file keeps the partial tail at its logical end")
+
+	ctx, child := test.Command(t, t.Name(), "--", marker, directory)
+	output, err := child.CombinedOutput()
+	require.NoError(t, ctx.Err())
+	require.NoError(t, err, "%s", output)
+	replayed, _, _ := strings.Cut(string(output), "\n")
+	require.Equal(t, "[\"first\" \"second\" \"third\" \"fourth\"]", replayed)
+}
 
 func TestUnavailableAnchorsRejectEveryOperation(t *testing.T) {
 	closed := test.OpenFile(t, t.TempDir())

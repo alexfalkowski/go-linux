@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -414,12 +416,73 @@ func TestConcurrentWatchOperationsAndCloseRemainSafe(t *testing.T) {
 	}
 }
 
-func TestQueueOverflowIsReturnedAsAnEvent(t *testing.T) {
-	limit := test.InotifyQueueLimit(t)
+func TestDirectoryIndexTracksMovesAcrossReads(t *testing.T) {
+	directory, outside := t.TempDir(), t.TempDir()
+	oldPath, newPath := filepath.Join(directory, "old"), filepath.Join(directory, "new")
+	departing := filepath.Join(directory, "departing")
+	arriving := filepath.Join(outside, "arriving")
+	for _, path := range []string{oldPath, departing, arriving} {
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+	}
 	watcher := test.Watcher(t)
-	directory := t.TempDir()
-	_, err := watcher.AddWatch(directory, inotify.Create|inotify.Delete)
+	index, err := newDirectoryIndex(watcher, directory)
 	require.NoError(t, err)
+	require.Equal(t, []string{"departing", "old"}, slices.Sorted(maps.Keys(index.names)))
+
+	require.NoError(t, os.Rename(oldPath, newPath))
+	// Leave the destination queued by fitting only the source record.
+	sourceRecord := test.InotifyRecord(inotify.Event{Name: "old"})
+	source, err := watcher.ReadEvents(sourceRecord)
+	require.NoError(t, err)
+	require.Len(t, source, 1)
+	from, err := index.apply(source[0])
+	require.NoError(t, err)
+	require.Empty(t, from, "the source half alone cannot report a paired rename")
+	require.Equal(t, []string{"departing"}, slices.Sorted(maps.Keys(index.names)))
+
+	buffer := make([]byte, 4096)
+	destination, err := watcher.ReadEvents(buffer)
+	require.NoError(t, err)
+	require.Len(t, destination, 1)
+	from, err = index.apply(destination[0])
+	require.NoError(t, err)
+	require.Equal(t, "old", from, "the destination must match the source from the previous read")
+	require.Equal(t, []string{"departing", "new"}, slices.Sorted(maps.Keys(index.names)))
+
+	require.NoError(t, os.Rename(departing, filepath.Join(outside, "departing")))
+	require.NoError(t, os.Rename(arriving, filepath.Join(directory, "arriving")))
+	require.NoError(t, os.Mkdir(filepath.Join(directory, "added"), 0o700))
+	require.NoError(t, os.Remove(newPath))
+
+	changes, err := watcher.ReadEvents(buffer)
+	require.NoError(t, err)
+	require.Len(t, changes, 4)
+	for _, event := range changes {
+		from, err := index.apply(event)
+		require.NoError(t, err)
+		require.Empty(t, from, "cross-directory moves have no partner in this watch")
+	}
+	require.Equal(t, []string{"added", "arriving"}, slices.Sorted(maps.Keys(index.names)))
+}
+
+func TestDirectoryIndexRecoversAfterQueueOverflow(t *testing.T) {
+	limit := test.InotifyQueueLimit(t)
+	directory := t.TempDir()
+	departing, stale := filepath.Join(directory, "departing"), filepath.Join(directory, "stale")
+	require.NoError(t, os.WriteFile(departing, nil, 0o600))
+	require.NoError(t, os.WriteFile(stale, nil, 0o600))
+	watcher := test.Watcher(t)
+	index, err := newDirectoryIndex(watcher, directory)
+	require.NoError(t, err)
+
+	require.NoError(t, os.Rename(departing, filepath.Join(t.TempDir(), "departing")))
+	changes, err := watcher.ReadEvents(make([]byte, 4096))
+	require.NoError(t, err)
+	require.Len(t, changes, 1)
+	_, err = index.apply(changes[0])
+	require.NoError(t, err)
+	require.Equal(t, []string{"stale"}, slices.Sorted(maps.Keys(index.names)))
+	require.Contains(t, index.moves, changes[0].Cookie, "an unmatched move is pending before overflow")
 
 	path := filepath.Join(directory, "cycle")
 	// Alternating masks avoid Linux coalescing identical unread events. Only
@@ -429,20 +492,34 @@ func TestQueueOverflowIsReturnedAsAnEvent(t *testing.T) {
 
 		require.NoError(t, os.Remove(path))
 	}
+	// No reader has freed space since the fill began. These changes are lost.
+	require.NoError(t, os.Remove(stale))
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "missed"), nil, 0o600))
 
 	require.NoError(t, watcher.SetReadDeadline(time.Now().Add(5*time.Second)))
-
-	for {
-		events, err := watcher.ReadEvents(make([]byte, 65536))
+	for event, err := range watcher.Events() {
 		require.NoError(t, err)
+		overflow := event.Mask&inotify.QueueOverflow != 0
+		if overflow {
+			require.Equal(t, inotify.Event{Watch: -1, Mask: inotify.QueueOverflow}, event)
+			require.Equal(t, []string{"stale"}, slices.Sorted(maps.Keys(index.names)), "queued changes alone missed the final mutations")
+		}
 
-		for _, event := range events {
-			if event.Mask&inotify.QueueOverflow != 0 {
-				require.Equal(t, inotify.Event{Watch: -1, Mask: inotify.QueueOverflow}, event)
-				return
-			}
+		_, err = index.apply(event)
+		require.NoError(t, err)
+		if overflow {
+			break
 		}
 	}
+
+	listing, err := os.ReadDir(directory)
+	require.NoError(t, err)
+	names := make([]string, 0, len(listing))
+	for _, entry := range listing {
+		names = append(names, entry.Name())
+	}
+	require.Equal(t, names, slices.Sorted(maps.Keys(index.names)))
+	require.Empty(t, index.moves, "a pending rename cannot cross a loss boundary")
 }
 
 func TestZeroAndClosedWatchersRejectOperations(t *testing.T) {

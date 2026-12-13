@@ -63,6 +63,12 @@ Iteration starts no goroutine and imposes no channel capacity or event-dropping 
 
 The kernel can coalesce identical unread events, and inotify misses some filesystem activity; it is not an operation counter, audit log, or atomic snapshot. A full per-instance queue drops events and reports `QueueOverflow` with watch ID -1. The library returns that record without an automatic rescan or fabricated recovery. Applications choose reconciliation and must also account for races while installing watches. Per-user instance/watch limits and the per-instance queue limit are configured by the host; the library does not modify them.
 
+## Recover a directory index
+
+For one directory at a stable path, install the watch before listing its immediate children. Recheck each notified name on disk, so a move into or out of the directory updates membership even when only one half arrives. Keep pending `MovedFrom` cookies across reads to report paired renames. The example bounds that history because a move out may never have a partner. See the [directory index example](../inotify/example_test.go).
+
+Handle `QueueOverflow` before filtering by watch ID. Discard pending cookies and replace the index with a fresh directory listing. Continue checking names as notifications arrive. A scan gives a reliable comparison once writers stop. With active writers, both the listing and the per-name checks can race with changes. The [kernel recovery scenario](../inotify/watcher_test.go) fills a private queue, makes changes the queue misses, and verifies the rebuilt index after writes stop. See [inotify(7)](https://man7.org/linux/man-pages/man7/inotify.7.html) for kernel ordering and loss behavior.
+
 ## Lifetime, concurrency, and errors
 
 Methods are safe concurrently, but multiple readers compete for batches and callers coordinate watch/update/remove/read sequences. Queued and already returned records can outlive removal and ID reuse. A watcher must not be copied after use. Its zero value owns nothing; error-returning operations match `os.ErrInvalid`. Nil receivers are unsupported.

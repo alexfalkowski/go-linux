@@ -9,9 +9,11 @@ import (
 	"math/bits"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/alexfalkowski/go-linux/v7/file"
 	"github.com/alexfalkowski/go-linux/v7/mmap"
+	"github.com/alexfalkowski/go-linux/v7/procfs"
 )
 
 func ExampleOpen() {
@@ -184,6 +186,37 @@ func ExampleStatFS() {
 		return
 	}
 	fmt.Printf("%d bytes available, %d inodes free\n", available, stats.FreeInodes)
+}
+
+// This example runs with the current directory set to a mount point. On a
+// 1 MiB tmpfs with 16 inodes and one file using a 4 KiB page, it prints:
+//
+//	1048576 bytes total, 1044480 bytes available, 14 inodes free
+func ExampleStatFS_selectedMount() {
+	path, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+	mounts, err := selfMounts()
+	if err != nil {
+		panic(err)
+	}
+
+	for _, selected := range mounts {
+		if selected.MountPoint != path {
+			continue
+		}
+		capacity, err := readMountCapacity(selected)
+		if errors.Is(err, errMountIdentity) {
+			continue
+		}
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("%d bytes total, %d bytes available, %d inodes free\n", capacity.total, capacity.available, capacity.freeInodes)
+		return
+	}
+	fmt.Println("No capacity sample for the working directory")
 }
 
 // This example uses a temporary filesystem that supports FIEMAP.
@@ -387,6 +420,25 @@ func ExampleFdatasync() {
 	// Output: log data synchronized
 }
 
+func ExampleFdatasync_rotateLog() {
+	directory, err := os.MkdirTemp("", "rotate-log-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(directory)
+
+	if err := writeRotatedLog(directory); err != nil {
+		panic(err)
+	}
+	records, err := replayRotatedLog(directory)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%q\n", records)
+
+	// Output: ["first" "second" "third" "fourth"]
+}
+
 func ExampleSyncRange() {
 	segment, err := os.CreateTemp("", "buffered-segment-*")
 	if err != nil {
@@ -551,4 +603,144 @@ func ExampleFallocate_writeZeroes() {
 	fmt.Println(info.Size())
 
 	// Output: 65536
+}
+
+func writeRotatedLog(directory string) (err error) {
+	dir, err := os.Open(directory)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, dir.Close())
+	}()
+
+	// Keep one lock across rotation. Closing this handle releases the lock.
+	lock, err := os.OpenFile(filepath.Join(directory, "writer.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, lock.Close())
+	}()
+	if err := file.Flock(lock, file.LockExclusive|file.LockNonblock); err != nil {
+		return err
+	}
+
+	if err := writeLogSegment(filepath.Join(directory, "0001.pending"), "first\nsecond\n"); err != nil {
+		return err
+	}
+	if err := file.Rename(dir, "0001.pending", dir, "0001.log", file.NoReplace); err != nil {
+		return err
+	}
+	// The file sync covers the records. The directory sync covers the name.
+	if err := dir.Sync(); err != nil {
+		return err
+	}
+
+	// The active segment ends with bytes that do not complete a record.
+	if err := writeLogSegment(filepath.Join(directory, "0002.log"), "third\nfourth\npartial"); err != nil {
+		return err
+	}
+	return dir.Sync()
+}
+
+func writeLogSegment(path, records string) (err error) {
+	segment, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, segment.Close())
+	}()
+
+	if err := file.Fallocate(segment, file.Allocate|file.KeepSize, 0, 64*1024); err != nil {
+		return err
+	}
+	if _, err := segment.WriteString(records); err != nil {
+		return err
+	}
+	return file.Fdatasync(segment)
+}
+
+func replayRotatedLog(directory string) ([]string, error) {
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+
+	var records []string
+	for _, name := range []string{"0001.log", "0002.log"} {
+		contents, err := root.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		for record := range strings.SplitAfterSeq(string(contents), "\n") {
+			payload, complete := strings.CutSuffix(record, "\n")
+			if !complete {
+				break
+			}
+			records = append(records, payload)
+		}
+	}
+	return records, nil
+}
+
+func selfMounts() ([]procfs.MountInfo, error) {
+	fs, err := procfs.Open("/proc")
+	if err != nil {
+		return nil, err
+	}
+	self, err := fs.Self()
+	if err != nil {
+		return nil, err
+	}
+	return self.Mounts()
+}
+
+var errMountIdentity = errors.New("mount identity unavailable or changed")
+
+type mountCapacity struct {
+	total      uint64
+	available  uint64
+	freeInodes uint64
+}
+
+func readMountCapacity(selected procfs.MountInfo) (mountCapacity, error) {
+	opened, err := os.Open(selected.MountPoint)
+	if err != nil {
+		return mountCapacity{}, err
+	}
+	defer opened.Close()
+
+	metadata, err := file.Stat(opened, file.MaskMountID)
+	if err != nil {
+		return mountCapacity{}, err
+	}
+	identityAvailable := metadata.Mask&file.MaskMountID != 0
+	if !identityAvailable || selected.ID <= 0 {
+		return mountCapacity{}, errMountIdentity
+	}
+	if metadata.MountID != uint64(selected.ID) {
+		return mountCapacity{}, errMountIdentity
+	}
+
+	stats, err := file.StatFS(opened)
+	if err != nil {
+		return mountCapacity{}, err
+	}
+	return capacityFromStats(stats)
+}
+
+func capacityFromStats(stats file.FilesystemStats) (mountCapacity, error) {
+	if stats.FragmentSize <= 0 {
+		return mountCapacity{}, errors.New("filesystem fragment size unavailable")
+	}
+	fragmentSize := uint64(stats.FragmentSize)
+	totalHigh, total := bits.Mul64(stats.Blocks, fragmentSize)
+	availableHigh, available := bits.Mul64(stats.AvailableBlocks, fragmentSize)
+	if totalHigh != 0 || availableHigh != 0 {
+		return mountCapacity{}, errors.New("filesystem capacity exceeds uint64")
+	}
+	return mountCapacity{total: total, available: available, freeInodes: stats.FreeInodes}, nil
 }

@@ -3,12 +3,14 @@
 package file_test
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"testing"
 
 	"github.com/alexfalkowski/go-linux/v7/file"
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/procfs"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,6 +65,45 @@ func TestStatFSExampleReportsAvailableBytesAndFreeInodes(t *testing.T) {
 	test.AttachMount(t, handle, nil, path, path)
 	t.Chdir(path)
 	require.Equal(t, "1048576 bytes available, 15 inodes free\n", test.ExampleOutput(t, ExampleStatFS))
+}
+
+func TestStatFSExampleReportsCapacityForTheSelectedMount(t *testing.T) {
+	if !test.MountNamespace(t) {
+		return
+	}
+
+	path := t.TempDir()
+	config := test.MountConfig(t)
+	require.NoError(t, config.SetString("size", "1m"))
+	require.NoError(t, config.SetString("nr_inodes", "16"))
+	require.NoError(t, config.Create())
+	handle, err := config.Mount(0)
+	require.NoError(t, err)
+	test.Cleanup(t, handle)
+	test.AttachMount(t, handle, nil, path, path)
+
+	t.Chdir(path)
+	pageSize := os.Getpagesize()
+	require.NoError(t, os.WriteFile("occupied", make([]byte, pageSize), 0o600))
+	want := fmt.Sprintf("1048576 bytes total, %d bytes available, 14 inodes free\n", 1024*1024-pageSize)
+	require.Equal(t, want, test.ExampleOutput(t, ExampleStatFS_selectedMount))
+
+	observed, err := selfMounts()
+	require.NoError(t, err)
+	var selected procfs.MountInfo
+	for _, candidate := range observed {
+		if candidate.MountPoint == path {
+			selected = candidate
+			break
+		}
+	}
+	require.Positive(t, selected.ID, "the fixture mount must be enumerated")
+
+	// The same path now opens a different mount while the recorded ID remains valid below it.
+	test.AttachMount(t, test.Mount(t), nil, path, path)
+	capacity, err := readMountCapacity(selected)
+	require.ErrorIs(t, err, errMountIdentity)
+	require.Zero(t, capacity, "a stale observation must not label the covering mount's capacity")
 }
 
 func TestStatFSRejectsUnavailableFiles(t *testing.T) {
