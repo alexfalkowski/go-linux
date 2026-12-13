@@ -29,12 +29,12 @@ func RecordChildCoverage(t *testing.T) {
 }
 
 // Cleanup closes an owned resource after its test, allowing an earlier Close.
-func Cleanup(t *testing.T, owner io.Closer) {
-	t.Helper()
+func Cleanup(tb testing.TB, owner io.Closer) {
+	tb.Helper()
 
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		if err := owner.Close(); !errors.Is(err, os.ErrClosed) {
-			require.NoError(t, err)
+			require.NoError(tb, err)
 		}
 	})
 }
