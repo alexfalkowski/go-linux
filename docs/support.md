@@ -108,6 +108,8 @@ Use `os/exec` to start workers, Go pipes/message sockets for coordination, and `
 
 Measure a bounded unit of worker activity with a [perf event group](perf.md#target-the-workload). Enable the group just before the work, disable it immediately afterward, and interpret the counts with their time-enabled and time-running fields. For a cross-process data plane, exchange pointer-free bytes through [System V shared memory](sysvipc.md#create-and-attach-shared-memory) and coordinate access with a semaphore or pipe. Explicitly remove persistent IPC objects and have each worker release its own attachment. An attachment keeps a marked segment live until it detaches. [Measurement example](../perf/example_test.go), [cross-process attachment scenario](../sysvipc/segment_test.go).
 
+The [write-ahead log rotation example](../file/example_test.go) holds a writer lock across rotation, reserves space without extending the log, synchronizes records, publishes the sealed segment, and synchronizes its directory. The [fresh-process replay scenario](../file/lifecycle_test.go) opens both segments by path after the writer closes and replays complete newline-delimited records in order. The sequence uses `file` and standard Go operations. The scenario verifies replay after ordinary shutdown. Power-loss recovery requires a crash test. See [fsync(2)](https://man7.org/linux/man-pages/man2/fsync.2.html) for the directory synchronization requirement.
+
 ### Compose a container lifecycle
 
 The [combined lifecycle example](../cgroup/container_test.go) starts a Go
