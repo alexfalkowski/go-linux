@@ -99,6 +99,44 @@ Run `make specs package=netlink profile=namespaces required=true` for kernel mul
 
 Select `package=netlink/route` for typed routing coverage. The rootless suite performs read-only listing, public decoder fixtures/fuzz seeds, validation, deadlines, and lifetime checks. Its selected namespace fixtures use the same bounded child harness for dummy-link lifecycle, IPv4/IPv6 addresses, extended routing tables and gateway replacement, and multicast changes. Only those private network namespaces receive mutations. Native constants, wire construction, errno aliases, and independent kernel observations live in `internal/test`; assertions remain in the package scenarios.
 
+## Compare UDP batching and offload
+
+`make specs package=socket` runs the IPv4 loopback scenarios for segmentation,
+observed coalescing, truncation, and fallback when IPv4 transmit checksums are
+disabled. To measure ordinary `UDPConn` and Linux offload, run
+`GOMAXPROCS=1 GOFLAGS=-count=5 make benchmark package=socket benchtime=1s`.
+The fixtures give each socket a five-second I/O deadline. Use one-second
+samples and increase the repeat count for more data.
+
+Run the following from the repository root with Bash to add the `x/net/ipv4`
+baseline. This uses the same payload, socket fixtures and timing in a disposable
+module. Dependency setup may contact the Go module proxy and checksum database.
+The final output reports throughput per delivered datagram. Divide the Go
+allocation metrics per operation by 16 to get the cost per datagram. [External batch driver](../socket/testdata/udp_batch_benchmark.go.txt)
+
+```bash
+(
+  set -euo pipefail
+  root="$PWD"
+  scratch=$(mktemp -d /tmp/go-linux-udp-batch.XXXXXXXX)
+  trap 'rm -rf -- "$scratch"' EXIT
+  cp socket/{benchmark,udp}_test.go "$scratch/"
+  cp socket/testdata/udp_batch_benchmark.go.txt "$scratch/xnet_test.go"
+  go_cache=$(go env GOMODCACHE)
+  cd "$scratch"
+  export GOWORK=off GOTOOLCHAIN=local
+  export GOPATH="$scratch/gopath" GOMODCACHE="$go_cache"
+  go mod init github.com/alexfalkowski/go-linux/v7/udpexperiment
+  go mod edit -go=1.27.0 \
+    -require=github.com/alexfalkowski/go-linux/v7@v7.0.0 \
+    -replace="github.com/alexfalkowski/go-linux/v7=$root" \
+    -require=golang.org/x/net@v0.65.0
+  go mod tidy
+  GOMAXPROCS=1 go test -vet=off -run '^$' -bench '^BenchmarkUDP' \
+    -benchmem -benchtime=1s -count=5
+)
+```
+
 ## Profiles and prerequisites
 
 | Setting | Meaning |

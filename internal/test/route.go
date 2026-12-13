@@ -37,12 +37,12 @@ func InterfaceNames(t *testing.T) []string {
 }
 
 // ListenUDP binds a test-owned IPv4 address and bounds its I/O.
-func ListenUDP(t *testing.T, address netip.Addr) *net.UDPConn {
-	t.Helper()
+func ListenUDP(tb testing.TB, address netip.Addr) *net.UDPConn {
+	tb.Helper()
 	conn, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(address, 0)))
-	require.NoError(t, err)
-	Cleanup(t, conn)
-	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+	require.NoError(tb, err)
+	Cleanup(tb, conn)
+	require.NoError(tb, conn.SetDeadline(time.Now().Add(5*time.Second)))
 	return conn
 }
 
