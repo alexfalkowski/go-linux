@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
+	"github.com/alexfalkowski/go-linux/v7/socket"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,31 +46,28 @@ func BenchmarkUDPConn(b *testing.B) {
 
 func BenchmarkUDPOffload(b *testing.B) {
 	sender, receiver := test.LoopbackUDP(b)
-	require.NoError(b, test.EnableUDPGRO(receiver))
+	require.NoError(b, socket.EnableUDPGRO(receiver))
 	payload, datagrams := udpBenchmarkPayload()
 	buffer := make([]byte, len(payload))
-	sendControl := test.UDPSegmentControl(udpSegmentSize)
-	receiveControl := test.UDPGROControlBuffer()
+
+	receiveControl := socket.NewUDPGROBuffer()
 	b.SetBytes(int64(len(payload)))
 	b.ReportAllocs()
 
 	for b.Loop() {
-		_, _, err := sender.WriteMsgUDP(payload, sendControl, nil)
+		_, err := socket.SendUDPSegments(sender, payload, udpSegmentSize, nil)
 		if err != nil {
 			require.NoError(b, err)
 		}
 
-		n, controlN, flags, _, err := receiver.ReadMsgUDPAddrPort(buffer, receiveControl)
+		msg, err := socket.ReceiveUDP(receiver, buffer, receiveControl)
 		if err != nil {
 			require.NoError(b, err)
 		}
-		if flags&(test.UDPPayloadTruncated|test.UDPControlTruncated) != 0 {
-			require.FailNowf(b, "truncated coalesced receive", "flags %#x", flags)
+		if msg.Flags&(socket.Truncated|socket.ControlTruncated) != 0 {
+			require.FailNowf(b, "truncated coalesced receive", "message %+v", msg)
 		}
-		size, err := test.UDPGROSegmentSize(receiveControl[:controlN])
-		if err != nil {
-			require.NoError(b, err)
-		}
+		size, n := msg.SegmentSize, msg.N
 		if n != len(payload) || size != udpSegmentSize {
 			require.FailNowf(b, "receive must coalesce the whole group", "payload %d/%d, segment size %d/%d", n, len(payload), size, udpSegmentSize)
 		}

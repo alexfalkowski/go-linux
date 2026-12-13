@@ -1,6 +1,6 @@
 # 🔌 Message sockets
 
-`socket` provides Unix message sockets and Netlink transport on the [supported Linux kernel](support.md). Use the standard `net` package for TCP, UDP, Unix streams, listeners, and dialing. This package keeps message truncation and received-file ownership visible and requires no public descriptor access. Import `github.com/alexfalkowski/go-linux/v7/socket`.
+`socket` provides UDP offload, Unix message sockets and Netlink transport on the [supported Linux kernel](support.md). Use the standard `net` package for TCP, UDP, Unix streams, listeners, and dialing. This package keeps message truncation and received-file ownership visible and requires no public descriptor access. Import `github.com/alexfalkowski/go-linux/v7/socket`.
 
 ## Good for
 
@@ -78,3 +78,52 @@ Constructors atomically request nonblocking and close-on-exec, establish public 
 `SetDeadline`, `SetReadDeadline`, and `SetWriteDeadline` affect pending and future I/O; zero clears the selected deadline. Expiration matches `os.ErrDeadlineExceeded`. `Close` interrupts pending I/O. `SetReadBuffer` and `SetWriteBuffer` request positive signed-32-bit byte counts through `SO_RCVBUF`/`SO_SNDBUF`; Linux doubles requests for accounting and applies limits. They do not guarantee a particular usable queue size. No adoption, raw descriptor export, stream connection management, Internet sockets, or half-close operation is provided.
 
 Executable examples are in [socket/example_test.go](../socket/example_test.go). Linux contracts are documented in [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html), [unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html), [netlink(7)](https://man7.org/linux/man-pages/man7/netlink.7.html), [sendmsg(2)](https://man7.org/linux/man-pages/man2/sendmsg.2.html), and [recvmsg(2)](https://man7.org/linux/man-pages/man2/recvmsg.2.html). See [verification](verification.md) for the repository harness and [design rationale](agents/accepted-design/socket.md) for boundary and ownership decisions.
+
+## UDP offload
+
+Use an existing `*net.UDPConn`. The caller retains ownership and controls deadlines.
+On a connected sender, the following sends two 1200-byte datagrams and a
+100-byte tail in one call. On an unconnected sender, pass a destination
+`*net.UDPAddr` in place of `nil`.
+
+```go
+_, err := socket.SendUDPSegments(sender, make([]byte, 2500), 1200, nil)
+if err != nil {
+    return err
+}
+```
+
+Call `socket.EnableUDPGRO(receiver)` before traffic arrives and check its error.
+This changes the socket for all readers. Keep GRO enabled for the socket's
+lifetime, or stop incoming traffic and drain the receive queue with
+`socket.ReceiveUDP` before calling `socket.DisableUDPGRO(receiver)`.
+[Linux checks the setting at receive time](https://github.com/gregkh/linux/blob/v7.3.8/net/ipv4/udp.c#L2001-L2002).
+Disabling GRO too early can make a queued group look like a single datagram
+with `SegmentSize == 0` and neither truncation flag set.
+
+Reuse both buffers across reads. Allow extra control space for other socket options.
+Check `msg.Flags` even on success. A short payload buffer loses bytes, and a
+short control buffer can hide datagram boundaries. Both can happen on one read.
+
+```go
+payload := make([]byte, 65536)
+control := socket.NewUDPGROBuffer()
+msg, err := socket.ReceiveUDP(receiver, payload, control)
+if err != nil {
+    return err
+}
+if msg.Flags&(socket.Truncated|socket.ControlTruncated) != 0 {
+    return io.ErrShortBuffer
+}
+data := payload[:msg.N]
+if msg.SegmentSize == 0 {
+    handle(msg.From, data)
+} else {
+    for datagram := range slices.Chunk(data, msg.SegmentSize) {
+        handle(msg.From, datagram)
+    }
+}
+```
+
+Coalescing is optional. Each read may deliver one ordinary datagram or a
+group. Copy any data retained by the handler before reusing the payload buffer.
