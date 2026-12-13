@@ -69,6 +69,12 @@ func PathDeviceNumbers(t *testing.T, path string) (uint32, uint32) {
 	return unix.Major(stat.Rdev), unix.Minor(stat.Rdev)
 }
 
+// CreateWhiteoutDevice creates a standalone 0:0 character device for OverlayFS.
+func CreateWhiteoutDevice(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, unix.Mknod(path, unix.S_IFCHR|0o600, 0))
+}
+
 // ShmemFile creates an ordinary writable memfd for testing shmem behavior.
 func ShmemFile(t *testing.T) *os.File {
 	t.Helper()

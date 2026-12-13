@@ -10,6 +10,7 @@ import (
 	"github.com/alexfalkowski/go-linux/v7/file"
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
 	"github.com/alexfalkowski/go-linux/v7/mount"
+	"github.com/alexfalkowski/go-linux/v7/xattr"
 	"github.com/stretchr/testify/require"
 )
 
@@ -272,6 +273,73 @@ func TestFileParameterKeepsOverlayLayersAfterClosingTheBorrowedFiles(t *testing.
 		require.NoError(t, err)
 		require.Equal(t, name, string(data))
 	}
+}
+
+func TestOverlayDeviceWhiteoutHidesOnlyTheSelectedName(t *testing.T) {
+	if !test.PrivilegedMountNamespace(t) {
+		return
+	}
+
+	base, higher := overlayWhiteoutLayers(t)
+	test.CreateWhiteoutDevice(t, filepath.Join(higher, "deleted"))
+
+	requireOverlayWhiteout(t, base, higher)
+}
+
+func TestOverlayXattrWhiteoutHidesOnlyTheSelectedName(t *testing.T) {
+	if !test.PrivilegedMountNamespace(t) {
+		return
+	}
+
+	base, higher := overlayWhiteoutLayers(t)
+	marker := filepath.Join(higher, "deleted")
+	require.NoError(t, os.WriteFile(marker, nil, 0o600))
+	require.NoError(t, xattr.Set(test.OpenFile(t, marker), "trusted.overlay.whiteout", nil, xattr.Create))
+	// The parent marker makes directory iteration recognize file whiteouts.
+	require.NoError(t, xattr.Set(test.OpenFile(t, higher), "trusted.overlay.opaque", []byte("x"), xattr.Create))
+
+	requireOverlayWhiteout(t, base, higher)
+}
+
+func overlayWhiteoutLayers(t *testing.T) (string, string) {
+	t.Helper()
+	layers := t.TempDir()
+	test.AttachMount(t, test.Mount(t), nil, layers, layers)
+	base, higher := filepath.Join(layers, "base"), filepath.Join(layers, "higher")
+	require.NoError(t, os.Mkdir(base, 0o700))
+	require.NoError(t, os.Mkdir(higher, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(base, "deleted"), []byte("base contents"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(base, "sibling"), []byte("sibling contents"), 0o600))
+	return base, higher
+}
+
+func requireOverlayWhiteout(t *testing.T, base, higher string) {
+	t.Helper()
+	config := test.MountFilesystemConfig(t, "overlay")
+	for _, path := range []string{higher, base} {
+		layer := test.OpenFile(t, path)
+		require.NoError(t, config.SetFile("lowerdir+", layer))
+		require.NoError(t, layer.Close())
+	}
+	require.NoError(t, config.Create())
+	handle, err := config.Mount(0)
+	require.NoError(t, err)
+	test.Cleanup(t, handle)
+	merged := t.TempDir()
+	test.AttachMount(t, handle, nil, merged, merged)
+
+	_, err = os.Lstat(filepath.Join(merged, "deleted"))
+	require.ErrorIs(t, err, os.ErrNotExist)
+	entries, err := os.ReadDir(merged)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "sibling", entries[0].Name())
+	sibling, err := os.ReadFile(filepath.Join(merged, "sibling"))
+	require.NoError(t, err)
+	require.Equal(t, "sibling contents", string(sibling))
+	contents, err := os.ReadFile(filepath.Join(base, "deleted"))
+	require.NoError(t, err)
+	require.Equal(t, "base contents", string(contents))
 }
 
 func TestRejectedFileParameterLeavesTheBorrowedFileAndContextUsable(t *testing.T) {

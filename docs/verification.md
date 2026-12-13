@@ -99,43 +99,15 @@ Run `make specs package=netlink profile=namespaces required=true` for kernel mul
 
 Select `package=netlink/route` for typed routing coverage. The rootless suite performs read-only listing, public decoder fixtures/fuzz seeds, validation, deadlines, and lifetime checks. Its selected namespace fixtures use the same bounded child harness for dummy-link lifecycle, IPv4/IPv6 addresses, extended routing tables and gateway replacement, and multicast changes. Only those private network namespaces receive mutations. Native constants, wire construction, errno aliases, and independent kernel observations live in `internal/test`; assertions remain in the package scenarios.
 
-## Compare UDP batching and offload
+## UDP offload
 
 `make specs package=socket` runs the IPv4 loopback scenarios for segmentation,
 observed coalescing, truncation, and fallback when IPv4 transmit checksums are
 disabled. To measure ordinary `UDPConn` and Linux offload, run
 `GOMAXPROCS=1 GOFLAGS=-count=5 make benchmark package=socket benchtime=1s`.
-The fixtures give each socket a five-second I/O deadline. Use one-second
+Both benchmarks process 16 datagrams per operation and report datagrams per
+second. The fixtures give each socket a five-second I/O deadline. Use one-second
 samples and increase the repeat count for more data.
-
-Run the following from the repository root with Bash to add the `x/net/ipv4`
-baseline. This uses the same payload, socket fixtures and timing in a disposable
-module. Dependency setup may contact the Go module proxy and checksum database.
-The final output reports throughput per delivered datagram. Divide the Go
-allocation metrics per operation by 16 to get the cost per datagram. [External batch driver](../socket/testdata/udp_batch_benchmark.go.txt)
-
-```bash
-(
-  set -euo pipefail
-  root="$PWD"
-  scratch=$(mktemp -d /tmp/go-linux-udp-batch.XXXXXXXX)
-  trap 'rm -rf -- "$scratch"' EXIT
-  cp socket/{benchmark,udp}_test.go "$scratch/"
-  cp socket/testdata/udp_batch_benchmark.go.txt "$scratch/xnet_test.go"
-  go_cache=$(go env GOMODCACHE)
-  cd "$scratch"
-  export GOWORK=off GOTOOLCHAIN=local
-  export GOPATH="$scratch/gopath" GOMODCACHE="$go_cache"
-  go mod init github.com/alexfalkowski/go-linux/v7/udpexperiment
-  go mod edit -go=1.27.0 \
-    -require=github.com/alexfalkowski/go-linux/v7@v7.0.0 \
-    -replace="github.com/alexfalkowski/go-linux/v7=$root" \
-    -require=golang.org/x/net@v0.65.0
-  go mod tidy
-  GOMAXPROCS=1 go test -vet=off -run '^$' -bench '^BenchmarkUDP' \
-    -benchmem -benchtime=1s -count=5
-)
-```
 
 ## Profiles and prerequisites
 
@@ -454,6 +426,19 @@ The mount lane also exercises `file.SyncFS` through regular file and directory h
 The mount discovery fixtures use the same required namespace profile. They compare mount and parent IDs with statx, the no-execute restriction with statfs, and the namespace ID with nsfs. They exercise both pagination orders, handle and numeric namespace selection, option arrays, response growth for a long mount point, and identity lookup after unmount. Malformed response fixtures exercise decoding separately.
 
 The configuration fixtures observe tmpfs capacity changes with statfs, including context reuse. The same open directory reports both capacities through `file.StatFS`, and a separate path query checks each result. A disposable ext4 filesystem compares all space and inode counters with a separate path query and verifies the difference between free and available space. The configuration fixtures also read both OverlayFS layers after closing the supplied files. The ext4 journal path fixture looks up a block inode by relative path and by a path-only file. It stops after setting the parameter, with no device I/O. A tmpfs parser diagnostic confirms that a binary parameter reached the filesystem.
+
+The standalone OverlayFS whiteout scenarios compose two read-only layers on
+private tmpfs using `lowerdir+`, with the deletion layer first. They compare a
+0:0 character device with an empty regular file carrying
+`trusted.overlay.whiteout`. The regular-file case sets
+`trusted.overlay.opaque=x` on the marker's parent so directory iteration
+recognizes the marker. Both scenarios check that lookup and listing hide the
+selected name, the sibling remains readable, and the original lower file bytes
+are intact. The fixture requires initial-user-namespace `CAP_SYS_ADMIN`,
+tmpfs support for trusted xattrs, OverlayFS support for file-descriptor
+`lowerdir+` parameters and both marker formats, and a policy that permits
+creating the whiteout device. `make verify-mount` requires a passing event for
+each scenario. See the [kernel whiteout documentation](https://docs.kernel.org/filesystems/overlayfs.html#whiteouts-and-opaque-directories).
 
 The mount attribute fixtures observe access-time flags with statfs and propagation modes and peer groups with statmount, including recursive changes to nested mounts. The ID-mapping fixture uses a private mount child with initial-user-namespace privileges to create a user namespace with distinct test UID and GID mappings. It compares ownership through the source and cloned tmpfs mounts after closing the namespace handle. The root activation fixture prepares and switches to tmpfs in a bounded mapped child, detaches the old tree, and checks the new root and parent lookups. The parent retains the working-directory fixture and writes the standard test reports after the child exits.
 
