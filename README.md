@@ -88,7 +88,7 @@ Choose a package by what you want to build. The tool links illustrate practical 
 | [rlimit](docs/rlimit.md) | Inspecting and applying process resource limits before a worker starts its workload | [util-linux prlimit](https://github.com/util-linux/util-linux/blob/master/sys-utils/prlimit.c) |
 | [sched](docs/sched.md) | Placing Linux worker threads on selected CPUs and setting CPU policy and block I/O priority | [util-linux taskset](https://github.com/util-linux/util-linux/blob/master/schedutils/taskset.c) |
 | [seccomp](docs/seccomp.md) | Restricting the syscalls a workload may invoke | [runc syscall filters](https://github.com/opencontainers/runc/blob/main/THREAT_MODEL.md) |
-| [socket](docs/socket.md) | Exchanging Unix messages, open files, and credentials | [systemd service notifications](https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html) |
+| [socket](docs/socket.md) | UDP offload, Unix messages, open files, and credentials | [systemd service notifications](https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html) |
 | [sysfs](docs/sysfs.md) | Inspecting block devices and network-interface attributes | [lsblk device discovery](https://github.com/util-linux/util-linux/blob/master/lsblk-cmd/lsblk.8.adoc) |
 | [sysvipc](docs/sysvipc.md) | Dispatching typed jobs, atomically reserving resources, and sharing mapped bytes across independent workers | [System V IPC on Linux](https://man7.org/linux/man-pages/man7/sysvipc.7.html) |
 | [taskstats](docs/taskstats.md) | Collecting final CPU accounting for threads and processes on selected CPUs | [Linux taskstats](https://docs.kernel.org/accounting/taskstats.html) |

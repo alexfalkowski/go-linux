@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package socket provides Linux message sockets, ancillary file/credential
-// handling, and selected Netlink options.
+// handling, UDP offload on borrowed net.UDPConn sockets, and selected Netlink options.
 //
 // Pair creates Unix datagram or seqpacket peers; ListenUnix binds datagrams;
 // OpenNetlink binds a Netlink endpoint. Each Conn owns its descriptor. Close
