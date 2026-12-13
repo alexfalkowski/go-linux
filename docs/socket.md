@@ -51,7 +51,7 @@ These are message operations, so `Conn` implements `io.Closer` but deliberately 
 
 Pass the complete `Message.From` value back to `Send` so replies stay in the sender's namespace. A display string from `From.String()` or `UnixAddress.Name` can be ambiguous. `Receive` and `LocalAddress` retain literal-path interpretation for leading-`@` and full-length filesystem names.
 
-Filesystem names cannot contain NULs. Embedded and trailing NULs are preserved in abstract names. Names using the default interpretation must be shorter than 108 bytes; explicit pathnames may use all 108 bytes supported by Linux. Returned abstract names use `@`; unnamed pairs have an empty `LocalAddress` name, distinct from the abstract name `@`.
+Abstract names may use up to 108 bytes including the `@` or NUL prefix. Embedded and trailing NULs are preserved. Filesystem paths may use up to 107 bytes in shorthand mode or 108 bytes with `LiteralPathname`. Filesystem paths cannot contain NULs. Returned abstract names begin with `@`. The one-byte address `@` names an abstract endpoint. Unnamed pairs have an empty `LocalAddress` name.
 
 The caller removes filesystem socket paths after closing; neither constructor failures nor `Close` unlink existing paths. Abstract names disappear when their last reference closes.
 

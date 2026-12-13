@@ -233,12 +233,12 @@ func validUnixAddress(address UnixAddress) bool {
 	empty := len(name) == 0
 	tooLong := len(name) > maximum
 	invalidInterpretation := address.Interpretation > LiteralPathname
-	literalPath := address.Interpretation == LiteralPathname
-	fullLengthImplicit := len(name) == maximum && !literalPath
-	if empty || tooLong || fullLengthImplicit || invalidInterpretation {
+	if empty || tooLong || invalidInterpretation {
 		return false
 	}
 
+	literalPath := address.Interpretation == LiteralPathname
 	abstract := !literalPath && (name[0] == '@' || name[0] == 0)
-	return abstract || strings.IndexByte(name, 0) < 0
+	fullLengthImplicitPath := len(name) == maximum && !literalPath && !abstract
+	return !fullLengthImplicitPath && (abstract || strings.IndexByte(name, 0) < 0)
 }

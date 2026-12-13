@@ -123,6 +123,54 @@ func TestFailedBindReturnsNoOwnerAndPreservesExistingSocket(t *testing.T) {
 	require.Equal(t, address, test.Value(t, a.LocalAddress))
 }
 
+func TestFullLengthAbstractUnixReply(t *testing.T) {
+	for _, length := range []int{107, 108} {
+		t.Run(strconv.Itoa(length), func(t *testing.T) {
+			serverName := fmt.Sprintf("@go-linux-reply-%d", os.Getpid())
+			server, err := socket.ListenUnix(socket.UnixAddress{Name: serverName})
+			require.NoError(t, err)
+			test.Cleanup(t, server)
+			require.NoError(t, server.SetDeadline(time.Now().Add(time.Second)))
+
+			prefix := serverName + "-peer-"
+			peerName := prefix + strings.Repeat("x", length-len(prefix))
+			peer, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: peerName, Net: "unixgram"})
+			require.NoError(t, err)
+			test.Cleanup(t, peer)
+			require.NoError(t, peer.SetDeadline(time.Now().Add(time.Second)))
+
+			_, err = peer.WriteToUnix([]byte("request"), &net.UnixAddr{Name: serverName, Net: "unixgram"})
+			require.NoError(t, err)
+			buffer := make([]byte, 16)
+			message, err := server.Receive(buffer, 0)
+			require.NoError(t, err)
+			require.Equal(t, "request", string(buffer[:message.N]))
+			require.Equal(t, socket.UnixAddress{Name: peerName}, message.From)
+
+			written, err := server.Send([]byte("reply"), message.From)
+			require.NoError(t, err)
+			require.Equal(t, len("reply"), written)
+			read, _, err := peer.ReadFromUnix(buffer)
+			require.NoError(t, err)
+			require.Equal(t, "reply", string(buffer[:read]))
+		})
+	}
+}
+
+func TestListenUnixAcceptsFullLengthAbstractAddresses(t *testing.T) {
+	prefix := fmt.Sprintf("@go-linux-abstract-%d-", os.Getpid())
+	suffix := "\x00"
+	shorthand := prefix + strings.Repeat("x", 108-len(prefix)-len(suffix)) + suffix
+	for name, marker := range map[string]string{"at sign": "@", "native NUL": "\x00"} {
+		t.Run(name, func(t *testing.T) {
+			conn, err := socket.ListenUnix(socket.UnixAddress{Name: marker + shorthand[1:]})
+			require.NoError(t, err)
+			test.Cleanup(t, conn)
+			require.Equal(t, socket.UnixAddress{Name: shorthand}, test.Value(t, conn.LocalAddress))
+		})
+	}
+}
+
 func TestAbstractUnixAddressesPreserveBinaryNamesAndReplyDestinations(t *testing.T) {
 	prefix := fmt.Sprintf("@go-linux-binary-%d-", os.Getpid())
 	addresses := []socket.UnixAddress{
@@ -449,6 +497,7 @@ func TestListenUnixRejectsInvalidAddresses(t *testing.T) {
 		"empty":             {},
 		"NUL in path":       {Name: "bad\x00path"},
 		"long path":         {Name: strings.Repeat("x", 108)},
+		"long abstract":     {Name: "@" + strings.Repeat("x", 108)},
 		"unknown mode":      {Name: "valid", Interpretation: 255},
 		"empty literal":     {Interpretation: socket.LiteralPathname},
 		"NUL in literal":    {Name: "\x00abstract", Interpretation: socket.LiteralPathname},
@@ -479,6 +528,8 @@ func TestSendRejectsInvalidUnixDestinations(t *testing.T) {
 	sender, _ := test.MessagePair(t, socket.Datagram)
 	before := test.DescriptorCount(t)
 	for name, address := range map[string]socket.UnixAddress{
+		"long path":         {Name: strings.Repeat("x", 108)},
+		"long abstract":     {Name: "@" + strings.Repeat("x", 108)},
 		"unknown mode":      {Name: "valid", Interpretation: 255},
 		"empty literal":     {Interpretation: socket.LiteralPathname},
 		"NUL in literal":    {Name: "\x00abstract", Interpretation: socket.LiteralPathname},

@@ -37,7 +37,9 @@ const LiteralPathname UnixAddressMode = 1
 // Preserve the complete address returned in Message.From when replying: Name
 // alone cannot distinguish a leading-@ filesystem path from an abstract name.
 type UnixAddress struct {
-	// Name is a filesystem path or abstract socket name, limited by sockaddr_un.
+	// Name is a filesystem path or abstract socket name. Abstract names may use
+	// up to 108 bytes including the prefix. Filesystem paths may use up to 107
+	// bytes in shorthand mode or 108 bytes with [LiteralPathname].
 	Name string
 	// Interpretation selects UnixAddressShorthand or LiteralPathname. Receive
 	// and LocalAddress select LiteralPathname for leading-@ or full-length
