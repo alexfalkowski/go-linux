@@ -10,8 +10,8 @@ Run `make check-kernel` to compare [the repository pin](../internal/testenv/kern
 paths, and SHA-256 checksums for both architectures. These commands need curl,
 jq, and network access. If the update reports a missing image, retry once
 Ubuntu Mainline publishes both builds. Review the pin diff and run the two VM
-suites on each architecture before merging. The CircleCI release job checks
-that the pin is still current.
+suites on each architecture before merging. Both CircleCI workflows require
+`make check-kernel` to pass before verification jobs start.
 
 CircleCI runs the full facility matrix on managed Ubuntu machines on amd64 and
 arm64. Their containers share the machine kernel. CI sets
@@ -19,7 +19,8 @@ arm64. Their containers share the machine kernel. CI sets
 architecture, and records the actual kernel release in each environment report.
 
 The HugeTLB and Landlock QEMU jobs boot and verify the pinned kernel on both
-architectures. A pipeline with `vm-only=true` runs just those four jobs.
+architectures. A pipeline with `vm-only=true` runs the kernel check followed by
+those four jobs.
 
 Local verification defaults to the pinned patch. Remove the former `kernel=`
 Make argument and `GO_LINUX_TEST_KERNEL` setting from existing jobs. To
