@@ -43,6 +43,13 @@ executors:
       - image: alpine:latest
 
 jobs:
+  check-kernel:
+    executor: release
+    working_directory: ~/go-linux
+    steps:
+      - checkout-submodules
+      - run: make check-kernel
+    resource_class: arm.medium
   build:
     parameters:
       arch:
@@ -408,7 +415,6 @@ jobs:
     working_directory: ~/go-linux
     steps:
       - checkout-submodules
-      - run: make check-kernel
       - run: scripts/ci/release
     resource_class: arm.large
   wait-all:
@@ -421,89 +427,124 @@ workflows:
   go-linux:
     unless: << pipeline.parameters.vm-only >>
     jobs:
+      - check-kernel
       - build:
           name: build-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-netlink:
           name: build-netlink-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-namespace:
           name: build-namespace-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-cgroup:
           name: build-cgroup-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-seccomp-notify:
           name: build-seccomp-notify-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-mount:
           name: build-mount-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-fanotify:
           name: build-fanotify-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-sched:
           name: build-sched-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-rlimit:
           name: build-rlimit-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-uring:
           name: build-uring-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-perf:
           name: build-perf-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-userfaultfd:
           name: build-userfaultfd-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-userfaultfd-fork:
           name: build-userfaultfd-fork-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-keyring:
           name: build-keyring-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-ipc:
           name: build-ipc-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
       - build-vm: &vm-matrix
           name: build-<< matrix.suite >>-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               suite: [hugetlb, landlock]
               arch: [arm64, amd64]
       - build-timerfd:
           name: build-timerfd-<< matrix.arch >>
+          requires:
+            - check-kernel
           matrix:
             parameters:
               arch: [arm64, amd64]
@@ -544,4 +585,5 @@ workflows:
   go-linux-vm:
     when: << pipeline.parameters.vm-only >>
     jobs:
+      - check-kernel
       - build-vm: *vm-matrix

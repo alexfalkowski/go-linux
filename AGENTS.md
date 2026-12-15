@@ -74,7 +74,7 @@ links to go-linux decisions by area.
   [CircleCI host and guest coverage](docs/verification.md#track-the-stable-kernel).
 - For [positive HugeTLB accounting](docs/verification.md#hugetlb-guest), run
   `make verify-hugetlb-vm arch=<amd64|arm64>`. CircleCI requires a pass on
-  both architectures. Use `vm-only=true` to run just the guest jobs.
+  both architectures. Use `vm-only=true` to run the kernel check and guest jobs.
 - For [Landlock pathname socket and UDP enforcement](docs/verification.md#landlock-guest),
   run `make verify-landlock-vm arch=<amd64|arm64>`. Ruleset creation and both
   enforcement tests must pass on the pinned patch on both architectures.
