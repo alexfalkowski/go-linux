@@ -10,6 +10,7 @@
 // tree. Handle methods set restrictions, access-time policies, propagation,
 // and ID mappings. Attach makes a mount visible and Unmount removes it.
 // PivotRoot activates a prepared mount as the root of an isolated namespace.
+// Fchroot sets the filesystem root for path resolution from an open directory.
 // Callers must close each owned Config and Handle.
 // Closing an attached handle does not unmount it. Failed acquisitions return
 // nil and retain no newly acquired descriptor; borrowed inputs remain open.
@@ -19,8 +20,9 @@
 // makes an independent observation.
 //
 // Callers supply namespace isolation, capabilities, path policy, and unmount
-// orchestration. Mutations require applicable CAP_SYS_ADMIN and filesystem
-// support. Discovery follows kernel visibility and permission checks. Config
-// failures can include kernel diagnostics in an Error without losing errno
-// identity. No syscall deadline, cancellation, or transaction is promised.
+// orchestration. Mount mutations require applicable CAP_SYS_ADMIN and
+// filesystem support. Fchroot requires CAP_SYS_CHROOT. Discovery follows
+// kernel visibility and permission checks. Config failures can include kernel
+// diagnostics in an Error without losing errno identity. No syscall deadline,
+// cancellation, or transaction is promised.
 package mount

@@ -14,11 +14,36 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexfalkowski/go-linux/v7/internal/testenv"
 	"github.com/alexfalkowski/go-linux/v7/mount"
 	"github.com/alexfalkowski/go-linux/v7/namespace"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
+
+// RequireFchrootKernel skips hosted namespace coverage on kernels older than
+// Linux 7.3. Pinned-kernel runs must exercise the syscall.
+func RequireFchrootKernel(t *testing.T) {
+	t.Helper()
+
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	if options.Profile != "namespaces" || options.Kernel != testenv.ObserveHostKernel {
+		return
+	}
+
+	var uname unix.Utsname
+	require.NoError(t, unix.Uname(&uname))
+	release := unix.ByteSliceToString(uname.Release[:])
+	var major, minor int
+	_, err = fmt.Sscanf(release, "%d.%d", &major, &minor)
+	require.NoError(t, err, "read major and minor versions from Linux %s", release)
+
+	beforeFchroot := major < 7 || (major == 7 && minor < 3)
+	if beforeFchroot {
+		t.Skipf("fchroot requires Linux 7.3 or later, running %s", release)
+	}
+}
 
 // MountAtime independently reads the mount access-time policy from statfs.
 func MountAtime(t *testing.T, path string) (mount.AtimeMode, bool) {

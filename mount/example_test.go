@@ -190,6 +190,35 @@ func ExamplePick() {
 	fmt.Println("tmpfs size set to", size)
 }
 
+// After changing its root, the child reads a file from the opened directory.
+//
+//	prepared root
+func ExampleFchroot() {
+	// Run in a dedicated child with CAP_SYS_CHROOT and rootfs/contents prepared.
+	dir, err := os.Open("rootfs")
+	if err != nil {
+		panic(err)
+	}
+	// The open directory still refers to the same object after a rename.
+	if err := os.Rename("rootfs", "prepared-root"); err != nil {
+		panic(err)
+	}
+	if err := mount.Fchroot(dir); err != nil {
+		panic(err)
+	}
+	if err := dir.Close(); err != nil {
+		panic(err)
+	}
+	if err := os.Chdir("/"); err != nil {
+		panic(err)
+	}
+	contents, err := os.ReadFile("/contents")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(string(contents))
+}
+
 // After switching roots and detaching the old root, the child prints its working directory.
 //
 //	/
