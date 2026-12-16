@@ -30,7 +30,7 @@ All rows assume the supported platform/toolchain and permission for the relevant
 | [xattr](xattr.md) | Filesystem and attribute-namespace support plus access to the selected object; system/security attributes can require privilege |
 | [inotify](inotify.md) | Access to watched objects and available per-user watch/instance capacity; consumers must reconcile reported queue overflow |
 | [fanotify](fanotify.md) | CONFIG_FANOTIFY and initial-user-namespace CAP_SYS_ADMIN for the supported classes; permission events also require CONFIG_FANOTIFY_ACCESS_PERMISSIONS |
-| [mount](mount.md) | Modern mount API, filesystem support, applicable CAP_SYS_ADMIN, and an explicitly isolated/private mount namespace before mutations |
+| [mount](mount.md) | Modern mount API, filesystem support, applicable CAP_SYS_ADMIN, and an explicitly isolated/private mount namespace for mount mutations. `Fchroot` requires Linux 7.3 and CAP_SYS_CHROOT in the caller's user namespace. |
 | [socket](socket.md) | Unix/Netlink message sockets permitted; protocol, multicast, and file-passing permissions apply; use standard `net` for TCP/UDP/streams |
 | [netlink](netlink.md), [netlink/route](netlink-route.md) | Selected kernel protocol/family/groups available; routing mutations normally require CAP_NET_ADMIN in the applicable network namespace |
 | [netlink/sockdiag](netlink-sockdiag.md) | Internet TCP socket diagnostics and the selected IP family available in the kernel, with the read-only Netlink exchange permitted by process policy |

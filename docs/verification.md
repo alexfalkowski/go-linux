@@ -443,6 +443,8 @@ each scenario. See the [kernel whiteout documentation](https://docs.kernel.org/f
 
 The mount attribute fixtures observe access-time flags with statfs and propagation modes and peer groups with statmount, including recursive changes to nested mounts. The ID-mapping fixture uses a private mount child with initial-user-namespace privileges to create a user namespace with distinct test UID and GID mappings. It compares ownership through the source and cloned tmpfs mounts after closing the namespace handle. The root activation fixture prepares and switches to tmpfs in a bounded mapped child, detaches the old tree, and checks the new root and parent lookups. The parent retains the working-directory fixture and writes the standard test reports after the child exits.
 
+The `Fchroot` fixture uses the same bounded child. It opens a directory before renaming it, changes the root through the open file, and checks which directory is now `/`. Pinned-kernel runs require this fixture. Hosted namespace runs skip it on kernels older than Linux 7.3.
+
 The XFS fixture also checks aligned direct reads and writes, observes EINVAL for misaligned write addresses, lengths, and offsets, and verifies both whiteout rename modes by observing the original inode at the destination and a 0:0 character-device inode at the source. The rootless file suite exercises publishing an unnamed inode and observes the requested synchronous status flags.
 
 ## Fanotify verification
