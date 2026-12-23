@@ -51,7 +51,7 @@ type filesUpdate struct {
 
 type buffersUpdate struct {
 	offset uint32
-	_      uint32
+	flags  uint32
 	data   uint64
 	_      uint64
 	count  uint32
@@ -223,8 +223,13 @@ func (q *Queue) UpdateBuffers(first int, buffers [][]byte) (int, error) {
 	update := buffersUpdate{
 		offset: offset, data: uint64(uintptr(unsafe.Pointer(&vectors[0]))), count: count,
 	}
-	n, err := q.ring.register(updateBuffers, unsafe.Pointer(&update), unsafe.Sizeof(update))
+	n, err := q.installBuffers(first, fixed, &update)
 	runtime.KeepAlive(vectors)
+	return n, err
+}
+
+func (q *Queue) installBuffers(first int, fixed []*fixedBuffer, update *buffersUpdate) (int, error) {
+	n, err := q.ring.register(updateBuffers, unsafe.Pointer(update), unsafe.Sizeof(*update))
 	if err != nil {
 		releaseFixedBuffers(fixed)
 		return 0, err
@@ -412,9 +417,7 @@ func pinFixedBuffers(buffers [][]byte) ([]*fixedBuffer, []unix.Iovec, error) {
 			return nil, nil, os.ErrInvalid
 		}
 
-		entry := &fixedBuffer{data: buffer}
-		entry.pin.Pin(&buffer[0])
-		activePins.Store(entry, struct{}{})
+		entry := pinFixedBuffer(buffer)
 		fixed[index] = entry
 		vectors[index].Base = &buffer[0]
 		vectors[index].SetLen(len(buffer))
@@ -429,4 +432,11 @@ func releaseFixedBuffers(buffers []*fixedBuffer) {
 			activePins.Delete(buffer)
 		}
 	}
+}
+
+func pinFixedBuffer(buffer []byte) *fixedBuffer {
+	entry := &fixedBuffer{data: buffer}
+	entry.pin.Pin(&buffer[0])
+	activePins.Store(entry, struct{}{})
+	return entry
 }

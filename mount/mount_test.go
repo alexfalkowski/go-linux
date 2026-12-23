@@ -65,7 +65,7 @@ func TestInvalidMountAcquisitionArgumentsRetainNoDescriptors(t *testing.T) {
 			test.NoResource(t, handle, err, os.ErrInvalid)
 		}
 
-		for _, flags := range []mount.CloneFlags{1, 1 << 31} {
+		for _, flags := range []mount.CloneFlags{1, 1 << 31, mount.DropMountNamespaces} {
 			handle, err := mount.Clone(nil, "/", flags)
 			require.Nil(t, handle)
 			require.ErrorIs(t, err, os.ErrInvalid, "unknown clone bits must fail independently of empty-path validation")
@@ -868,4 +868,20 @@ func TestMountExamplesRunInsideAnIsolatedNamespace(t *testing.T) {
 	t.Run("reconfigure an attached filesystem", func(t *testing.T) {
 		require.Equal(t, "tmpfs size set to 2m\n", test.ExampleOutput(t, ExamplePick))
 	})
+}
+
+func TestCloneDropsOnlyPinnedMountNamespaces(t *testing.T) {
+	test.RequireLinux74(t)
+	if !test.MountNamespace(t) {
+		return
+	}
+	source := test.MountedTree(t)
+	test.PinMountNamespace(t, filepath.Join(source, "pin"))
+	_, clone := test.ClonedMount(t, source, mount.Recursive|mount.DropMountNamespaces)
+	data, err := os.ReadFile(filepath.Join(clone, "pin"))
+	require.NoError(t, err)
+	require.Equal(t, "underlying", string(data))
+	data, err = os.ReadFile(filepath.Join(clone, "nested", "value"))
+	require.NoError(t, err)
+	require.Equal(t, "upper", string(data))
 }

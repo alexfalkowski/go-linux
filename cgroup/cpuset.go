@@ -177,8 +177,10 @@ func (g *Group) EffectiveExclusiveCPUs() (IDSet, error) {
 	return g.ids("cpuset.cpus.exclusive.effective")
 }
 
-// IsolatedCPUs returns cpuset.cpus.isolated, the hierarchy root's list of CPUs
-// in isolated partitions. Linux exposes this file only at the actual root.
+// IsolatedCPUs reads cpuset.cpus.isolated at the actual hierarchy root.
+// The list includes CPUs in isolated partitions and CPUs isolated at boot
+// by the domain flag of isolcpus. Boot-isolated CPUs remain listed after
+// their partition is released.
 func (g *Group) IsolatedCPUs() (IDSet, error) {
 	return g.ids("cpuset.cpus.isolated")
 }

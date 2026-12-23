@@ -17,9 +17,10 @@ import (
 // Linux 7.0 include/uapi/linux/io_uring.h. x/sys supplies the syscall
 // numbers but does not declare the queue layouts or their constants.
 const (
-	setupSubmitAll = 1 << 7
-	setupNoSQArray = 1 << 16
-	featSingleMmap = 1 << 0
+	setupSubmitAll  = 1 << 7
+	setupNoSQArray  = 1 << 16
+	featSingleMmap  = 1 << 0
+	featRegbufTypes = 1 << 18 // Linux 7.4 IORING_FEAT_REGBUF_TYPES
 
 	enterGetEvents = 1 << 0
 	enterExtArg    = 1 << 3
@@ -158,14 +159,15 @@ func mapRing(fd int, params ringParams) (ring, error) {
 
 	return ring{
 		fd: fd, shared: shared, entries: entries,
-		sqHead: (*uint32)(unsafe.Pointer(&shared[params.sq.head])),
-		sqTail: (*uint32)(unsafe.Pointer(&shared[params.sq.tail])),
-		cqHead: (*uint32)(unsafe.Pointer(&shared[params.cq.head])),
-		cqTail: (*uint32)(unsafe.Pointer(&shared[params.cq.tail])),
-		sqes:   unsafe.Slice((*submissionEntry)(unsafe.Pointer(&entries[0])), params.sqEntries),
-		cqes:   unsafe.Slice((*completionEntry)(unsafe.Pointer(&shared[cqeOffset])), params.cqEntries),
-		sqMask: params.sqEntries - 1,
-		cqMask: params.cqEntries - 1,
+		sqHead:   (*uint32)(unsafe.Pointer(&shared[params.sq.head])),
+		sqTail:   (*uint32)(unsafe.Pointer(&shared[params.sq.tail])),
+		cqHead:   (*uint32)(unsafe.Pointer(&shared[params.cq.head])),
+		cqTail:   (*uint32)(unsafe.Pointer(&shared[params.cq.tail])),
+		sqes:     unsafe.Slice((*submissionEntry)(unsafe.Pointer(&entries[0])), params.sqEntries),
+		cqes:     unsafe.Slice((*completionEntry)(unsafe.Pointer(&shared[cqeOffset])), params.cqEntries),
+		features: params.features,
+		sqMask:   params.sqEntries - 1,
+		cqMask:   params.cqEntries - 1,
 	}, nil
 }
 
@@ -177,6 +179,7 @@ type ring struct {
 	cqes              []completionEntry
 	fd                int
 	sqMask, cqMask    uint32
+	features          uint32
 	fixedIOProbed     bool
 	fixedVectorProbed bool
 	cancelProbed      bool

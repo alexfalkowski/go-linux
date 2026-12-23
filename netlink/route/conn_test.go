@@ -257,3 +257,21 @@ func TestIncompleteDumpsDiscardPartialListsAndClose(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkPacingAndMulticast(t *testing.T) {
+	test.RequireLinux74(t)
+	if !test.NetworkNamespace(t) {
+		return
+	}
+	conn := test.Route(t)
+	link := test.RouteLink(t, conn, "lo")
+	require.ErrorIs(t, conn.SetPacingOffload(link.Index, route.PacingEnabled), test.ErrNotSupported)
+	require.NoError(t, conn.SetPacingOffload(link.Index, route.PacingDisabled))
+	link = test.RouteLink(t, conn, "lo")
+	mode, present, err := link.PacingOffload()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, route.PacingDisabled, mode)
+	_, err = conn.LinkMulticasts()
+	require.NoError(t, err)
+}

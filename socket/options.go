@@ -30,12 +30,12 @@ const (
 // return kernel-validated sender credentials. Linux may autobind an unnamed
 // socket. Other families match os.ErrInvalid.
 func (c *Conn) EnablePassCredentials() error {
-	return c.setPassCredentials(optionEnabled)
+	return c.unixOption(unix.SO_PASSCRED, optionEnabled)
 }
 
 // DisablePassCredentials disables SO_PASSCRED. Other families match os.ErrInvalid.
 func (c *Conn) DisablePassCredentials() error {
-	return c.setPassCredentials(optionDisabled)
+	return c.unixOption(unix.SO_PASSCRED, optionDisabled)
 }
 
 // PeerCredentials reads SO_PEERCRED on connected Unix pairs. Credentials are
@@ -107,12 +107,12 @@ func (c *Conn) LeaveGroup(group uint32) error {
 	return c.membership(unix.NETLINK_DROP_MEMBERSHIP, group)
 }
 
-func (c *Conn) setPassCredentials(value int) error {
+func (c *Conn) unixOption(option, value int) error {
 	if c.family != unix.AF_UNIX {
 		return socketError("setsockopt", os.ErrInvalid)
 	}
 
-	return c.setOption(unix.SOL_SOCKET, unix.SO_PASSCRED, value)
+	return c.setOption(unix.SOL_SOCKET, option, value)
 }
 
 func (c *Conn) setBuffer(option, bytes int) error {

@@ -248,6 +248,27 @@ buffer table. See [verification](verification.md#io_uring-verification) for
 the isolated profile. Fixed-vector I/O probes `READV_FIXED` and `WRITEV_FIXED`
 on first use and returns `EOPNOTSUPP` if the kernel lacks them.
 
+## Register DMA buffers
+
+For a block-device target, open the device with [`file.Direct`](file.md)
+(`O_DIRECT`) and use a DMA-BUF smaller than 4 GiB. The [Linux 7.4 block
+layer](https://github.com/torvalds/linux/blob/v7.4/block/fops.c#L1005-L1017)
+rejects the import with `EINVAL` if either condition fails.
+
+Reserve empty slots with `queue.RegisterBuffers([][]byte{nil})`. On Linux
+7.4, update them with `queue.UpdateExtendedBuffers(0, []uring.Buffer{{DMABuf: dma, Target: target}})`.
+Check both the error and the installed count. Linux can accept only a prefix.
+A zero `Buffer` clears a slot and `Buffer{Data: data}` pins a Go slice using
+the ordinary registered-buffer lifetime.
+
+The caller owns both files. Linux retains the imported DMA-BUF and target.
+Use the same open file description for `queue.SubmitReadDMABufAt(target, 0, length, offset)`
+or `SubmitWriteDMABufAt`. The offset is on the target. Transfers start at byte
+zero in the DMA buffer. Reopening the target creates a different description.
+Coordinate access by other devices until the terminal completion and inspect
+`Completion.Err`. DMA import requires a compatible exporter, target driver and
+I/O alignment. Ordinary fixed-vector operations require a Go slice.
+
 ## Cancel a request
 
 When a worker no longer needs a submitted operation, call

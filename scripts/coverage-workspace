@@ -14,6 +14,7 @@ readonly facilities=(
   cgroup
   hugetlb
   landlock
+  linux74
   mount
   fanotify
   sched

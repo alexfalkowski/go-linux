@@ -88,8 +88,13 @@ backing pins. Scalar fixed I/O and cancellation keep their original 15-record
 opcode probes for compatibility with syscall filters. Only fixed-vector I/O
 requests 62 records. [Linux registered-vector import](https://github.com/gregkh/linux/blob/v7.3.8/io_uring/rsrc.c#L1687)
 
-Table mutation requires
-all fixed completions to be consumed, so the queue can release a replaced
+[Linux 7.4 extended buffer descriptors](https://github.com/torvalds/linux/blob/v7.4/include/uapi/linux/io_uring.h)
+support empty slots, pinned slices and imported DMA-BUFs. An occupied slot
+without a slice represents a kernel import. Go has no memory range to pin
+or slice for this slot. DMA submissions duplicate the target for the
+request so Linux can check its open file description against the import.
+
+Table mutation requires all fixed completions to be consumed, so the queue can release a replaced
 buffer immediately after Linux accepts the update without needing a second
 retirement mechanism. Buffer updates commit only the reported prefix. File
 updates leave slot occupancy with the kernel because Linux can clear a slot

@@ -90,6 +90,31 @@ func TestThreadAndProcessRingsRequireExplicitCreation(t *testing.T) {
 	require.Equal(t, process, currentProcess)
 }
 
+func TestKernelRingLookupPreservesSession(t *testing.T) {
+	test.RequireLinux74(t)
+	if !test.KeyringProcess(t) {
+		return
+	}
+
+	session, err := keyring.NewSession()
+	test.RequireKeyQuota(t, err)
+	for _, ring := range []struct {
+		selector keyring.KernelRing
+		name     string
+	}{
+		{keyring.BPF, ".bpf"},
+		{keyring.DMVerity, ".dm-verity"},
+		{keyring.FSVerity, ".fs-verity"},
+	} {
+		want, lookupErr := test.NativeKernelRing(t, ring.name)
+		id, err := ring.selector.Resolve()
+		require.ErrorIs(t, err, lookupErr, ring.name)
+		require.Equal(t, want, id, ring.name)
+		t.Logf("%s lookup returned ID %d and error %v", ring.name, id, err)
+	}
+	require.Equal(t, session, test.NativeSessionRing(t))
+}
+
 func TestKeyPayloadUpdatesAndDescription(t *testing.T) {
 	if !test.KeyringProcess(t) {
 		return
@@ -321,6 +346,13 @@ func TestRejectsInvalidIDsAndOptions(t *testing.T) {
 	require.ErrorIs(t, ring.Link(1), os.ErrInvalid)
 	require.ErrorIs(t, ring.Unlink(1), os.ErrInvalid)
 	_, err = keyring.Scope(0).Current()
+	require.ErrorIs(t, err, os.ErrInvalid)
+	for _, selector := range []keyring.KernelRing{0, 1, keyring.KernelRing(keyring.Session)} {
+		id, err := selector.Resolve()
+		require.ErrorIs(t, err, os.ErrInvalid)
+		require.Zero(t, id)
+	}
+	_, err = keyring.Scope(keyring.BPF).Ensure()
 	require.ErrorIs(t, err, os.ErrInvalid)
 	_, err = ring.New("nested")
 	require.ErrorIs(t, err, os.ErrInvalid)

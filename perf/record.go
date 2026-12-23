@@ -68,7 +68,7 @@ const RecordUnthrottle RecordType = unix.PERF_RECORD_UNTHROTTLE
 // sample fields, trailing bytes, and inconsistent layouts match os.ErrInvalid.
 // Returned data is independent of the input.
 func DecodeRecord(data []byte, fields SampleFields) (Record, error) {
-	if fields & ^supportedSampleFields != 0 {
+	if fields & ^(supportedSampleFields|registerFields) != 0 {
 		return Record{}, os.ErrInvalid
 	}
 
@@ -147,6 +147,7 @@ type Throttle struct {
 // body. All slices belong to the caller and survive subsequent reads and Close.
 type Record struct {
 	// Payload preserves the bytes following the header of an unknown record.
+	// For a register sample it holds the native suffix decoded by Registers.
 	Payload []byte
 
 	// Sample is populated for RecordSample.
@@ -176,6 +177,19 @@ func decodeRecord(data []byte, fields SampleFields) (Record, error) {
 		return decodeControlRecord(record, payload)
 	}
 
+	if fields&registerFields != 0 {
+		plain := fields &^ registerFields
+		size, err := samplePrefixSize(payload, plain)
+		if err != nil {
+			return Record{}, err
+		}
+		record.Payload = payload[size:]
+		if _, _, err := record.Registers(fields); err != nil {
+			return Record{}, err
+		}
+		payload = payload[:size]
+		fields = plain
+	}
 	sample, err := decodeSample(payload, fields)
 	if err != nil {
 		return Record{}, err
@@ -288,4 +302,20 @@ func decodeCallchain(sample Sample, data []byte) (Sample, error) {
 		}
 	}
 	return sample, nil
+}
+
+// Register blocks follow the ordinary sample fields, including any callchain.
+func samplePrefixSize(data []byte, fields SampleFields) (int, error) {
+	size := bits.OnesCount64(uint64(fields)) * wordSize
+	if len(data) < size {
+		return 0, os.ErrInvalid
+	}
+	if fields&SampleCallchain != 0 {
+		count := readWord(data[size-wordSize:], 0)
+		if count > uint64(len(data[size:])/wordSize) {
+			return 0, os.ErrInvalid
+		}
+		size += int(count) * wordSize //nolint:gosec // Bounded by the remaining bytes in a uint16-sized record.
+	}
+	return size, nil
 }

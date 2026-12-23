@@ -262,6 +262,10 @@ func (q *Queue) submitOperation(operation Operation) (RequestID, error) {
 		return 0, err
 	}
 
+	return q.submitStaged(staged)
+}
+
+func (q *Queue) submitStaged(staged submission) (RequestID, error) {
 	id, err := q.submitEntry(staged.entry)
 	if err != nil {
 		if staged.request != nil {

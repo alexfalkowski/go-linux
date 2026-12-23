@@ -29,22 +29,38 @@ func ABI() (int, error) {
 // and kernel errors preserve errno. Failure returns nil and retains no
 // descriptor. The caller must Close a successful result.
 func New(config Config) (*Ruleset, error) {
-	if !config.valid() {
+	return NewWithPermissions(config, 0)
+}
+
+// NewWithPermissions creates a ruleset like New that also restricts the selected
+// permission categories (ABI 12). A nonzero mask permits an empty Config.
+// Each selected category denies all uses until explicitly allowed by rules.
+// Zero requests only the original Config rights, including on earlier kernels.
+func NewWithPermissions(config Config, permissions Permission) (*Ruleset, error) {
+	if !config.valid(permissions) {
 		return nil, os.NewSyscallError("landlock_create_ruleset", os.ErrInvalid)
 	}
 
-	attr := unix.LandlockRulesetAttr{
-		Handled_access_fs: uint64(config.HandledFS), Handled_access_net: uint64(config.HandledNet), Scoped: uint64(config.Scoped),
+	// Linux 7.4 appends handled_permissions after the three quiet masks.
+	var attr struct {
+		unix.LandlockRulesetAttr
+		permissions Permission
 	}
-	// Pass the three-field prefix containing the handled masks and scopes.
+	attr.Handled_access_fs = uint64(config.HandledFS)
+	attr.Handled_access_net = uint64(config.HandledNet)
+	attr.Scoped = uint64(config.Scoped)
+	attr.permissions = permissions
 	size := unsafe.Offsetof(attr.Quiet_access_fs)
+	if permissions != 0 {
+		size = unsafe.Sizeof(attr)
+	}
 
 	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0)
 	if errno != 0 {
 		return nil, os.NewSyscallError("landlock_create_ruleset", errno)
 	}
 
-	return &Ruleset{file: os.NewFile(fd, "landlock"), config: config}, nil
+	return &Ruleset{file: os.NewFile(fd, "landlock"), config: config, permissions: permissions}, nil
 }
 
 // Ruleset owns a kernel ruleset and implements io.Closer. Do not copy it after
@@ -52,9 +68,10 @@ func New(config Config) (*Ruleset, error) {
 // Nil/zero owners match os.ErrInvalid. Valid operations on closed owners and
 // repeated Close match os.ErrClosed. Argument validation precedes owner checks.
 type Ruleset struct {
-	file   *os.File
-	config Config
-	mu     sync.Mutex
+	file        *os.File
+	config      Config
+	permissions Permission
+	mu          sync.Mutex
 }
 
 // AddPath allows access to the file or directory hierarchy identified by path,

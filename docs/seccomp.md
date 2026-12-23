@@ -109,6 +109,15 @@ Call `Receive` to obtain a notification ID, the target TID as seen in the receiv
 
 The caller coordinates single replies when workers share a listener. `Receive` blocks an OS thread and preserves EINTR if the kernel interrupts it. ENOENT can mean a request vanished before delivery or the filter has no remaining target threads. `Close` makes the local listener unusable for new operations. An already blocked `Receive` retains its reference until the ioctl returns, so arrange for the workload to exit or another kernel event to release the wait. When the final reference is released, pending and future Notify results return ENOSYS. The filter stays installed.
 
+On Linux 7.4, pass `Flags: seccomp.RestartBeforeReceive` to `Listen` to
+restart a target syscall interrupted before the listener receives it.
+After a signal handler returns, Linux evaluates the filter again. If the
+notification vanishes and the workload is still alive, wait again on
+`ENOENT` from `Receive`. Authorize
+each new notification independently because arguments can change. A signal
+after receipt follows the existing interruption rules. `Load` rejects this
+listener-only flag before changing privileges.
+
 ## Supply an open file to the target
 
 A supervisor can answer a workload's intercepted file-opening syscall with a file it already opened, such as a read-only configuration file. The supervisor chooses the file using application policy. It should grant only the access the target needs because the target receives a reference to the same open file description, with shared status flags and offset.
@@ -127,6 +136,10 @@ Both operations can block until the target handles the request. They preserve ke
 On kernels without the atomic installation interruption fix, including Linux 7.0, a signal that interrupts a queued `AddFileAndRespond` can cause the target syscall to return success with descriptor `0` without installing a file. If Linux restarts the supervisor's ioctl, the supervisor can receive EINPROGRESS or ENOENT instead of EINTR. [Upstream Linux fix](https://github.com/torvalds/linux/commit/832b9b176be06a20747a267db6bc0010a24b74f4).
 
 Listener flags, WAIT_KILLABLE_RECV, TSYNC_ESRCH, strict mode, speculative-execution opt-out, and policy compilation are outside the exposed operations. [Linux 7.0 seccomp UAPI](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/seccomp.h), [seccomp_unotify(2)](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html).
+
+Linux 7.4 also accepts a path-only source opened with `file.Path` in
+`AddFile` and `AddFileAndRespond`. The installed descriptor keeps its
+`O_PATH` restrictions. It supports metadata operations and cannot read data.
 
 ## Runtime, inheritance, and errors
 

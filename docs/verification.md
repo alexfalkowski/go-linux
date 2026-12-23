@@ -9,7 +9,7 @@ Run `make check-kernel` to compare [the repository pin](../internal/testenv/kern
 `make update-kernel` from the repository root to refresh the patch, image
 paths, and SHA-256 checksums for both architectures. These commands need curl,
 jq, and network access. If the update reports a missing image, retry once
-Ubuntu Mainline publishes both builds. Review the pin diff and run the two VM
+Ubuntu Mainline publishes both builds. Review the pin diff and run the three VM
 suites on each architecture before merging. Both CircleCI workflows require
 `make check-kernel` to pass before verification jobs start.
 
@@ -18,9 +18,9 @@ arm64. Their containers share the machine kernel. CI sets
 `GO_LINUX_TEST_RUNNER_KERNEL=host` for that coverage, checks the requested
 architecture, and records the actual kernel release in each environment report.
 
-The HugeTLB and Landlock QEMU jobs boot and verify the pinned kernel on both
+The HugeTLB, Landlock and Linux 7.4 QEMU jobs boot and verify the pinned kernel on both
 architectures. A pipeline with `vm-only=true` runs the kernel check followed by
-those four jobs.
+those six jobs.
 
 Local verification defaults to the pinned patch. Remove the former `kernel=`
 Make argument and `GO_LINUX_TEST_KERNEL` setting from existing jobs. To
@@ -78,7 +78,7 @@ Go `Example` functions run with the standard output check. Examples with optiona
 
 Cross-package examples run with their owning packages: select `package=memfd` for a shared mmap region, `package=eventfd` for counter readiness through epoll, and `package=timerfd` for expiration readiness through epoll. The counter/timer registration suites exercise nonconsuming readiness, one-shot rearming, independent source/registration/poller lifetimes, rejected-input cleanup, and registration racing source close. Their ordinary rootless runs do not change clocks; cancellation-readiness coverage runs in the [disposable-VM clock-change lane](#clock-changing-tests).
 
-CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `hugetlb`, `landlock`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, `perf`, `userfaultfd`, `userfaultfd-fork`, `keyring`, `ipc`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains one profile from the combined [Netlink isolation run](#netlink-isolation). `make coverage` applies `.gocov` exclusions after merging.
+CI stages each raw profile with `make coverage-workspace-stage partition=<facility>-<arch>`, selecting `rootless`, `netlink`, `namespace`, `seccomp-notify`, `cgroup`, `hugetlb`, `landlock`, `linux74`, `mount`, `fanotify`, `sched`, `rlimit`, `uring`, `perf`, `userfaultfd`, `userfaultfd-fork`, `keyring`, `ipc`, or `timerfd` and `arm64` or `amd64`. Each partition has its own directory under `/tmp/go-linux-reports`. After the verification jobs pass, the coverage job attaches that workspace and runs `make coverage-workspace-merge` followed by `make coverage`. Merging requires a nonempty atomic profile from each partition on the same revision and uses `gocovmerge`, included in the Go image. Missing inputs or incompatible profiles fail the job. The Netlink partition contains one profile from the combined [Netlink isolation run](#netlink-isolation). `make coverage` applies `.gocov` exclusions after merging.
 
 The coverage job retains the combined reports and uploads `final.cov` once through `make codecov-upload`. Sync and release wait for this job. The [native facility jobs and QEMU guests](#track-the-stable-kernel) record their kernel releases separately.
 
@@ -271,7 +271,29 @@ the ABI and rejection paths.
 
 ### Landlock guest
 
-Run `make verify-landlock-vm arch=amd64` or `arch=arm64` with the [QEMU host prerequisites](#hugetlb-guest). The required CircleCI `build-landlock` jobs boot the checksum-pinned stable kernel with Landlock and loopback enabled. Each guest must pass ruleset creation and both enforcement tests with the race detector. The enforcement tests allow one endpoint and verify that the kernel denies access to another. The job stages the Landlock profile for the coverage merge and saves the guest console in `test/reports/landlock-vm-console.log`.
+Run `make verify-landlock-vm arch=amd64` or `arch=arm64` with the [QEMU host prerequisites](#hugetlb-guest). The required CircleCI `build-landlock` jobs boot the checksum-pinned stable kernel with Landlock and loopback enabled. Each guest must pass ruleset creation, socket and UDP enforcement, layered rename, and namespace and capability enforcement with the race detector. The enforcement tests allow one endpoint and verify that the kernel denies access to another. The job stages the Landlock profile for the coverage merge and saves the guest console in `test/reports/landlock-vm-console.log`.
+
+The permission test applies quiet rules to IPC namespace creation and
+`CAP_CHOWN`, then confirms that Linux still denies both operations. The
+required test checks enforcement independently of audit log delivery.
+
+### Linux 7.4 guests
+
+Run `make verify-linux74-vm arch=amd64` or `arch=arm64` on the matching native
+host with the [QEMU prerequisites](#hugetlb-guest). Select one guest with
+`suite=socket`, `seccomp`, `mount`, `route`, `uring`, `perf` or `keyring`. The complete
+run shares the verified downloads across separate boots, requires named
+passes and combines the seven distinct package profiles into `profile.cov`.
+The `build-linux74` jobs save each guest's prefixed reports in `test/reports/`.
+
+The guests exercise Unix thread references and cleanup, a restart-enabled
+notification listener transferring a path-only file, recursive cloning with
+a pinned namespace, link pacing and multicast, partial updates of ordinary
+and extended buffers, fixed-vector transfers, software sample delivery and
+refusal of SIMD sampling by an unsupported PMU. The keyring guest compares
+each kernel ring lookup with the native serial or error and checks that
+the worker's private session survives all three lookups.
+See [verification limits](verification-limits.md) for device coverage.
 
 ## Cgroup verification
 
@@ -384,7 +406,7 @@ On a matching Linux host, complete the Go and gotestsum setup, run `make dep`, a
 make verify-hugetlb-vm arch=amd64
 ```
 
-Use `arch=arm64` on arm64. The launcher downloads the checksum-pinned kernel image and BusyBox package, runs the guest with software emulation, and writes `environment.json`, `specs.json`, `specs.xml`, `profile.cov`, and `hugetlb-vm-console.log` under `test/reports/`. Huge-page allocation and controller changes are confined to the guest. Add `accelerator=kvm` on a matching host with usable `/dev/kvm`. A CircleCI pipeline with `vm-only=true` runs the HugeTLB and Landlock guests on both architectures. Its `vm-accelerator` parameter accepts `tcg` (default) or `kvm`.
+Use `arch=arm64` on arm64. The launcher downloads the checksum-pinned kernel image and BusyBox package, runs the guest with software emulation, and writes `environment.json`, `specs.json`, `specs.xml`, `profile.cov`, and `hugetlb-vm-console.log` under `test/reports/`. Huge-page allocation and controller changes are confined to the guest. Add `accelerator=kvm` on a matching host with usable `/dev/kvm`. A CircleCI pipeline with `vm-only=true` runs the HugeTLB, Landlock and Linux 7.4 guests on both architectures. Its `vm-accelerator` parameter accepts `tcg` (default) or `kvm`.
 
 ## Mount verification
 

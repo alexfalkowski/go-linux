@@ -64,6 +64,11 @@ type LoadFlags uint32
 // Audit delivery depends on host configuration.
 const LogNonAllow LoadFlags = unix.SECCOMP_FILTER_FLAG_LOG
 
+// RestartBeforeReceive requests Linux 7.4 notification restart if a signal
+// interrupts a target before receipt. The filter runs again after the handler
+// returns. Listen accepts this flag, Load rejects it.
+const RestartBeforeReceive LoadFlags = 1 << 6
+
 // Options controls irreversible loading. The zero value is invalid because
 // Synchronization must be explicit. By default, Load preserves the current
 // no-new-privileges bit and uses the kernel's default audit policy.
@@ -72,12 +77,13 @@ type Options struct {
 	Synchronization Synchronization
 	// Privileges selects PreserveNoNewPrivileges or SetNoNewPrivileges.
 	Privileges PrivilegePolicy
-	// Flags may request LogNonAllow. Zero uses the kernel's default audit policy.
+	// Flags may request LogNonAllow and, for Listen, RestartBeforeReceive.
+	// Zero preserves kernel defaults.
 	Flags LoadFlags
 }
 
-func (options Options) validPolicy() bool {
-	knownFlags := options.Flags & ^LogNonAllow == 0
+func (options Options) validPolicy(allowed LoadFlags) bool {
+	knownFlags := options.Flags & ^allowed == 0
 	validPrivileges := options.Privileges <= SetNoNewPrivileges
 	return knownFlags && validPrivileges
 }
@@ -108,7 +114,7 @@ func (filter *Filter) Load(options Options) error {
 	default:
 		return os.NewSyscallError("seccomp load", os.ErrInvalid)
 	}
-	if !options.validPolicy() {
+	if !options.validPolicy(LogNonAllow) {
 		return os.NewSyscallError("seccomp load", os.ErrInvalid)
 	}
 

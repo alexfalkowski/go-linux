@@ -29,11 +29,19 @@ case "$suite" in
     export GO_LINUX_TEST_PROFILE=rootless
     /bin/busybox ip link set lo up
     ;;
+  socket) export GO_LINUX_TEST_PROFILE=rootless ;;
+  seccomp) export GO_LINUX_TEST_PROFILE=seccomp-notify ;;
+  mount|route)
+    export GO_LINUX_TEST_PROFILE=namespaces
+    /bin/busybox chmod 1777 /tmp
+    ;;
+  perf) export GO_LINUX_TEST_PROFILE=perf ;;
+  keyring) export GO_LINUX_TEST_PROFILE=keyring ;;
   taskstats)
     export GO_LINUX_TEST_PROFILE=namespaces
     /bin/busybox ln -s busybox /bin/sh
     ;;
-  uring-links)
+  uring|uring-links)
     export GO_LINUX_TEST_PROFILE=uring
     /bin/busybox mkdir -p /etc
     printf 'verifier:x:1000:1000::/tmp:/bin/sh\n' > /etc/passwd

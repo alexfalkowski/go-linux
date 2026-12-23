@@ -103,3 +103,26 @@ func TestDecodeRecordRejectsInconsistentBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestRegisterBlocksFollowCallchain(t *testing.T) {
+	const fields = allSampleFields | perf.SampleUserRegisters | perf.SampleInterruptRegisters
+	data := test.PerfRegisterSample(1)
+	record, err := perf.DecodeRecord(data, fields)
+	require.NoError(t, err)
+	clear(data)
+	require.Equal(t, []uint64{0x2222}, record.Sample.Callchain)
+	user, interrupt, err := record.Registers(fields)
+	require.NoError(t, err)
+	require.Equal(t, 2, user.VectorWords)
+	require.Equal(t, 1, user.PredicateWords)
+	require.Len(t, user.Vectors, 16)
+	require.Len(t, user.Predicates, 8)
+	require.Equal(t, byte(0x11), user.Vectors[0])
+	require.Equal(t, byte(0x33), user.Predicates[0])
+	require.Zero(t, interrupt)
+	for _, count := range []uint64{0, 2, math.MaxUint64} {
+		record, err = perf.DecodeRecord(test.PerfRegisterSample(count), fields)
+		require.ErrorIs(t, err, os.ErrInvalid)
+		require.Zero(t, record)
+	}
+}

@@ -48,7 +48,8 @@ const MakeBlock FilesystemAccess = unix.LANDLOCK_ACCESS_FS_MAKE_BLOCK
 const MakeSym FilesystemAccess = unix.LANDLOCK_ACCESS_FS_MAKE_SYM
 
 // Refer permits cross-directory links/renames subject to Linux's additional
-// source/destination checks (ABI 2). It is denied even when not handled.
+// source/destination checks (ABI 2). A layer handling any filesystem right
+// denies Refer unless explicitly allowed.
 const Refer FilesystemAccess = unix.LANDLOCK_ACCESS_FS_REFER
 
 // Truncate permits truncating files (ABI 3), independently of WriteFile.
@@ -104,7 +105,7 @@ const (
 // configuration is invalid. Config never adds implicit rights or removes bits
 // to fit a kernel. A network-only or scope-only configuration is valid.
 type Config struct {
-	// HandledFS selects filesystem rights; zero leaves these unhandled except Refer.
+	// HandledFS selects filesystem rights. Zero leaves all of them unhandled.
 	HandledFS FilesystemAccess
 	// HandledNet selects port rights; zero leaves networking unhandled.
 	HandledNet NetworkAccess
@@ -112,10 +113,11 @@ type Config struct {
 	Scoped Scope
 }
 
-func (config Config) valid() bool {
+func (config Config) valid(permissions Permission) bool {
 	knownFilesystem := config.HandledFS & ^supportedFilesystem == 0
 	knownNetwork := config.HandledNet & ^supportedNetwork == 0
 	knownScopes := config.Scoped & ^supportedScopes == 0
-	nonempty := config.HandledFS != 0 || config.HandledNet != 0 || config.Scoped != 0
-	return knownFilesystem && knownNetwork && knownScopes && nonempty
+	knownPermissions := permissions & ^(NamespaceUse|CapabilityUse) == 0
+	nonempty := permissions != 0 || config.HandledFS != 0 || config.HandledNet != 0 || config.Scoped != 0
+	return knownFilesystem && knownNetwork && knownScopes && knownPermissions && nonempty
 }

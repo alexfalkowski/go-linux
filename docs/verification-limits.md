@@ -4,6 +4,16 @@ These are known limits of the library's execution evidence. Source review and pa
 
 Retain these limits where supported public/kernel scenarios cannot reproduce a path without production injection hooks. A later verification run may resolve a limit when it records the actual operation and required environment; do not treat privilege observations, compilation, or a newer kernel as equivalent evidence.
 
+Linux 7.4 guest coverage includes extended buffer updates with an invalid
+DMA-BUF and a software PMU refusal. Successful device DMA transfers, actual
+SIMD register capture, and pacing enablement require compatible hardware.
+Native records exercise SIMD decoding and global multicast flags. The seccomp
+guest verifies listener installation with restart enabled and path-only
+transfer. It does not force a signal before receipt. Kernel keyring lookup
+can return `ENOKEY` in the guest. Observing absence verifies the error path.
+Successful dm-verity lookup requires a kernel with the keyring registered
+and a caller with search permission.
+
 | Scope | Missing evidence | Evidence boundary or prerequisite |
 | --- | --- | --- |
 | `perf` PMUs and defensive paths | Hardware/raw counting, whole-CPU collection, actual hardware multiplexing, pinned scheduling refusal, kernel attribute-size retry, and short or inconsistent count records lack direct execution evidence. | The required lane measures task and CPU-filtered software events, including group scheduling, inheritance, and partial-open cleanup. Whole-CPU measurements need a permitting runner. Hardware results need a configured PMU and a workload that exercises its scheduling limits. |

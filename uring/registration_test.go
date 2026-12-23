@@ -252,3 +252,45 @@ func TestCloseDrainsFixedWrite(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, pages, string(content))
 }
+
+func TestExtendedBufferUpdates(t *testing.T) {
+	test.RequireLinux74(t)
+	queue := test.IOUringQueue(t, 1, testenv.IncludeFixedIO)
+	file := test.TempFile(t, 0)
+	require.NoError(t, queue.RegisterFiles([]*os.File{file}))
+	require.NoError(t, queue.RegisterBuffers([][]byte{nil, []byte("old")}))
+	closed := test.TempFile(t, 0)
+	require.NoError(t, closed.Close())
+	before := test.DescriptorCount(t)
+	for _, invalid := range []uring.Buffer{{Data: []byte{}}, {DMABuf: file}, {Target: file}, {Data: []byte("x"), DMABuf: file, Target: file}} {
+		n, err := queue.UpdateExtendedBuffers(0, []uring.Buffer{invalid})
+		require.ErrorIs(t, err, os.ErrInvalid)
+		require.Zero(t, n)
+	}
+	n, err := queue.UpdateExtendedBuffers(0, []uring.Buffer{{Data: []byte("new")}, {DMABuf: file, Target: closed}})
+	require.ErrorIs(t, err, os.ErrClosed)
+	require.Zero(t, n)
+	require.Equal(t, before, test.DescriptorCount(t))
+	n, err = queue.UpdateExtendedBuffers(0, []uring.Buffer{{Data: []byte("new")}, {DMABuf: file, Target: file}})
+	require.NoError(t, err)
+	require.Equal(t, 1, n, "an ordinary file cannot serve as a DMA-BUF")
+	require.Equal(t, before, test.DescriptorCount(t))
+	for slot := range 2 {
+		_, err = queue.SubmitWriteFixedAt(0, slot, 3, int64(slot*3))
+		require.NoError(t, err)
+		_, err = queue.UpdateExtendedBuffers(slot, []uring.Buffer{{}})
+		require.ErrorIs(t, err, test.ErrBusy)
+		completion, err := queue.Wait()
+		require.NoError(t, err)
+		require.NoError(t, completion.Err)
+		require.Equal(t, 3, completion.N)
+	}
+	require.Equal(t, "newold", string(test.ReadAt(t, file, 0, 6)))
+	n, err = queue.UpdateExtendedBuffers(0, []uring.Buffer{{}, {}})
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	_, err = queue.SubmitReadFixedAt(0, 0, 1, 0)
+	require.ErrorIs(t, err, os.ErrInvalid)
+	_, err = queue.SubmitWriteDMABufAt(file, 1, 1, 0)
+	require.ErrorIs(t, err, os.ErrInvalid)
+}

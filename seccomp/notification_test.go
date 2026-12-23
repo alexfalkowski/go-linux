@@ -290,3 +290,9 @@ func TestDeferredCloseReleasesTargetAfterReceive(t *testing.T) {
 func TestNotificationTarget(t *testing.T) {
 	test.RunNotificationTarget(t)
 }
+
+func TestRestartRequiresListener(t *testing.T) {
+	filter := test.SeccompSyscallFilter(t, test.ProcessGroupSyscall, uint32(seccomp.Allow))
+	err := filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Flags: seccomp.RestartBeforeReceive})
+	require.ErrorIs(t, err, os.ErrInvalid)
+}

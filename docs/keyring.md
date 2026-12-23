@@ -29,6 +29,30 @@ only the kernel can read. Linux requires a `prefix:` in a logon description.
 Other type names can be passed as `keyring.Type` when available on the runner.
 Linux validates each type's payload and permitted operations.
 
+## Look up a kernel keyring
+
+On Linux 7.4, use `keyring.BPF.Resolve()`, `keyring.DMVerity.Resolve()`, or
+`keyring.FSVerity.Resolve()` to look up the kernel's `.bpf`, `.dm-verity`, or
+`.fs-verity` keyring. For example, to inspect the filesystem verity ring
+with search and view permission, use the following code.
+
+```go
+ring, err := keyring.FSVerity.Resolve()
+if err != nil {
+    return err
+}
+description, err := keyring.KeyID(ring).Describe()
+if err != nil {
+    return err
+}
+fmt.Println(description.Name)
+```
+
+Lookup leaves the calling thread's session unchanged. An unavailable ring
+returns `ENOKEY`. Linux can deny search with `EACCES`. Kernel configuration,
+boot settings and loaded modules determine which rings exist. The ID neither
+pins a ring nor grants access. Resolve it again if its module is reloaded.
+
 ## Scope and permissions
 
 `NewSession` always creates an anonymous ring. Use a dedicated process and
@@ -39,7 +63,8 @@ credentials. Existing Go threads may have different credentials or keyrings.
 
 `Thread`, `Process`, and `Session` resolve relative to the calling OS thread.
 `Current` returns `ENOKEY` for an absent thread or process keyring. For an
-absent session ring, it can attach Linux's shared user-session ring. Use
+absent session ring, Linux 7.4 returns the shared user-session ring without
+installing it in the thread's credentials. Use
 `NewSession` before making private changes. `Ensure` lets Linux create a
 missing scoped ring or replace a shared user-session ring with a private one.
 

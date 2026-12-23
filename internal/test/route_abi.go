@@ -313,3 +313,26 @@ func malformedRouteHeaders(tb testing.TB) []RouteFixture {
 	fixtures = append(fixtures, RouteFixture{Name: "zero link index", Message: routeMessage(tb, unix.RTM_NEWLINK, make([]byte, unix.SizeofIfInfomsg))})
 	return fixtures
 }
+
+// LinkMulticastRecord encodes a multicast dump reply from a target network namespace.
+func LinkMulticastRecord(tb testing.TB) (netlink.Message, []netlink.Attribute) {
+	tb.Helper()
+
+	header := []byte{unix.AF_PACKET, 0, 0, unix.RT_SCOPE_LINK, 42, 0, 0, 0}
+	attributes := []netlink.Attribute{
+		{Type: unix.IFA_TARGET_NETNSID, Data: binary.NativeEndian.AppendUint32(nil, 7)},
+		{Type: unix.IFA_MULTICAST, Data: []byte{1, 0, 94, 0, 0, 1}},
+		{Type: 12, Data: binary.NativeEndian.AppendUint32(nil, 2)},
+		{Type: 300 | netlink.NetworkByteOrder, Data: []byte{9}},
+		{Type: 300, Data: []byte{8}},
+		{Type: unix.IFA_FLAGS, Data: binary.NativeEndian.AppendUint32(nil, 0x1000|1<<31)},
+	}
+	message := routeMessage(tb, unix.RTM_GETMULTICAST, header, attributes...)
+
+	return message, attributes
+}
+
+// PacingAttribute encodes IFLA_PACING_OFFLOAD in native order.
+func PacingAttribute(mode uint32) netlink.Attribute {
+	return netlink.Attribute{Type: 70, Data: binary.NativeEndian.AppendUint32(nil, mode)}
+}

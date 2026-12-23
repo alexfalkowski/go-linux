@@ -11,6 +11,9 @@ import (
 )
 
 func FuzzDecodeRecord(f *testing.F) {
+	const fieldsWithRegisters = allSampleFields | perf.SampleUserRegisters | perf.SampleInterruptRegisters
+	f.Add(test.PerfRegisterSample(1), uint64(fieldsWithRegisters))
+	f.Add(test.PerfRegisterSample(2), uint64(fieldsWithRegisters))
 	f.Add(test.PerfNativeSample(2, 4, 8), uint64(allSampleFields))
 	f.Add(test.PerfNativeSample(0), uint64(allSampleFields))
 	f.Add(test.PerfNativeHeaderOnlySample(), uint64(0))
@@ -20,7 +23,7 @@ func FuzzDecodeRecord(f *testing.F) {
 	f.Add(test.PerfNativeUnknownRecord(), uint64(0))
 
 	f.Fuzz(func(t *testing.T, data []byte, fields uint64) {
-		record, err := perf.DecodeRecord(data, perf.SampleFields(fields)&allSampleFields)
+		record, err := perf.DecodeRecord(data, perf.SampleFields(fields)&fieldsWithRegisters)
 		if err != nil {
 			require.Equal(t, perf.Record{}, record)
 			return

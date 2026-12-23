@@ -4,6 +4,7 @@ package route
 
 import (
 	"encoding/binary"
+	"net"
 	"net/netip"
 	"os"
 	"strings"
@@ -267,4 +268,80 @@ func (c *Conn) address(kind uint16, flags netlink.Flags, config AddressConfig) e
 	}
 
 	return c.execute(kind, flags, data)
+}
+
+// GlobalMembership reports a global link-layer multicast subscription (IFA_F_GLOBAL).
+const GlobalMembership AddressFlags = 0x1000
+
+// LinkMulticast describes an AF_PACKET multicast group on an interface.
+type LinkMulticast struct {
+	// Address is the link-layer address and borrows the original message.
+	Address net.HardwareAddr
+	// Attributes retains all original attributes, including IFA_TARGET_NETNSID.
+	Attributes []netlink.Attribute
+	// Index identifies the interface in the target network namespace, which
+	// defaults to the connection's namespace.
+	Index int
+	// Users is the kernel reference count, including global membership.
+	Users uint32
+	// Flags preserves IFA_FLAGS including GlobalMembership and unknown bits.
+	Flags AddressFlags
+}
+
+// LinkMulticasts dumps link-layer memberships with RTM_GETMULTICAST (Linux 7.4).
+// A failed or interrupted dump returns no partial result.
+func (c *Conn) LinkMulticasts() ([]LinkMulticast, error) {
+	data := make([]byte, unix.SizeofIfAddrmsg)
+	data[0] = unix.AF_PACKET
+	messages, err := c.dump(unix.RTM_GETMULTICAST, data)
+	if err != nil {
+		return nil, err
+	}
+	return parseMessages(messages, ParseLinkMulticast)
+}
+
+// ParseLinkMulticast decodes one AF_PACKET RTM_GETMULTICAST reply. Attribute
+// data borrows message.Data. Missing, duplicate or malformed membership
+// attributes match netlink.ErrMalformed.
+func ParseLinkMulticast(message netlink.Message) (LinkMulticast, error) {
+	data := message.Data
+	if message.Header.Type != unix.RTM_GETMULTICAST || len(data) < unix.SizeofIfAddrmsg || data[0] != unix.AF_PACKET {
+		return LinkMulticast{}, netlink.ErrMalformed
+	}
+	index := int(binary.NativeEndian.Uint32(data[4:]))
+	if !validIndex(index) {
+		return LinkMulticast{}, netlink.ErrMalformed
+	}
+	return parseMembership(index, data[unix.SizeofIfAddrmsg:])
+}
+
+func parseMembership(index int, data []byte) (LinkMulticast, error) {
+	const ifaMCUsers = 12
+	attrs, err := nativeAttributes(data, unix.IFA_MULTICAST, ifaMCUsers, unix.IFA_FLAGS)
+	if err != nil {
+		return LinkMulticast{}, err
+	}
+	group := LinkMulticast{Index: index, Attributes: attrs}
+	var users, flags bool
+	for _, attr := range attrs {
+		switch attr.ID() {
+		case unix.IFA_MULTICAST:
+			group.Address = net.HardwareAddr(attr.Data)
+		case ifaMCUsers:
+			group.Users, err = attr.Uint32()
+			users = true
+		case unix.IFA_FLAGS:
+			var value uint32
+			value, err = attr.Uint32()
+			group.Flags = AddressFlags(value)
+			flags = true
+		}
+		if err != nil {
+			return LinkMulticast{}, err
+		}
+	}
+	if len(group.Address) == 0 || !users || !flags {
+		return LinkMulticast{}, netlink.ErrMalformed
+	}
+	return group, nil
 }

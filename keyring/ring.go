@@ -31,8 +31,8 @@ const Process Scope = unix.KEY_SPEC_PROCESS_KEYRING
 const Session Scope = unix.KEY_SPEC_SESSION_KEYRING
 
 // Current resolves a scoped ring with the kernel's search permission check.
-// An absent Thread or Process ring yields ENOKEY. Resolving Session can
-// attach the shared user-session ring when the thread has no session ring.
+// An absent Thread or Process ring yields ENOKEY. On Linux 7.4 resolving an
+// absent Session returns the shared user-session ring without installing it.
 func (scope Scope) Current() (RingID, error) {
 	return scope.resolve(false)
 }
@@ -47,15 +47,44 @@ func (scope Scope) Ensure() (RingID, error) {
 func (scope Scope) resolve(create bool) (RingID, error) {
 	switch scope {
 	case Thread, Process, Session:
-		id, err := unix.KeyctlGetKeyringID(int(scope), create)
-		if err != nil {
-			return 0, os.NewSyscallError("keyctl get keyring ID", err)
-		}
-
-		return RingID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
+		return resolveRing(int(scope), create)
 	default:
 		return 0, os.ErrInvalid
 	}
+}
+
+// KernelRing selects an existing kernel-managed keyring by its Linux 7.4
+// special key ID. Zero is invalid. These rings have no creation operation.
+type KernelRing int32
+
+// BPF selects the .bpf keyring for BPF program signatures.
+const BPF KernelRing = -9
+
+// DMVerity selects the .dm-verity keyring for device-mapper verity signatures.
+const DMVerity KernelRing = -10
+
+// FSVerity selects the .fs-verity keyring for filesystem verity signatures.
+const FSVerity KernelRing = -11
+
+// Resolve returns the serial of a kernel keyring using KEYCTL_GET_KEYRING_ID.
+// Linux checks search permission. An unavailable ring yields ENOKEY on Linux
+// 7.4. The returned ID grants no possession and does not keep the ring alive.
+// Unknown selectors match os.ErrInvalid. Errors return a zero ID.
+func (ring KernelRing) Resolve() (RingID, error) {
+	switch ring {
+	case BPF, DMVerity, FSVerity:
+		return resolveRing(int(ring), false)
+	default:
+		return 0, os.ErrInvalid
+	}
+}
+
+func resolveRing(selector int, create bool) (RingID, error) {
+	id, err := unix.KeyctlGetKeyringID(selector, create)
+	if err != nil {
+		return 0, os.NewSyscallError("keyctl get keyring ID", err)
+	}
+	return RingID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
 }
 
 // NewSession creates an anonymous session keyring and installs it on the

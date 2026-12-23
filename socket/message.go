@@ -3,6 +3,7 @@
 package socket
 
 import (
+	"encoding/binary"
 	"errors"
 	"os"
 
@@ -97,6 +98,10 @@ func (c *Conn) Send(p []byte, to Address, files ...*os.File) (int, error) {
 //
 // [recvmsg(2)]: https://man7.org/linux/man-pages/man2/recvmsg.2.html
 func (c *Conn) Receive(p []byte, maxFiles int) (Message, error) {
+	return c.receive(p, maxFiles, nil)
+}
+
+func (c *Conn) receive(p []byte, maxFiles int, thread **Thread) (Message, error) {
 	if c.file == nil {
 		return Message{}, os.ErrInvalid
 	}
@@ -104,12 +109,7 @@ func (c *Conn) Receive(p []byte, maxFiles int) (Message, error) {
 		return Message{}, socketError("recvmsg", os.ErrInvalid)
 	}
 
-	size := unix.CmsgSpace(unix.SizeofUcred)
-	if maxFiles > 0 {
-		size += unix.CmsgSpace(4 * maxFiles)
-	}
-
-	control := make([]byte, size)
+	control := make([]byte, controlSize(maxFiles, thread))
 	var (
 		message         Message
 		from            Address
@@ -125,14 +125,18 @@ func (c *Conn) Receive(p []byte, maxFiles int) (Message, error) {
 	}
 
 	message.Flags, message.From = MessageFlags(flags), from
-	if err := message.decodeControl(control[:controlN]); err != nil {
-		return message.withoutFiles(), socketError("recvmsg", err)
+	controlErr := message.decodeControl(control[:controlN], thread)
+	truncated := message.Flags&ControlTruncated != 0
+	excessRights := len(message.Files) > maxFiles
+	if truncated || excessRights {
+		// Linux can also report a pidfd allocation error after installing partial rights.
+		return message.withoutFiles(), socketError("recvmsg", errors.Join(unix.EMSGSIZE, controlErr, callErr))
+	}
+	if controlErr != nil {
+		return message.withoutFiles(), socketError("recvmsg", controlErr)
 	}
 	if callErr != nil {
 		return message.withoutFiles(), socketError("recvmsg", callErr)
-	}
-	if message.Flags&ControlTruncated != 0 || len(message.Files) > maxFiles {
-		return message.withoutFiles(), socketError("recvmsg", unix.EMSGSIZE)
 	}
 	return message, nil
 }
@@ -190,7 +194,8 @@ type Message struct {
 	Flags MessageFlags
 }
 
-func (m *Message) decodeControl(control []byte) error {
+func (m *Message) decodeControl(control []byte, thread **Thread) error {
+	var threadErr error
 	for len(control) >= unix.CmsgLen(0) {
 		header, data, rest, err := unix.ParseOneSocketControlMessage(control)
 		if err != nil {
@@ -213,6 +218,8 @@ func (m *Message) decodeControl(control []byte) error {
 			for _, fd := range fds {
 				m.Files = append(m.Files, os.NewFile(uintptr(fd), "socket-right"))
 			}
+		case scmPIDFDThread:
+			threadErr = errors.Join(threadErr, receiveThreadFD(data, thread))
 		case unix.SCM_CREDENTIALS:
 			credentials, err := unix.ParseUnixCredentials(&message)
 			if err != nil {
@@ -222,7 +229,7 @@ func (m *Message) decodeControl(control []byte) error {
 			m.Credentials = &Credentials{PID: credentials.Pid, UID: credentials.Uid, GID: credentials.Gid}
 		}
 	}
-	return nil
+	return threadErr
 }
 
 func (m Message) withoutFiles() Message {
@@ -295,5 +302,36 @@ func sendMessage(fd int, p, control []byte, to Address) (int, error) {
 		if !errors.Is(err, unix.EINTR) {
 			return n, err
 		}
+	}
+}
+
+func controlSize(maxFiles int, thread **Thread) int {
+	size := unix.CmsgSpace(unix.SizeofUcred)
+	if thread != nil {
+		size += unix.CmsgSpace(4)
+	}
+	if maxFiles > 0 {
+		size += unix.CmsgSpace(4 * maxFiles)
+	}
+
+	return size
+}
+
+func receiveThreadFD(data []byte, thread **Thread) error {
+	if len(data) != 4 {
+		return unix.EINVAL
+	}
+	fd := int32(binary.NativeEndian.Uint32(data)) //nolint:gosec // SCM_PIDFD_THREAD carries a signed fd or negative errno.
+	switch {
+	case fd < 0:
+		return unix.Errno(-int64(fd))
+	case thread == nil:
+		return unix.Close(int(fd))
+	case *thread != nil:
+		unix.Close(int(fd))
+		return unix.EINVAL
+	default:
+		*thread = &Thread{file: os.NewFile(uintptr(fd), "socket-thread")}
+		return nil
 	}
 }

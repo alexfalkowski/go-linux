@@ -60,6 +60,12 @@ The caller retains the handle after either attachment success or failure. An una
 
 `mount.Clone(dir, path, flags)` uses `open_tree` to acquire a detached copy. Zero flags clones one mount; `mount.Recursive` includes child mounts. The directory/nil/empty-path rules are the same as for Attach. Clone uses open_tree's default symlink following and automount behavior. It borrows the directory on success and failure, and returns no new owner on failure. A successful clone survives closing the source directory and must be closed independently. Clones share filesystem contents while permitting independent mount attributes; they are not data snapshots. Attach the resulting Handle explicitly when a visible mount point is needed.
 
+Use `mount.Recursive | mount.DropMountNamespaces` on Linux 7.4 to omit
+bind mounts of mount namespace files while retaining ordinary child mounts.
+The underlying files at those mount points become visible in the copy.
+This avoids carrying namespace references into a younger namespace.
+Using `DropMountNamespaces` alone returns `os.ErrInvalid` before cloning.
+
 ## Apply an ID mapping
 
 To present existing files with translated owners, clone the source mount and call `handle.SetIDMap(user, mount.MountOnly)` before attaching the clone. Supply a `*namespace.Handle` for a user namespace with configured UID and GID maps. Acquire it while the namespace still exists using the [namespace API](namespace.md). The call borrows the handle. Close it independently on either outcome. Once applied, the mount retains its mapping and uses it for ownership and permission checks against the same backing files.
