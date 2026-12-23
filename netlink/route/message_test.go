@@ -238,3 +238,33 @@ func TestNeighborAndRuleDecodersRejectMalformedRecords(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkMulticastDecodesGlobalMembership(t *testing.T) {
+	message, attributes := test.LinkMulticastRecord(t)
+
+	group, err := route.ParseLinkMulticast(message)
+	require.NoError(t, err)
+	require.Equal(t, route.LinkMulticast{
+		Index: 42, Address: net.HardwareAddr{1, 0, 94, 0, 0, 1}, Users: 2,
+		Flags: route.GlobalMembership | 1<<31, Attributes: attributes,
+	}, group)
+
+	message.Data = message.Data[:len(message.Data)-8]
+	_, err = route.ParseLinkMulticast(message)
+	require.ErrorIs(t, err, netlink.ErrMalformed)
+}
+
+func TestPacingOffloadDistinguishesAbsentDisabledAndMalformed(t *testing.T) {
+	var link route.Link
+	_, present, err := link.PacingOffload()
+	require.NoError(t, err)
+	require.False(t, present)
+	link.Attributes = []netlink.Attribute{test.PacingAttribute(0)}
+	mode, present, err := link.PacingOffload()
+	require.NoError(t, err)
+	require.True(t, present)
+	require.Equal(t, route.PacingDisabled, mode)
+	link.Attributes = append(link.Attributes, test.PacingAttribute(1))
+	_, _, err = link.PacingOffload()
+	require.ErrorIs(t, err, netlink.ErrMalformed)
+}

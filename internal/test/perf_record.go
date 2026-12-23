@@ -75,3 +75,15 @@ func perfNativeRecord(kind uint32, misc uint16, payload []byte) []byte {
 	data = binary.NativeEndian.AppendUint16(data, uint16(headerSize+len(payload))) //nolint:gosec // All callers supply small, fixed-size fixtures.
 	return append(data, payload...)
 }
+
+// PerfRegisterSample appends a user SIMD block and an unavailable interrupt
+// context to a sample containing one callchain entry.
+func PerfRegisterSample(count uint64) []byte {
+	data := PerfNativeSample(1, 0x2222)
+	words := []uint64{unix.PERF_SAMPLE_REGS_ABI_64 | 4, count, 2, 1, 1, 0x1111, 0x2222, 0x3333, 0}
+	for _, word := range words {
+		data = binary.NativeEndian.AppendUint64(data, word)
+	}
+	PerfNativeRecordSize(data, 144)
+	return data
+}

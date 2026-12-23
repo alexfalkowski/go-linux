@@ -369,7 +369,7 @@ jobs:
     parameters:
       suite:
         type: enum
-        enum: [hugetlb, landlock]
+        enum: [hugetlb, landlock, linux74]
       arch:
         type: enum
         enum: [arm64, amd64]
@@ -539,7 +539,7 @@ workflows:
             - check-kernel
           matrix:
             parameters:
-              suite: [hugetlb, landlock]
+              suite: [hugetlb, landlock, linux74]
               arch: [arm64, amd64]
       - build-timerfd:
           name: build-timerfd-<< matrix.arch >>

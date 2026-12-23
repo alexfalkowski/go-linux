@@ -29,7 +29,14 @@ snapshots without a stream or polling contract.
 
 ## Forward sampling rings
 
-Use x/sys's perf event attributes and metadata page directly. Each sampler owns
+Ordinary sampling uses the x/sys attributes and metadata page directly.
+`OpenRegisterSampler` adds the [Linux 7.4 SIMD fields](https://github.com/torvalds/linux/blob/v7.4/include/uapi/linux/perf_event.h)
+after that attribute prefix. A shorter retry would discard requested registers.
+The separate register configuration preserves existing `SamplingConfig`
+literals. The decoder validates each register block after the callchain, and
+`Record.Registers` returns views into the record's owned payload.
+
+Each sampler owns
 one standalone event and one writable forward mapping. The fixed configuration
 determines each sample's layout, so decoding can proceed from the record and
 the selected fields. Overwrite rings and AUX mappings have different ownership

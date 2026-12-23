@@ -4,6 +4,7 @@ package perf_test
 
 import (
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -313,4 +314,27 @@ func TestOpenSamplerLeavesNoResourcesWhenPollRegistrationFails(t *testing.T) {
 	require.Nil(t, sampler)
 	require.Equal(t, descriptors, test.DescriptorCount(t))
 	require.Equal(t, mappings, test.PerfMappingCount(t))
+}
+
+func TestRegisterSamplerRejectsMismatchedMasks(t *testing.T) {
+	config := perf.SamplingConfig{Event: test.PerfSoftware(perf.TaskClock), Period: 1, Fields: perf.SampleInterruptRegisters}
+	for _, selection := range []perf.RegisterConfig{{}, {UserVectors: 1, VectorWords: 2}, {InterruptPredicates: 1}, {InterruptVectors: 1, VectorWords: 2, PredicateWords: 1}} {
+		sampler, err := perf.OpenRegisterSampler(perf.CurrentThread(), config, selection)
+		require.ErrorIs(t, err, os.ErrInvalid)
+		require.Nil(t, sampler)
+	}
+}
+
+func TestRegisterSampling(t *testing.T) {
+	test.RequireLinux74(t)
+	test.RequirePerf(t)
+	config := perf.SamplingConfig{Event: test.PerfSoftware(perf.TaskClock), Period: 1000000, Fields: perf.SampleInterruptRegisters}
+	registers := perf.RegisterConfig{InterruptVectors: 0xffff, VectorWords: 2, InterruptPredicates: 0xff, PredicateWords: 1}
+	sampler, err := perf.OpenRegisterSampler(perf.CurrentThread(), config, registers)
+	if runtime.GOARCH == "arm64" {
+		require.ErrorIs(t, err, test.ErrInvalidArgument, "Linux 7.4 has no arm64 SIMD register validator")
+	} else {
+		require.ErrorIs(t, err, test.ErrNotSupported, "the software PMU cannot supply SIMD state")
+	}
+	require.Nil(t, sampler, "a smaller attribute retry would silently discard the register request")
 }

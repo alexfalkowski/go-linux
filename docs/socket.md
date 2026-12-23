@@ -61,9 +61,31 @@ Pass files with `sender.Send(payload, nil, file1, file2)` on a Unix pair, or sup
 
 `message, err := receiver.Receive(buffer, maxFiles)` accepts a limit from 0 through 253. On success, close every `message.Files` entry, including when `Truncated` is set. Received files are atomically close-on-exec and share file offsets and status flags with the originals. They may outlive either socket. Socket closure discards queued rights after the last reference to that endpoint closes.
 
-On ancillary truncation, excess rights, or decoding failure, the package closes all received rights and returns no files. Ancillary truncation and excess rights match `EMSGSIZE`; `Message` still describes the consumed payload. The control buffer includes credential space, so the explicit file limit can reject rights even without Linux setting `ControlTruncated`. There is no retry for a consumed message. Unknown control types are ignored; timestamps, security labels, explicit credential sending, pidfd ancillary messages, and arbitrary control-message injection are outside this initial API.
+On ancillary truncation, excess rights, or decoding failure, the package closes all received rights and returns no files. Ancillary truncation and excess rights match `EMSGSIZE`; `Message` still describes the consumed payload. The control buffer includes credential space, so the explicit file limit can reject rights even without Linux setting `ControlTruncated`. There is no retry for a consumed message. Unknown control types are ignored; timestamps, security labels, explicit credential sending, process-wide pidfd ancillary messages, and arbitrary control-message injection are outside this initial API.
 
 `EnablePassCredentials()` requests kernel-validated per-message credentials on Unix sockets. Inspect `Message.Credentials`, which is nil when absent. `DisablePassCredentials()` clears the request. `PeerCredentials` reports the connection-time credentials recorded for a pair. Neither observation is a complete authorization policy; account for namespaces, credential changes, and file capability implications in the application.
+
+## Identify the sending thread
+
+On Linux 7.4, `receiver.PeerThread()` identifies the OS thread that created
+a Unix pair. Another thread can send over the same endpoint. To capture that
+sender, call `receiver.EnablePassThread()` before sending and use
+`message, sender, err := receiver.ReceiveThread(buffer, maxFiles)`.
+Check the error first. Close every received file and each non-nil thread
+independently. A thread reference never counts against `maxFiles`.
+If pidfd allocation fails while rights are truncated or exceed `maxFiles`,
+`errors.Is` matches both the allocation error and `EMSGSIZE`.
+
+The reference normally identifies the sending thread. A native peer with
+`CAP_SYS_ADMIN` in the user namespace that owns its PID namespace can supply
+another PID through `SCM_CREDENTIALS`. Linux then uses that PID for the
+[thread reference](https://github.com/torvalds/linux/blob/v7.4/net/core/scm.c#L162-L173).
+Do not rely on the reference alone to authorize the sender.
+
+`tid, tgid, err := sender.IDs()` looks up the live thread and process in the
+caller's PID namespace. The thread can exit before lookup. A nil sender means
+no thread control was delivered. `DisablePassThread` stops delivery. Ordinary
+`Receive` discards any thread reference and can report control truncation.
 
 ## Use Netlink transport
 

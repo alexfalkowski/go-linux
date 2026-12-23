@@ -81,7 +81,8 @@ func (options FileOptions) addFileRequest(id NotificationID, flags uint32) (noti
 // target's descriptor table. The target owns that descriptor.
 //
 // The source is borrowed and stays caller-owned. Both descriptors share file
-// offsets and status flags. AddFile can block while the target installs the
+// offsets and status flags. Linux 7.4 also accepts path-only (O_PATH) files.
+// AddFile can block while the target installs the
 // file. Closing the listener does not cancel the operation. Invalid source
 // or options match os.ErrInvalid, while a closed source matches os.ErrClosed.
 // Kernel errors preserve errno, including ENOENT for a stale ID and ESRCH

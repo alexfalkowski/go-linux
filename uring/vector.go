@@ -118,7 +118,7 @@ func (q *Queue) prepareFixedVector(fileSlot, bufferSlot int, buffers [][]byte, o
 	}
 
 	fixed := q.buffers[bufferSlot]
-	if fixed == nil {
+	if fixed == nil || fixed.data == nil {
 		return submission{}, os.ErrInvalid
 	}
 

@@ -41,6 +41,25 @@ Mutations need applicable `CAP_NET_ADMIN` and kernel support in the connection's
 
 `AddLink` creates a `route.Dummy` or `route.Bridge` with exclusive-create semantics and kernel defaults. The corresponding driver must be available and requesting it can trigger module autoloading. List links to obtain the assigned index. `ChangeLink(index, route.LinkChange{Flags: route.Up, Change: route.Up})` brings an interface up. `Change: route.Up` with zero Flags brings it down. Name and nonzero MTU optionally rename the link or set its MTU. Only the documented mutable flag mask is accepted, and Flags must be a subset of Change. Zero Name and MTU leave those properties untouched. A multi-property change can partially apply before a kernel error. `DeleteLink(index)` asks Linux to remove that interface, subject to device restrictions.
 
+### Inspect multicast membership and hardware pacing
+
+On Linux 7.4, `conn.LinkMulticasts()` lists link-layer multicast addresses,
+reference counts and flags. `group.Flags & route.GlobalMembership != 0`
+identifies a global subscription. This flag belongs to the AF_PACKET
+multicast dump and does not select an IP address scope.
+
+`route.ParseLinkMulticast` also decodes replies obtained through the base
+Netlink package. If the dump targeted another network namespace, the interface
+index belongs to that namespace. Inspect `group.Attributes` for
+`IFA_TARGET_NETNSID`. The address and attribute data borrow the input message.
+
+Use `conn.SetPacingOffload(index, route.PacingEnabled)` or
+`route.PacingDisabled` with network administration privileges. Enabling
+offload requires device support. Read `conn.Links()` again and inspect
+`mode, present, err := link.PacingOffload()`. A missing attribute leaves the
+state unknown. A successful ACK alone cannot detect an older kernel ignoring
+a new attribute.
+
 ### Connect a workload to a bridge
 
 Use `AddVethWithPeerIn` to create `host0` in the connection's network namespace and `eth0` directly in the workload's namespace. The target is a live network `*namespace.Handle`, such as one opened from a child process's `/proc/<pid>/ns/net`. The request borrows the handle and requires network administration privileges in both namespaces. [Namespace usage guide](namespace.md).

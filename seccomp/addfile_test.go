@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"testing"
 
+	"github.com/alexfalkowski/go-linux/v7/file"
 	"github.com/alexfalkowski/go-linux/v7/internal/test"
 	"github.com/alexfalkowski/go-linux/v7/seccomp"
 	"github.com/stretchr/testify/require"
@@ -170,4 +171,27 @@ func TestAddFileRejectsClosedListener(t *testing.T) {
 	descriptor, err := listener.AddFile(0, source, seccomp.FileOptions{})
 	require.ErrorIs(t, err, os.ErrClosed)
 	require.Equal(t, -1, descriptor)
+}
+
+func TestRestartableListenerTransfersPathOnlyFile(t *testing.T) {
+	test.RequireLinux74(t)
+	if !test.NotificationProcess(t) {
+		return
+	}
+	listener, target := test.StartRestartableFileTarget(t)
+	dir := test.OpenFile(t, t.TempDir())
+	source, err := file.Open(dir, ".", file.OpenOptions{Flags: file.Path})
+	require.NoError(t, err)
+	test.Cleanup(t, source)
+	target.Call(t)
+	request, err := listener.Receive()
+	require.NoError(t, err)
+	descriptor, err := listener.AddFileAndRespond(request.ID, source, seccomp.FileOptions{})
+	require.NoError(t, err)
+	result := target.Result(t)
+	require.EqualValues(t, descriptor, result.Value)
+	require.True(t, result.PathOnly)
+	require.True(t, result.CloseOnExec)
+	_, err = source.Stat()
+	require.NoError(t, err)
 }

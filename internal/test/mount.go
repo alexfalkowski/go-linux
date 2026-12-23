@@ -28,20 +28,35 @@ func RequireFchrootKernel(t *testing.T) {
 
 	options, err := testenv.FromEnvironment()
 	require.NoError(t, err)
-	if options.Profile != "namespaces" || options.Kernel != testenv.ObserveHostKernel {
+	if options.Profile != "namespaces" {
 		return
 	}
 
+	requireKernelMinor(t, options, 3)
+}
+
+// RequireLinux74 allows older managed hosts to omit Linux 7.4 operations.
+func RequireLinux74(t *testing.T) {
+	t.Helper()
+	options, err := testenv.FromEnvironment()
+	require.NoError(t, err)
+	requireKernelMinor(t, options, 4)
+}
+
+func requireKernelMinor(t *testing.T, options testenv.Options, minimum int) {
+	t.Helper()
+	if options.Kernel != testenv.ObserveHostKernel {
+		return
+	}
 	var uname unix.Utsname
 	require.NoError(t, unix.Uname(&uname))
 	release := unix.ByteSliceToString(uname.Release[:])
 	var major, minor int
-	_, err = fmt.Sscanf(release, "%d.%d", &major, &minor)
+	_, err := fmt.Sscanf(release, "%d.%d", &major, &minor)
 	require.NoError(t, err, "read major and minor versions from Linux %s", release)
 
-	beforeFchroot := major < 7 || (major == 7 && minor < 3)
-	if beforeFchroot {
-		t.Skipf("fchroot requires Linux 7.3 or later, running %s", release)
+	if major < 7 || (major == 7 && minor < minimum) {
+		t.Skipf("requires Linux 7.%d or later, running %s", minimum, release)
 	}
 }
 
@@ -245,4 +260,21 @@ func QueueMountDiagnostics(t *testing.T, fd, count int) {
 	for index := range count {
 		require.ErrorIs(t, unix.FsconfigSetFlag(fd, fmt.Sprintf("unknown%d", index)), unix.EINVAL)
 	}
+}
+
+// PinMountNamespace binds a younger mount namespace over an ordinary file
+// in the isolated fixture. Binding the fixture's own namespace would loop.
+func PinMountNamespace(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(path, []byte("underlying"), 0o600))
+	var pin *os.File
+	acquire := func() {
+		require.NoError(t, namespace.Unshare(namespace.Mount))
+		pin = OpenFile(t, "/proc/thread-self/ns/mnt")
+	}
+	LockedThread(t, acquire)
+	require.NotNil(t, pin)
+	source := fmt.Sprintf("/proc/self/fd/%d", pin.Fd())
+	require.NoError(t, unix.Mount(source, path, "", unix.MS_BIND, ""))
+	t.Cleanup(func() { require.NoError(t, unix.Unmount(path, unix.MNT_DETACH)) })
 }

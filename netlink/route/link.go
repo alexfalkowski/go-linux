@@ -358,3 +358,52 @@ func parseLinkKind(data []byte) (string, error) {
 	}
 	return "", nil
 }
+
+// Linux 7.4 include/uapi/linux/if_link.h.
+const iflaPacingOffload = 70
+
+// PacingMode controls hardware packet pacing for the interface.
+type PacingMode uint32
+
+// PacingDisabled leaves pacing to software.
+const PacingDisabled PacingMode = 0
+
+// PacingEnabled requests hardware pacing on a capable device.
+const PacingEnabled PacingMode = 1
+
+// PacingOffload reports the link's IFLA_PACING_OFFLOAD mode and its presence.
+// A missing attribute leaves the mode unknown. Invalid encodings match netlink.ErrMalformed.
+func (l Link) PacingOffload() (PacingMode, bool, error) {
+	var mode PacingMode
+	var found bool
+	for _, attr := range l.Attributes {
+		if attr.ID() != iflaPacingOffload {
+			continue
+		}
+		if found || attr.Type != iflaPacingOffload {
+			return 0, false, netlink.ErrMalformed
+		}
+		value, err := attr.Uint32()
+		if err != nil {
+			return 0, false, err
+		}
+		mode = PacingMode(value)
+		found = true
+	}
+	return mode, found, nil
+}
+
+// SetPacingOffload sets hardware packet pacing on one link using RTM_SETLINK.
+// Linux 7.4 rejects enablement on unsupported devices with EOPNOTSUPP.
+// Older kernels can ignore unknown attributes. Read Links to confirm the mode.
+func (c *Conn) SetPacingOffload(index int, mode PacingMode) error {
+	if !validIndex(index) || mode > PacingEnabled {
+		return os.ErrInvalid
+	}
+	attrs := []netlink.Attribute{scalar(iflaPacingOffload, uint32(mode))}
+	data, err := appendAttributes(indexedLinkHeader(index), attrs)
+	if err != nil {
+		return err
+	}
+	return c.execute(unix.RTM_SETLINK, 0, data)
+}

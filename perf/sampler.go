@@ -73,11 +73,19 @@ func (config SamplingConfig) attributes() (unix.PerfEventAttr, error) {
 // descriptor for polling, the error matches os.ErrNoDeadline. OpenSampler
 // releases any acquired resources on failure.
 func OpenSampler(target Target, config SamplingConfig) (*Sampler, error) {
+	return openSampler(target, config, nil)
+}
+
+func openSampler(target Target, config SamplingConfig, registers *RegisterConfig) (*Sampler, error) {
 	pid, cpu, err := target.coordinates()
 	if err != nil {
 		return nil, os.NewSyscallError("perf_event_open", err)
 	}
 
+	fields := config.Fields
+	if registers != nil {
+		config.Fields &^= registerFields
+	}
 	attr, err := config.attributes()
 	if err != nil {
 		return nil, os.NewSyscallError("perf_event_open", err)
@@ -92,11 +100,21 @@ func OpenSampler(target Target, config SamplingConfig) (*Sampler, error) {
 		return nil, os.NewSyscallError("perf_event_open", os.ErrInvalid)
 	}
 
-	fd, err := openEvent(attr, pid, cpu, -1, unix.PERF_ATTR_SIZE_VER3)
+	var fd int
+	if registers == nil {
+		fd, err = openEvent(attr, pid, cpu, -1, unix.PERF_ATTR_SIZE_VER3)
+	} else {
+		attr.Sample_type = uint64(fields)
+		fd, err = registers.open(attr, pid, cpu)
+	}
 	if err != nil {
 		return nil, err
 	}
 
+	return newSampler(fd, pages, fields)
+}
+
+func newSampler(fd, pages int, fields SampleFields) (*Sampler, error) {
 	file, err := openSamplerFile(fd)
 	if err != nil {
 		return nil, err
@@ -107,7 +125,7 @@ func OpenSampler(target Target, config SamplingConfig) (*Sampler, error) {
 		return nil, errors.Join(err, file.Close())
 	}
 
-	return &Sampler{file: file, ring: ring, fd: fd, fields: config.Fields}, nil
+	return &Sampler{file: file, ring: ring, fd: fd, fields: fields}, nil
 }
 
 // Sampler owns a disabled or enabled sampling event and its record ring. Its

@@ -100,10 +100,17 @@ func RunNotificationTarget(t *testing.T) {
 		require.NoError(t, err)
 		result.CloseOnExec = flags&unix.FD_CLOEXEC != 0
 
+		status, err := unix.FcntlInt(uintptr(descriptor), unix.F_GETFL, 0)
+		require.NoError(t, err)
+		result.PathOnly = status&unix.O_PATH != 0
 		var data [3]byte
 		count, err := unix.Read(descriptor, data[:])
-		require.NoError(t, err)
-		result.FileContent = string(data[:count])
+		if result.PathOnly {
+			require.ErrorIs(t, err, unix.EBADF)
+		} else {
+			require.NoError(t, err)
+			result.FileContent = string(data[:count])
+		}
 		require.NoError(t, unix.Close(descriptor))
 	}
 	require.NoError(t, json.NewEncoder(os.Stdout).Encode(result))
@@ -133,14 +140,14 @@ func StartNotificationReceive(t *testing.T, listener *seccomp.Listener) <-chan R
 // before the caller invokes Receive, so target exit removes the last user.
 func StartNotificationTarget(t *testing.T) (*seccomp.Listener, NotificationTarget) {
 	t.Helper()
-	return startNotificationTarget(t, notificationTarget, ProcessGroupSyscall)
+	return startNotificationTarget(t, notificationTarget, ProcessGroupSyscall, 0)
 }
 
 // StartNotificationFileTarget starts a bounded target that uses the file
 // descriptor returned by an intercepted dup call.
 func StartNotificationFileTarget(t *testing.T) (*seccomp.Listener, NotificationTarget) {
 	t.Helper()
-	return startNotificationTarget(t, notificationFileTarget, DupSyscall)
+	return startNotificationTarget(t, notificationFileTarget, DupSyscall, 0)
 }
 
 // NotificationTarget holds the bounded child and its one-call fixture pipes.
@@ -177,6 +184,8 @@ type NotificationResult struct {
 	Errno unix.Errno `json:"errno"`
 	// ThreadID is the target's independently observed Linux calling TID.
 	ThreadID int `json:"thread_id"`
+	// PathOnly reports O_PATH on the injected descriptor.
+	PathOnly bool `json:"path_only,omitempty"`
 	// CloseOnExec is the target's observed descriptor flag after dup.
 	CloseOnExec bool `json:"close_on_exec,omitempty"`
 }
@@ -238,7 +247,13 @@ func pauseAtSyscall(t *testing.T, number uint32, operation func() error) func() 
 	}
 }
 
-func startNotificationTarget(t *testing.T, marker string, number uint32) (*seccomp.Listener, NotificationTarget) {
+// StartRestartableFileTarget selects pre-receipt restart for an intercepted dup.
+func StartRestartableFileTarget(t *testing.T) (*seccomp.Listener, NotificationTarget) {
+	t.Helper()
+	return startNotificationTarget(t, notificationFileTarget, DupSyscall, seccomp.RestartBeforeReceive)
+}
+
+func startNotificationTarget(t *testing.T, marker string, number uint32, flags seccomp.LoadFlags) (*seccomp.Listener, NotificationTarget) {
 	t.Helper()
 	require.Equal(t, "seccomp-isolated", os.Args[len(os.Args)-1])
 	_, command := Command(t, "TestNotificationTarget", "--", marker)
@@ -251,7 +266,7 @@ func startNotificationTarget(t *testing.T, marker string, number uint32) (*secco
 		output   *os.File
 	)
 	threadID := LockedThread(t, func() {
-		owner, err := filter.Listen(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges})
+		owner, err := filter.Listen(seccomp.Options{Flags: flags, Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges})
 		require.NoError(t, err)
 		listener = owner
 		Cleanup(t, listener)

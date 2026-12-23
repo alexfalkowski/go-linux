@@ -8,7 +8,12 @@ See the [usage guide](../../landlock.md) for the public workflow and [verificati
 
 Handled filesystem and network masks and IPC scopes express separate kernel mechanisms. An explicit set of named rights preserves an application's chosen policy across upgrades. The builder validates Go input and passes the full request to Linux. Linux rejects unknown native restrictions before allocating a ruleset. Callers can query the ABI when they need to discover the running kernel independently of construction.
 
-The maintained x/sys bindings supply syscall numbers, constants, the ruleset structure, and the path rule binding. Creation passes the three fields supported by this API. The local port-rule binding represents the UAPI's two uint64 fields. [Linux 7.3 UAPI](https://github.com/torvalds/linux/blob/v7.3/include/uapi/linux/landlock.h) · [Kernel syscall implementation](https://github.com/torvalds/linux/blob/v7.3/security/landlock/syscalls.c).
+The maintained x/sys bindings supply syscall numbers, constants, the ruleset structure, and the path rule binding. New retains the three-field prefix. NewWithPermissions keeps existing Config literals valid and appends the ABI 12 permissions word after the three quiet masks. Namespace and capability rules reuse the typed masks of their owning packages. Validation rejects unknown members because Linux can silently ignore them. The local port-rule binding represents the UAPI's two uint64 fields. [Linux 7.4 UAPI](https://github.com/torvalds/linux/blob/v7.4/include/uapi/linux/landlock.h) · [Kernel syscall implementation](https://github.com/torvalds/linux/blob/v7.4/security/landlock/syscalls.c).
+
+The quiet-rule methods set only the audit mask in an ABI 12 permission
+rule. Separate calls make it explicit which members get access and which
+denials are quiet. Linux combines the rules within a layer. Existing allow
+calls leave the audit mask empty.
 
 ## Separate a builder from applied domains
 

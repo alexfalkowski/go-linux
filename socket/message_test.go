@@ -126,6 +126,47 @@ func TestReceiveReleasesPartialRightsWhenDescriptorSlotsRunOut(t *testing.T) {
 	require.Equal(t, "shared", string(test.ReadAt(t, message.Files[0], 0, 6)))
 }
 
+func TestThreadDeliveryFailurePreservesRightsErrors(t *testing.T) {
+	test.RequireLinux74(t)
+	if !test.LimitProcess(t) {
+		return
+	}
+	test.RecordChildCoverage(t)
+	sender, receiver := test.MessagePair(t, socket.Datagram)
+	require.NoError(t, receiver.EnablePassThread())
+	file := test.TempFile(t, 0)
+	_, err := sender.Send([]byte("two"), nil, file, file)
+	require.NoError(t, err)
+	_, err = sender.Send([]byte("one"), nil, file)
+	require.NoError(t, err)
+	_, err = sender.Send([]byte("last"), nil, file)
+	require.NoError(t, err)
+	release := test.ExhaustDescriptors(t)
+	release() // One right fits, leaving no slot for the thread pidfd.
+
+	var payload [4]byte
+	message, thread, err := receiver.ReceiveThread(payload[:], 2)
+	require.ErrorIs(t, err, test.ErrTooManyOpenFiles)
+	require.ErrorIs(t, err, test.ErrMessageTooLarge)
+	require.NotZero(t, message.Flags&socket.ControlTruncated)
+	require.Nil(t, message.Files)
+	require.Nil(t, thread)
+
+	message, thread, err = receiver.ReceiveThread(payload[:], 0)
+	require.ErrorIs(t, err, test.ErrTooManyOpenFiles)
+	require.ErrorIs(t, err, test.ErrMessageTooLarge)
+	require.Zero(t, message.Flags&socket.ControlTruncated, "the right fits in the control buffer but exceeds maxFiles")
+	require.Nil(t, message.Files)
+	require.Nil(t, thread)
+
+	require.NoError(t, receiver.DisablePassThread())
+	message, err = receiver.Receive(payload[:], 1)
+	require.NoError(t, err, "both errors must release the only descriptor slot")
+	require.Len(t, message.Files, 1)
+	test.Cleanup(t, message.Files[0])
+	require.Equal(t, "last", string(payload[:message.N]))
+}
+
 func TestClosingReceiverReleasesQueuedFileReferences(t *testing.T) {
 	a, b := test.MessagePair(t, socket.Datagram)
 	reader, writer := test.Pipe(t)
@@ -277,4 +318,75 @@ func TestReceivedRightsAreAtomicallyClosedOnExecAndShareOffsets(t *testing.T) {
 	offset, err := message.Files[1].Seek(0, 1)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), offset, "SCM_RIGHTS shares the open file description")
+}
+
+func TestThreadReferencesAndRightsHaveIndependentOwners(t *testing.T) {
+	test.RequireLinux74(t)
+	tid := test.LockThread()
+	sender, receiver := test.MessagePair(t, socket.Datagram)
+	peer, err := receiver.PeerThread()
+	require.NoError(t, err)
+	test.Cleanup(t, peer)
+	peerID, process, err := peer.IDs()
+	require.NoError(t, err)
+	require.Equal(t, tid, peerID)
+	require.Equal(t, os.Getpid(), process)
+
+	require.NoError(t, receiver.EnablePassThread())
+	require.NoError(t, receiver.EnablePassCredentials())
+	source := test.TempFile(t, 1)
+	sent := make(chan test.ReadResult[int], 1)
+	done := make(chan struct{})
+	defer close(done)
+	sendFromThread := func() {
+		id := test.LockThread()
+		_, sendErr := sender.Send([]byte("a"), nil, source)
+		sent <- test.ReadResult[int]{Value: id, Err: sendErr}
+		<-done
+	}
+	go sendFromThread()
+	result := test.Receive(t, sent)
+	require.NoError(t, result.Err)
+	require.NotEqual(t, peerID, result.Value)
+	message, thread, err := receiver.ReceiveThread(make([]byte, 1), 1)
+	require.NoError(t, err)
+	require.NotNil(t, thread)
+	test.Cleanup(t, thread)
+	require.Len(t, message.Files, 1)
+	test.Cleanup(t, message.Files[0])
+	require.NotNil(t, message.Credentials)
+	require.NoError(t, peer.Close())
+	senderID, _, err := thread.IDs()
+	require.NoError(t, err)
+	require.Equal(t, result.Value, senderID)
+	require.NoError(t, thread.Close())
+	_, _, err = thread.IDs()
+	require.ErrorIs(t, err, os.ErrClosed)
+	test.WriteAt(t, message.Files[0], 0, "x")
+}
+
+func TestThreadControlCleanup(t *testing.T) {
+	test.RequireLinux74(t)
+	sender, receiver := test.MessagePair(t, socket.Datagram)
+	require.NoError(t, receiver.EnablePassThread())
+	source := test.TempFile(t, 1)
+	before := test.DescriptorCount(t)
+	_, err := sender.Send([]byte("a"), nil)
+	require.NoError(t, err)
+	_, err = receiver.Receive(nil, 0)
+	require.NoError(t, err)
+	require.Equal(t, before, test.DescriptorCount(t), "ordinary Receive releases the thread pidfd")
+	_, err = sender.Send([]byte("b"), nil, source)
+	require.NoError(t, err)
+	message, thread, err := receiver.ReceiveThread(nil, 0)
+	require.ErrorIs(t, err, test.ErrMessageTooLarge)
+	require.Nil(t, message.Files)
+	require.Nil(t, thread)
+	require.Equal(t, before, test.DescriptorCount(t))
+	require.NoError(t, receiver.DisablePassThread())
+	_, err = sender.Send([]byte("c"), nil)
+	require.NoError(t, err)
+	_, thread, err = receiver.ReceiveThread(nil, 0)
+	require.NoError(t, err)
+	require.Nil(t, thread)
 }

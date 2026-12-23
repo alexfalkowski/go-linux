@@ -202,3 +202,20 @@ func TestDirectoryReadRulesEnforceSelectedHierarchy(t *testing.T) {
 		require.ErrorIs(t, err, test.ErrPermissionDenied)
 	})
 }
+
+func TestNetworkLayerPreservesAllowedRename(t *testing.T) {
+	test.LandlockAvailable(t, 12)
+	if !test.LandlockProcess(t) {
+		return
+	}
+	test.LockThread()
+	source, destination := test.LandlockFiles(t)
+	fs := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.Refer})
+	require.NoError(t, fs.AddPath(filepath.Dir(source), landlock.Refer))
+	require.NoError(t, fs.AddPath(filepath.Dir(destination), landlock.Refer))
+	network := test.LandlockRuleset(t, landlock.Config{HandledNet: landlock.BindTCP})
+	options := landlock.Options{Synchronization: landlock.CallingThread, Privileges: landlock.SetNoNewPrivileges}
+	require.NoError(t, fs.Restrict(options))
+	require.NoError(t, network.Restrict(options))
+	require.NoError(t, os.Rename(source, destination))
+}

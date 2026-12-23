@@ -110,6 +110,12 @@ verify-landlock-vm: export accelerator := $(or $(value accelerator),tcg)
 verify-landlock-vm:
 	@scripts/ci/verify-vm landlock "$$GO_LINUX_TEST_ARCH" "$$accelerator"
 
+# Verify Linux 7.4 operations in a pinned guest (arch required, optional suite=socket, seccomp, mount, route, uring, perf or keyring).
+verify-linux74-vm: export accelerator := $(or $(value accelerator),tcg)
+verify-linux74-vm: export suite := $(or $(value suite),linux74)
+verify-linux74-vm:
+	@scripts/ci/verify-vm "$$suite" "$$GO_LINUX_TEST_ARCH" "$$accelerator"
+
 # Verify Taskstats exit accounting and subscription cleanup on the pinned stable kernel (arch required, accelerator=tcg or kvm).
 verify-taskstats-vm: export accelerator := $(or $(value accelerator),tcg)
 verify-taskstats-vm:

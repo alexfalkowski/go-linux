@@ -48,7 +48,7 @@ func (filter *Filter) Listen(options Options) (*Listener, error) {
 	if filter == nil || !filter.notifies {
 		return nil, os.NewSyscallError("seccomp listen", os.ErrInvalid)
 	}
-	if options.Synchronization != CallingThread || !options.validPolicy() {
+	if options.Synchronization != CallingThread || !options.validPolicy(LogNonAllow|RestartBeforeReceive) {
 		return nil, os.NewSyscallError("seccomp listen", os.ErrInvalid)
 	}
 

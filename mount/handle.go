@@ -60,6 +60,10 @@ type CloneFlags uint32
 // Recursive includes child mounts in Clone (AT_RECURSIVE).
 const Recursive CloneFlags = unix.AT_RECURSIVE
 
+// DropMountNamespaces omits submounts pinning mount namespaces from a
+// recursive clone (Linux 7.4 OPEN_TREE_DROP_MNTNS_MOUNTS). Requires Recursive.
+const DropMountNamespaces CloneFlags = 1 << 2
+
 // UnmountFlags selects unmount behavior. Zero requires the mount to be unused.
 // Unknown bits match os.ErrInvalid before a syscall.
 type UnmountFlags uint8
@@ -92,9 +96,10 @@ func Unmount(path string, flags UnmountFlags) error {
 // follow open_tree defaults; this is not a confined path-resolution API.
 // Closing dir after success leaves the handle valid. Errors wrap os.PathError.
 func Clone(dir *os.File, path string, flags CloneFlags) (*Handle, error) {
-	unknownFlags := flags & ^Recursive != 0
+	unknownFlags := flags & ^(Recursive|DropMountNamespaces) != 0
+	missingRecursive := flags&DropMountNamespaces != 0 && flags&Recursive == 0
 	missingDirectory := path == "" && dir == nil
-	if unknownFlags || missingDirectory {
+	if unknownFlags || missingRecursive || missingDirectory {
 		return nil, &os.PathError{Op: "open_tree", Path: path, Err: os.ErrInvalid}
 	}
 

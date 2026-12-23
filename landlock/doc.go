@@ -2,7 +2,7 @@
 
 // Package landlock builds Linux access rulesets and explicitly applies them to
 // the calling thread or all threads of the calling process. See
-// https://docs.kernel.org/7.0/userspace-api/landlock.html.
+// https://docs.kernel.org/7.4/userspace-api/landlock.html.
 //
 // New and the Add methods do not restrict the caller. Restrict is irreversible:
 // subsequent layers can only constrain the caller further. Close releases the
@@ -21,7 +21,8 @@
 // access can prevent the program from making progress.
 //
 // Handled rights are denied unless rules allow them. Unhandled rights remain
-// unaffected, except that cross-directory Refer is denied even when unhandled.
+// unaffected, except that a layer handling any filesystem right also denies
+// cross-directory Refer unless explicitly allowed.
 // Already-open files, unhandled metadata operations, and network operations
 // outside the selected rights are not a complete sandbox. Requested rights are
 // passed to Linux unchanged. Invalid policy choices match os.ErrInvalid.

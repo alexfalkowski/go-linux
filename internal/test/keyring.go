@@ -85,7 +85,23 @@ func RequireKeyLinkRestricted(t *testing.T, err error) {
 	require.ErrorIs(t, err, unix.EPERM)
 }
 
-// NativeSessionRing observes the session ring installed on the calling thread.
+// NativeKernelRing checks the named Linux 7.4 keyring independently of the
+// public selectors. Kernel configuration and search permission vary by host.
+func NativeKernelRing(t *testing.T, name string) (keyring.RingID, error) {
+	t.Helper()
+	selectors := map[string]int{".bpf": -9, ".dm-verity": -10, ".fs-verity": -11}
+	selector, ok := selectors[name]
+	require.True(t, ok)
+	id, err := unix.KeyctlGetKeyringID(selector, false)
+	if err != nil {
+		require.True(t, errors.Is(err, unix.ENOKEY) || errors.Is(err, unix.EACCES), "lookup of %s: %v", name, err)
+		return 0, err
+	}
+	require.Positive(t, id)
+	return keyring.RingID(id), nil //nolint:gosec // Linux key_serial_t is signed 32-bit.
+}
+
+// NativeSessionRing observes the calling thread's session lookup.
 func NativeSessionRing(t *testing.T) keyring.RingID {
 	t.Helper()
 	id, err := unix.KeyctlGetKeyringID(unix.KEY_SPEC_SESSION_KEYRING, false)

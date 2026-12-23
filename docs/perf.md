@@ -104,6 +104,23 @@ from the configuration are zero. Sample and throttle times use the kernel's
 `CLOCK_MONOTONIC` in nanoseconds without the caller's time-namespace offset.
 Keep these values separate from wall time and Go's I/O deadline clock.
 
+### Sample SIMD registers
+
+Use `perf.OpenRegisterSampler` with `SampleUserRegisters`,
+`SampleInterruptRegisters`, or both in `SamplingConfig.Fields`. For example,
+to request interrupt-context XMM registers on a compatible x86 PMU, include
+`perf.SampleInterruptRegisters` and supply
+`perf.RegisterConfig{InterruptVectors: 0xffff, VectorWords: 2}`.
+For predicate registers, select the corresponding predicate mask and
+`PredicateWords`. Widths count 64-bit words per selected register.
+
+For each sample call `user, interrupt, err := record.Registers(config.Fields)`.
+Each block with a nonzero ABI contains native-endian bytes in ascending
+register order backed by the record. Zero ABI indicates an unavailable or
+unselected context. Saved records use the same `DecodeRecord` layout with
+no scalar-register mask. Linux 7.4 requires hardware support for these fields.
+The open preserves kernel rejections without retrying a shorter layout.
+
 When the ring fills, Linux discards incoming records and can report the loss
 in a later `RecordLost` after space becomes available. Losses at shutdown
 may never reach the reader. `RecordLostSamples` represents PMU-reported sample
