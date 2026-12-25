@@ -72,11 +72,23 @@ Use keyed `file.Metadata` literals in tests or adapters. Positional literals wri
 
 ## Filesystem capacity
 
-Call `file.StatFS(dir)` to read space and inode counts for the filesystem containing an open directory. You can also use a regular file or a `file.Path` handle. The operation borrows the handle and leaves its offset unchanged.
+Call `file.StatFS(dir)` to read space and inode counts and mount flags for the filesystem containing an open directory. You can also use a regular file or a `file.Path` handle. The operation borrows the handle and leaves its offset unchanged.
+
+```go
+stats, err := file.StatFS(dir)
+if err != nil {
+    return err
+}
+fmt.Println("Read-only mount", stats.IsReadOnly())
+```
+
+`stats.IsReadOnly()` tests `file.FilesystemReadOnly` (`ST_RDONLY`) in `stats.Flags`. It reports the mount state observed by the same `fstatfs` call. Opening a file with `file.ReadOnly` selects the handle's access mode independently. A writable mount can still deny a write. The `file.FilesystemFlags` mask retains unknown bits.
+
+If you construct `file.FilesystemStats` in tests or adapters, use keyed literals. Older positional literals need updating for the added `Flags` field. Include the reported flags when comparing whole results.
 
 `Blocks` is total capacity in data blocks. `FreeBlocks` includes free blocks reserved for privileged users, and `AvailableBlocks` reports the free blocks available to unprivileged users. Multiply a block count by `FragmentSize` to get bytes after checking that the size is positive and that the product fits. `BlockSize` is the optimal I/O transfer size in bytes. `Inodes` and `FreeInodes` are counts supplied by the filesystem. The reported values can change before a subsequent write. [Executable example](../file/example_test.go) · [Linux statfs(2)](https://man7.org/linux/man-pages/man2/statfs.2.html)
 
-For selected mount points, open `/proc` with `procfs.Open`, call `Self` on the view, and enumerate the process's mounts with `Mounts`. Open each selected path in the same mount namespace and request `file.MaskMountID` on that handle. Skip the sample if Linux omits the bit or reports a different ID. Read capacity from the same handle and close it before moving to the next mount. Mount IDs can be reused, and the identity and capacity calls observe different instants. See the [selected-mount capacity example](../file/example_test.go) and its [tmpfs scenario](../file/filesystem_test.go).
+For selected mount points, open `/proc` with `procfs.Open`, call `Self` on the view, and enumerate the process's mounts with [`Mounts`](procfs.md#inspect-descriptors-mappings-and-mounts). The list can be incomplete if a record is malformed. Open each selected path in the same mount namespace and request `file.MaskMountID` on that handle. Skip the sample if Linux omits the bit or reports a different ID. Read capacity from the same handle and close it before moving to the next mount. Mount IDs can be reused, and the identity and capacity calls observe different instants. See the [selected-mount capacity example](../file/example_test.go) and its [tmpfs scenario](../file/filesystem_test.go).
 
 ## File integrity with fs-verity
 

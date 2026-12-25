@@ -21,6 +21,9 @@ const ReservedAllocationMode = unix.FALLOC_FL_NO_HIDE_STALE
 // ExtendedStatxMask requests all statx direct-I/O, subvolume, and atomic-write fields.
 const ExtendedStatxMask = unix.STATX_DIOALIGN | unix.STATX_DIO_READ_ALIGN | unix.STATX_SUBVOL | unix.STATX_WRITE_ATOMIC
 
+// StatReadOnly is the native statfs read-only mount flag.
+const StatReadOnly = unix.ST_RDONLY
+
 // DataSyncFlag is the native data-integrity synchronization status flag.
 const DataSyncFlag = unix.O_DSYNC
 

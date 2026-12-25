@@ -209,9 +209,10 @@ func TestMountsReturnIndependentOptionMaps(t *testing.T) {
 	require.Equal(t, "continue", after[0].SuperOptions["errors"])
 }
 
-func TestMalformedMountsDiscardEarlierRecords(t *testing.T) {
+func TestMountsSkipMalformedRecords(t *testing.T) {
 	for name, line := range map[string]string{
 		"truncated": "29 17 8:3", "missing separator": "29 17 8:3 / / rw ext4 source rw",
+		"missing options": "29 17 8:3 / / - ext4 source rw", "zero ID": "0 17 8:3 / / rw - ext4 source rw",
 		"invalid ID": "bad 17 8:3 / / rw - ext4 source rw", "negative ID": "-1 17 8:3 / / rw - ext4 source rw",
 		"invalid parent": "29 bad 8:3 / / rw - ext4 source rw", "negative parent": "29 -1 8:3 / / rw - ext4 source rw",
 		"invalid device": "29 17 bad / / rw - ext4 source rw", "invalid minor": "29 17 8:no / / rw - ext4 source rw",
@@ -222,8 +223,71 @@ func TestMalformedMountsDiscardEarlierRecords(t *testing.T) {
 			process := test.ProcProcess(t, root)
 
 			mounts, err := process.Mounts()
-			require.ErrorIs(t, err, procfs.ErrParse)
-			require.Nil(t, mounts)
+			require.NoError(t, err)
+			require.Len(t, mounts, 1)
+			require.Equal(t, "/root dir", mounts[0].Root)
 		})
 	}
+}
+
+func TestMountsKeepValidRecordsInFileOrder(t *testing.T) {
+	contents := test.ProcMountInfo + strings.Repeat("x", 1024*1024) + "\n" +
+		"12 0 0:14 /a\\134040 /line\\012break\\777 ro,key=a=b - tmpfs - rw,tag=\\040"
+	root := test.ProcRoot(t, map[string]string{"42/mountinfo": contents})
+	process := test.ProcProcess(t, root)
+
+	mounts, err := process.Mounts()
+	require.NoError(t, err)
+	require.Len(t, mounts, 2)
+	require.Equal(t, 29, mounts[0].ID, "the first valid mount stays first")
+	require.Equal(t, procfs.MountInfo{
+		ID: 12, ParentID: 0, Device: procfs.Device{Minor: 14}, Root: "/a\\040", MountPoint: "/line\nbreak\\777",
+		Filesystem: "tmpfs", Source: "-",
+		Options: map[string]string{"ro": "", "key": "a=b"}, SuperOptions: map[string]string{"rw": "", "tag": "\\040"},
+	}, mounts[1])
+}
+
+func TestMountsPreserveSpacesInSuperOptions(t *testing.T) {
+	const line = "29 17 0:14 / /mnt rw - 9p remote rw,aname=shared folder,access=client\n"
+	root := test.ProcRoot(t, map[string]string{"42/mountinfo": line})
+	process := test.ProcProcess(t, root)
+
+	mounts, err := process.Mounts()
+	require.NoError(t, err)
+	require.Len(t, mounts, 1)
+	require.Equal(t, map[string]string{"rw": "", "aname": "shared folder", "access": "client"}, mounts[0].SuperOptions)
+}
+
+func TestMountsKeepAnEmptySource(t *testing.T) {
+	const line = "29 17 0:14 / /mnt rw - tmpfs  rw,size=1024k\n"
+	root := test.ProcRoot(t, map[string]string{"42/mountinfo": line})
+	process := test.ProcProcess(t, root)
+
+	mounts, err := process.Mounts()
+	require.NoError(t, err)
+	require.Len(t, mounts, 1)
+	require.Empty(t, mounts[0].Source)
+	require.Equal(t, map[string]string{"rw": "", "size": "1024k"}, mounts[0].SuperOptions)
+}
+
+func TestMountsReturnEmptyWhenNoRecordIsValid(t *testing.T) {
+	const contents = "bad\n29 17 8:3 / / rw -  source rw\n30 17 8:4 / / rw - ext4 source \n"
+	root := test.ProcRoot(t, map[string]string{"42/mountinfo": contents})
+	process := test.ProcProcess(t, root)
+
+	mounts, err := process.Mounts()
+	require.NoError(t, err)
+	require.Empty(t, mounts)
+}
+
+func TestMountsPreserveReadErrors(t *testing.T) {
+	root := test.ProcRoot(t, nil)
+	path := filepath.Join(root, "42/mountinfo")
+	require.NoError(t, os.Mkdir(path, 0o700))
+	process := test.ProcProcess(t, root)
+
+	mounts, err := process.Mounts()
+	require.ErrorIs(t, err, test.ErrIsDirectory)
+	require.Nil(t, mounts)
+	test.PathError(t, err, "read", path)
 }

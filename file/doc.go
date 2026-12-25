@@ -7,7 +7,7 @@
 // and synchronous opening. Link publishes an unnamed temporary file.
 // Stat and StatAt query statx validity masks, birth time, attributes, mount and
 // subvolume identity, direct-I/O alignment, and atomic-write limits.
-// StatFS queries space and inode counts for the containing filesystem.
+// StatFS queries space and inode counts and the mount's read-only state.
 // EnableVerity protects file contents with fs-verity, and MeasureVerity reads
 // the digest that Linux enforces for a protected file.
 // WriteAtomicAt writes a direct-I/O record with torn-write protection. Rename
