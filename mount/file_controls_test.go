@@ -34,6 +34,7 @@ func TestStatFSDistinguishesReservedBlocksOnExt4(t *testing.T) {
 		FragmentSize:    native.Frsize,
 		Inodes:          native.Files,
 		FreeInodes:      native.Ffree,
+		Flags:           file.FilesystemFlags(native.Flags),
 	}, stats)
 }
 

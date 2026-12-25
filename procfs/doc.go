@@ -10,11 +10,11 @@
 // and PID reuse can affect every call. Neither a view nor several successful
 // reads establish a stable process identity or an atomic snapshot.
 //
-// Filesystem errors retain errno through errors.Is and errors.As. Malformed
-// selected records match ErrParse; results are discarded on error. Unknown
-// output flag bits survive inspection. Roots are trusted input, not confinement
-// boundaries: symlinks are followed and an alternate mount may describe another
-// PID namespace. The package never mutates procfs.
+// Filesystem errors retain errno through errors.Is and errors.As. Errors
+// discard all results. Malformed selected records match ErrParse except
+// when [Process.Mounts] skips them. Unknown output flag bits survive
+// inspection. Roots must be trusted. Symlinks are followed and an alternate
+// mount may describe another PID namespace. The package never mutates procfs.
 //
 // See the Linux [proc filesystem] documentation for the underlying interfaces.
 //

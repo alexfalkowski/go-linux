@@ -82,8 +82,9 @@ func TestSuccessfulAndFailedReadsReleaseTemporaryDescriptors(t *testing.T) {
 		_, err = process.Maps()
 		require.ErrorIs(t, err, procfs.ErrParse)
 
-		_, err = process.Mounts()
-		require.ErrorIs(t, err, procfs.ErrParse)
+		mounts, err := process.Mounts()
+		require.NoError(t, err)
+		require.Empty(t, mounts)
 
 		_, err = fs.Memory()
 		require.ErrorIs(t, err, procfs.ErrParse)

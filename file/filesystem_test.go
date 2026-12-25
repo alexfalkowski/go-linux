@@ -27,10 +27,29 @@ func TestStatFSReadsCapacityFromAPathHandle(t *testing.T) {
 	require.Equal(t, native.Blocks, stats.Blocks)
 	require.Equal(t, native.Bsize, stats.BlockSize)
 	require.Equal(t, native.Frsize, stats.FragmentSize)
+	require.Equal(t, file.FilesystemFlags(native.Flags), stats.Flags)
+	require.False(t, stats.IsReadOnly(), "the temporary directory is on a writable mount")
 
 	info, err := handle.Stat()
 	require.NoError(t, err)
 	require.True(t, info.IsDir())
+}
+
+func TestStatFSReportsTheMountReadOnlyFlag(t *testing.T) {
+	dir := test.OpenFile(t, "/sys")
+	native := test.FilesystemStat(t, dir.Name())
+
+	stats, err := file.StatFS(dir)
+	require.NoError(t, err)
+	require.Equal(t, native.Flags&test.StatReadOnly != 0, stats.IsReadOnly())
+}
+
+func TestFilesystemStatsRecognizeReadOnlyAmongOtherFlags(t *testing.T) {
+	stats := file.FilesystemStats{Flags: 1 << 62}
+	require.False(t, stats.IsReadOnly(), "an unknown flag alone does not mark the mount read-only")
+
+	stats.Flags |= file.FilesystemReadOnly
+	require.True(t, stats.IsReadOnly(), "other flags do not hide the read-only bit")
 }
 
 func TestStatFSPreservesTheOffsetOfAnUnlinkedFile(t *testing.T) {

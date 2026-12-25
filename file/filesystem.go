@@ -10,8 +10,8 @@ import (
 
 // StatFS reads statistics for the mounted filesystem containing f using
 // [fstatfs(2)]. A regular file, directory, or Path handle can identify it.
-// The counts describe the filesystem at the time of the call and can change
-// before a later allocation.
+// The counts and flags describe the mount at the time of the call and can
+// change before a later allocation.
 //
 // The file remains caller-owned and its offset is preserved. A nil or zero
 // file matches os.ErrInvalid and a closed file matches os.ErrClosed. Errors
@@ -40,12 +40,13 @@ func StatFS(f *os.File) (FilesystemStats, error) {
 		FragmentSize:    stat.Frsize,
 		Inodes:          stat.Files,
 		FreeInodes:      stat.Ffree,
+		Flags:           FilesystemFlags(stat.Flags),
 	}, nil
 }
 
-// FilesystemStats holds the space and inode counts reported by Linux. The
-// filesystem determines which counts it supplies. Block counts use
-// FragmentSize as their unit.
+// FilesystemStats holds the space and inode counts and mount state reported
+// by Linux. The filesystem determines which counts it supplies. Block counts
+// use FragmentSize as their unit.
 type FilesystemStats struct {
 	// Blocks is the total number of data blocks.
 	Blocks uint64
@@ -61,4 +62,18 @@ type FilesystemStats struct {
 	Inodes uint64
 	// FreeInodes is the free inode count reported by the filesystem.
 	FreeInodes uint64
+	// Flags holds the mount flags reported by Linux, including unknown bits.
+	Flags FilesystemFlags
 }
+
+// IsReadOnly reports whether the mount was read-only at the time of StatFS.
+// A false result does not guarantee permission to write.
+func (s FilesystemStats) IsReadOnly() bool {
+	return s.Flags&FilesystemReadOnly != 0
+}
+
+// FilesystemFlags is the fstatfs mount flag mask.
+type FilesystemFlags int64
+
+// FilesystemReadOnly indicates a read-only mount (ST_RDONLY).
+const FilesystemReadOnly FilesystemFlags = unix.ST_RDONLY

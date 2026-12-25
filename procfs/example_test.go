@@ -45,6 +45,26 @@ func ExampleProcess_Stat() {
 	// Output: true true
 }
 
+func ExampleProcess_Mounts() {
+	fs, err := procfs.Open("/proc")
+	if err != nil {
+		panic(err)
+	}
+	process, err := fs.Self()
+	if err != nil {
+		panic(err)
+	}
+
+	mounts, err := process.Mounts()
+	if err != nil {
+		panic(err)
+	}
+
+	fmt.Println(len(mounts) > 0)
+
+	// Output: true
+}
+
 func ExampleFS_Memory() {
 	fs, err := procfs.Open("/proc")
 	if err != nil {

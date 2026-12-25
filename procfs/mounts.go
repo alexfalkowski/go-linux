@@ -2,7 +2,15 @@
 
 package procfs
 
-import "strings"
+import (
+	"bytes"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+var mountEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
 // MountInfo describes the selected mountinfo fields. Propagation/other optional
 // fields and mountstats are deliberately outside this initial API.
@@ -27,11 +35,14 @@ type MountInfo struct {
 	Device Device
 }
 
-// Mounts reads [proc_pid_mountinfo(5)] in file order using the upstream full-file
-// reader, avoiding its older 1-MiB-capped process method. Linux's \040, \011,
-// \012 and \134 pathname escapes are decoded once. Unknown escape sequences
-// and all option names/values are retained. Each call returns independent maps;
-// mount IDs and paths can become stale immediately.
+// Mounts reads [proc_pid_mountinfo(5)] in file order, skipping malformed
+// records. A successful result can be incomplete or empty. Open and read
+// errors return no mounts and preserve the filesystem error.
+//
+// The source can be empty or a literal dash. Linux's \040, \011, \012 and \134
+// pathname escapes are decoded once. Unknown escapes and option values
+// are retained. Each call returns independent maps. Mount IDs and paths
+// can become stale immediately.
 //
 // [proc_pid_mountinfo(5)]: https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html
 func (p *Process) Mounts() ([]MountInfo, error) {
@@ -40,30 +51,69 @@ func (p *Process) Mounts() ([]MountInfo, error) {
 		return nil, err
 	}
 
-	native, err := p.fs.fs.GetProcMounts(p.PID())
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, readError(path, err)
+		return nil, err
 	}
 
-	mounts := make([]MountInfo, 0, len(native))
-	for _, mount := range native {
-		device, err := parseDevice(path, mount.MajorMinorVer, 10)
-		if err != nil {
-			return nil, err
+	mounts := make([]MountInfo, 0)
+	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
+		mount, ok := parseMount(path, string(line))
+		if ok {
+			mounts = append(mounts, mount)
 		}
-
-		if mount.MountID <= 0 || mount.ParentID < 0 {
-			return nil, parseError(path)
-		}
-
-		mounts = append(mounts, MountInfo{
-			ID: mount.MountID, ParentID: mount.ParentID, Device: device,
-			Root: mountEscapes.Replace(mount.Root), MountPoint: mountEscapes.Replace(mount.MountPoint),
-			Filesystem: mount.FSType, Source: mountEscapes.Replace(mount.Source),
-			Options: mount.Options, SuperOptions: mount.SuperOptions,
-		})
 	}
 	return mounts, nil
 }
 
-var mountEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+func parseMount(path, line string) (MountInfo, bool) {
+	fields, suffix, ok := mountFields(line)
+	if !ok {
+		return MountInfo{}, false
+	}
+
+	id, err := strconv.Atoi(fields[0])
+	if err != nil || id <= 0 {
+		return MountInfo{}, false
+	}
+
+	parent, err := strconv.Atoi(fields[1])
+	if err != nil || parent < 0 {
+		return MountInfo{}, false
+	}
+
+	device, err := parseDevice(path, fields[2], 10)
+	if err != nil {
+		return MountInfo{}, false
+	}
+
+	return MountInfo{
+		ID: id, ParentID: parent, Device: device,
+		Root: mountEscapes.Replace(fields[3]), MountPoint: mountEscapes.Replace(fields[4]),
+		Filesystem: suffix[0], Source: mountEscapes.Replace(suffix[1]),
+		Options: mountOptions(fields[5]), SuperOptions: mountOptions(suffix[2]),
+	}, true
+}
+
+func mountFields(line string) ([]string, []string, bool) {
+	// A source of "-" can repeat the separator in the suffix.
+	before, after, _ := strings.Cut(line, " - ")
+
+	// Keep optional fields after the six required fields together.
+	fields := strings.SplitN(before, " ", 7)
+	validFields := len(fields) >= 6 && !slices.Contains(fields, "")
+
+	// Filesystems such as 9p can include spaces in superblock option values.
+	suffix := strings.SplitN(after, " ", 3)
+	validSuffix := len(suffix) == 3 && suffix[0] != "" && suffix[2] != ""
+	return fields, suffix, validFields && validSuffix
+}
+
+func mountOptions(text string) map[string]string {
+	options := make(map[string]string)
+	for option := range strings.SplitSeq(text, ",") {
+		name, value, _ := strings.Cut(option, "=")
+		options[name] = value
+	}
+	return options
+}

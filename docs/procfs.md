@@ -41,7 +41,21 @@ Use `fs.Process(pid)` for a positive Linux PID or `fs.Self()` to resolve the sel
 
 `process.Maps()` returns [memory mappings](https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html) in file order, including address ranges, file offsets, device/inode identifiers, typed permissions, and names. Addresses belong to the inspected process and are not dereferenceable pointers. Names retain internal/trailing whitespace, bracketed labels, and the ` (deleted)` suffix. Linux's textual `\012` for newline remains escaped because it is ambiguous with a literal backslash sequence. Empty maps are valid. Invalid records, scanner limits, and read failures discard the accumulated result; an individual record is limited to 1 MiB.
 
-`process.Mounts()` returns selected [mountinfo](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html) fields in file order. Linux's pathname escapes are decoded once, device components are typed, and all option names/values remain available. Bare options map to an empty string. This uses the upstream full-file reader, so the entire mountinfo file may exceed 1 MiB, although upstream's per-line scanner limit still applies. Propagation/other optional fields and mountstats are omitted from this initial API. Mount identifiers can be reused and paths are relative to the inspected process's root.
+`process.Mounts()` returns valid [mountinfo](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html) records in file order. It accepts an empty source or a literal `-`, preserves spaces in superblock option values, and skips malformed lines. Open or read failures return no mounts and preserve the filesystem error.
+
+**Behavior change.** Earlier versions returned `procfs.ErrParse` and discarded all mounts on a malformed record. A successful read can now return a partial list, or an empty list if every record was malformed. If you need a particular mount, check that it appears in the result.
+
+```go
+mounts, err := process.Mounts()
+if err != nil {
+    return err
+}
+for _, mount := range mounts {
+    fmt.Println(mount.ID, mount.MountPoint, mount.Source)
+}
+```
+
+`Mounts` reads files larger than 1 MiB and decodes Linux pathname escapes once in `Root`, `MountPoint`, and `Source`. Device components are typed. Option values retain their original escapes and bare options map to an empty string. The result omits optional fields such as propagation tags and excludes mountstats. Mount identifiers can be reused and paths are relative to the inspected process's root.
 
 ## Read system CPU and memory information
 
@@ -53,10 +67,10 @@ The upstream stat, meminfo, and fdinfo readers inspect at most the first 1 MiB o
 
 ## Errors and changing processes
 
-Filesystem failures preserve errno through `errors.Is` and `errors.As`. Package validation matches `os.ErrInvalid`; detected malformed/incomplete selected data matches `procfs.ErrParse` inside a path error. Dependency parse errors and panics become that local error without exposing file contents or upstream error types. Operations return no partial result on error. This does not classify permission denials, process disappearance, or unavailable files as generic unsupported features.
+Filesystem failures preserve errno through `errors.Is` and `errors.As`. Package validation matches `os.ErrInvalid`. Except for records skipped by `Mounts`, detected malformed or incomplete selected data matches `procfs.ErrParse` inside a path error. Dependency parse errors and panics become that local error without exposing file contents or upstream error types. Operations return no partial result on error. This does not classify permission denials, process disappearance, or unavailable files as generic unsupported features.
 
 Every operation reads afresh. A view cannot pin process identity: after exit and PID reuse it can describe a replacement process. Mapping changes, descriptor reuse, permission changes, and mount changes can race with reads, including within one multi-file operation. Several successful reads never establish an atomic snapshot. Use [pidfd](pidfd.md) for stable process operations; it does not make these path-based reads atomic.
 
-Command lines, environments, smaps accounting, arbitrary proc entries, mutation, descriptor duplication, and polling are omitted. Fixture content should be synthetic rather than copied from a host, since names, paths, arguments, and statistics can disclose host information. The [design note](agents/accepted-design/procfs.md) explains the dependency boundary and local parsing exception.
+Command lines, environments, smaps accounting, arbitrary proc entries, mutation, descriptor duplication, and polling are omitted. Fixture content should be synthetic rather than copied from a host, since names, paths, arguments, and statistics can disclose host information. The [design note](agents/accepted-design/procfs.md) explains the dependency boundary and local parsing exceptions.
 
 Run `make specs package=procfs profile=rootless required=true` for the fixture, live read-only, concurrency, cleanup, and example coverage. No namespace or host mutation is required. The permission test requires an ordinary user without DAC override; UID 0 skips it in optional runs and fails required coverage. [Verification](verification.md) owns commands, runner requirements, and environment evidence.
