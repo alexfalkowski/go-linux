@@ -6,10 +6,14 @@ standard streams and the master to exchange terminal data with the child.
 
 ## Attach a child
 
-Call `master, slave, err := pty.Open()`. On success, both files are
-read-write, blocking, and close-on-exec. Close each independently. After
-starting a child, close the parent's copy of the slave so the master can
-observe hangup when the child's last slave descriptor closes.
+Use `master, slave, err := pty.OpenWithSize(pty.Size{Rows: 24, Columns: 80})`
+to set the window size before starting a child. If sizing fails, the call
+closes both files. Use `pty.Open()` to keep the default size.
+
+On success, both files are read-write, blocking, and close-on-exec.
+Close each independently. After starting a child, close the parent's copy
+of the slave so the master can observe hangup when the child's last slave
+descriptor closes.
 
 Assign `slave` to an `exec.Cmd`'s `Stdin`, `Stdout`, and `Stderr` for
 combined terminal I/O. To also make it the child's controlling terminal,

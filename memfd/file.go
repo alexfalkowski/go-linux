@@ -90,6 +90,22 @@ func New(name string, options Options) (*File, error) {
 	return &File{file: os.NewFile(uintptr(fd), name)}, nil
 }
 
+// NewWithSize creates a file with [New] and sets its length in bytes with
+// [File.Truncate]. The file offset remains zero. The caller closes the file.
+// On failure NewWithSize closes any acquired file and returns nil.
+func NewWithSize(name string, size int64, options Options) (*File, error) {
+	file, err := New(name, options)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := file.Truncate(size); err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
 // File owns a memory-backed file with ordinary file I/O and Linux sealing.
 // Methods are safe for concurrent use under os.File's guarantees. Do not copy
 // a File after first use. Sequences of operations are not transactions.

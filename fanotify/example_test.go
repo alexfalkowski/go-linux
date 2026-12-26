@@ -18,23 +18,20 @@ import (
 //
 //	closed after writing: 5 bytes
 func ExampleGroup() {
-	group, err := fanotify.New(fanotify.Notification)
-	if err != nil {
-		panic(err)
-	}
-	defer group.Close()
-
-	if err := group.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
-
 	directory, err := os.MkdirTemp("", "fanotify-example-")
 	if err != nil {
 		panic(err)
 	}
 	defer os.RemoveAll(directory)
 
-	if err := group.AddMark(directory, fanotify.CloseWrite|fanotify.EventOnChild, fanotify.OnlyDir); err != nil {
+	mask := fanotify.CloseWrite | fanotify.EventOnChild
+	group, err := fanotify.NewWithMark(fanotify.Notification, directory, mask, fanotify.OnlyDir)
+	if err != nil {
+		panic(err)
+	}
+	defer group.Close()
+
+	if err := group.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		panic(err)
 	}
 

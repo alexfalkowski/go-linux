@@ -26,6 +26,12 @@ indices belong to a set. Supervisor and worker processes can share the ID
 within a private IPC namespace. The supervisor explicitly removes the
 persistent kernel set and Linux wakes blocked operations with `EIDRM`.
 
+[NewSemaphoreSetWithValues](../../../sysvipc/semaphore.go) keeps creation,
+indexed initialization and failure cleanup on one OS thread in the same
+IPC namespace. It uses the bounded indexed controls described below.
+Callers coordinate access while a keyed set is being initialized. Only a
+newly created set is removed on setup failure.
+
 Use one native call per batch. The kernel owns operation order, all-or-none
 application, contention, and undo state shared by Linux tasks. The timeout
 is relative and monotonic, and each operation can independently request immediate
