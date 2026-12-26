@@ -45,7 +45,7 @@ func TestWriteAtomicAtOverwritesXFSRecordAtExplicitOffset(t *testing.T) {
 	}
 
 	dir := test.OpenFile(t, path)
-	segment, err := file.Open(dir, "segment", file.OpenOptions{
+	segment, err := file.OpenAt(dir, "segment", file.OpenOptions{
 		Flags: file.Direct | file.DataSync | file.ReadWrite | file.Append | file.Create,
 		Perm:  0o600,
 	})
@@ -96,7 +96,7 @@ func TestDirectIOOnXFS(t *testing.T) {
 	}
 
 	dir := test.OpenFile(t, path)
-	segment, err := file.Open(dir, "segment", file.OpenOptions{
+	segment, err := file.OpenAt(dir, "segment", file.OpenOptions{
 		Flags: file.Direct | file.ReadWrite | file.Create,
 		Perm:  0o600,
 	})

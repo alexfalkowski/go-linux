@@ -10,7 +10,7 @@ The [usage guide](../../file.md) owns operations and caller examples; [verificat
 
 ## Preserve the requested kernel operation
 
-Open passes names unchanged. Cleaning a path in userspace can change symlink/parent traversal or trailing-slash semantics; retrying without a restriction could violate the caller's security policy. Cached lookup failure remains observable for the same reason. Rename uses one renameat2 operation instead of racy existence checks or multi-step exchange emulation. Open supplies lookup restrictions. StatAt, Link, and Rename use ordinary path resolution.
+OpenAt passes names unchanged. Cleaning a path in userspace can change symlink/parent traversal or trailing-slash semantics; retrying without a restriction could violate the caller's security policy. Cached lookup failure remains observable for the same reason. Rename uses one renameat2 operation instead of racy existence checks or multi-step exchange emulation. OpenAt supplies lookup restrictions. StatAt, Link, and Rename use ordinary path resolution.
 
 Borrowed descriptors are pinned for the syscall rather than duplicated and retained. Nested lifetime references permit Rename to use the same anchor twice without introducing lock-order synchronization. This protects identity against concurrent close but does not interrupt blocking filesystem work. See [the private borrowing boundary](../../../file/control.go).
 

@@ -180,7 +180,7 @@ func TestRestartableListenerTransfersPathOnlyFile(t *testing.T) {
 	}
 	listener, target := test.StartRestartableFileTarget(t)
 	dir := test.OpenFile(t, t.TempDir())
-	source, err := file.Open(dir, ".", file.OpenOptions{Flags: file.Path})
+	source, err := file.OpenAt(dir, ".", file.OpenOptions{Flags: file.Path})
 	require.NoError(t, err)
 	test.Cleanup(t, source)
 	target.Call(t)

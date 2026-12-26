@@ -195,7 +195,7 @@ func TestStatTranslatesBlockDeviceMetadata(t *testing.T) {
 	path := test.BlockDevice(t)
 	dir := test.OpenFile(t, filepath.Dir(path))
 	// O_PATH obtains an inode reference without opening the device for data I/O.
-	device, err := file.Open(dir, filepath.Base(path), file.OpenOptions{Flags: file.Path | file.NoFollow})
+	device, err := file.OpenAt(dir, filepath.Base(path), file.OpenOptions{Flags: file.Path | file.NoFollow})
 	require.NoError(t, err)
 	test.Cleanup(t, device)
 	want := test.FileStatx(t, device, uint32(file.MaskType))

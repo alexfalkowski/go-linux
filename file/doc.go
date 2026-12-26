@@ -3,8 +3,9 @@
 // Package file provides bounded Linux file extensions while reusing os.File
 // for ownership and ordinary I/O. Prefer os and os.Root for ordinary operations.
 //
-// Open exposes openat2 resolution restrictions and unnamed temporary, direct-I/O,
-// and synchronous opening. Link publishes an unnamed temporary file.
+// Open accepts typed Linux flags for ordinary paths. OpenAt adds a directory
+// anchor and openat2 resolution restrictions. Both support unnamed temporary
+// files, direct I/O, and synchronous writes. Link publishes an unnamed file.
 // Stat and StatAt query statx validity masks, birth time, attributes, mount and
 // subvolume identity, direct-I/O alignment, and atomic-write limits.
 // StatFS queries space and inode counts and the mount's read-only state.
@@ -28,7 +29,7 @@
 // or context cancellation is promised. Sequences are not transactions.
 // Errors preserve errno identity through os.PathError or os.LinkError.
 //
-// Only Open enforces resolution restrictions, and only for that lookup.
+// Only OpenAt enforces resolution restrictions, and only for that lookup.
 // StatAt, Link, and Rename use ordinary Linux path resolution and do not confine
 // paths beneath their directory arguments. An open file does not freeze its
 // contents, metadata, or directory entries.

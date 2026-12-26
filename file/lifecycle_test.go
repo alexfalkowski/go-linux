@@ -61,7 +61,7 @@ func TestUnavailableAnchorsRejectEveryOperation(t *testing.T) {
 		{name: "closed", dir: closed, wantErr: os.ErrClosed},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			opened, err := file.Open(scenario.dir, ".", file.OpenOptions{})
+			opened, err := file.OpenAt(scenario.dir, ".", file.OpenOptions{})
 			require.ErrorIs(t, err, scenario.wantErr)
 			require.Nil(t, opened)
 
@@ -78,7 +78,7 @@ func TestUnavailableAnchorsRejectEveryOperation(t *testing.T) {
 func TestRegularFilesCannotAnchorChildOperations(t *testing.T) {
 	live := test.OpenFile(t, t.TempDir())
 	regular := test.TempFile(t, 0)
-	opened, err := file.Open(regular, "child", file.OpenOptions{})
+	opened, err := file.OpenAt(regular, "child", file.OpenOptions{})
 	require.ErrorIs(t, err, test.ErrNotDirectory)
 	require.Nil(t, opened)
 
@@ -91,7 +91,7 @@ func TestRegularFilesCannotAnchorChildOperations(t *testing.T) {
 func TestOpenedDescriptorsAreCloseOnExec(t *testing.T) {
 	dir := test.OpenFile(t, t.TempDir())
 	before := test.Descriptors(t)
-	opened, err := file.Open(dir, ".", file.OpenOptions{Flags: file.Path | file.Directory})
+	opened, err := file.OpenAt(dir, ".", file.OpenOptions{Flags: file.Path | file.Directory})
 	require.NoError(t, err)
 	test.Cleanup(t, opened)
 	test.CloseOnExec(t, test.NewDescriptor(t, before))
@@ -103,12 +103,12 @@ func TestSuccessfulAndFailedOpensReleaseDescriptors(t *testing.T) {
 	before := test.Descriptors(t)
 
 	for range 25 {
-		opened, err := file.Open(dir, ".", file.OpenOptions{})
+		opened, err := file.OpenAt(dir, ".", file.OpenOptions{})
 		require.NoError(t, err)
 
 		require.NoError(t, opened.Close())
 
-		opened, err = file.Open(dir, "absent", file.OpenOptions{Resolve: file.Beneath})
+		opened, err = file.OpenAt(dir, "absent", file.OpenOptions{Resolve: file.Beneath})
 		require.ErrorIs(t, err, test.ErrNotExist)
 		require.Nil(t, opened)
 	}
@@ -126,7 +126,7 @@ func TestConcurrentAnchorCloseCannotLeakOrRetargetOperations(t *testing.T) {
 		rename := make(chan error, 1)
 		go func() {
 			<-start
-			opened, err := file.Open(dir, ".", file.OpenOptions{Flags: file.Path})
+			opened, err := file.OpenAt(dir, ".", file.OpenOptions{Flags: file.Path})
 			if err != nil {
 				results <- err
 				return
@@ -164,9 +164,9 @@ func TestConcurrentAnchorCloseCannotLeakOrRetargetOperations(t *testing.T) {
 	require.Equal(t, before, test.Descriptors(t))
 }
 
-func TestOpenExhaustionLeavesBorrowedAnchorUsable(t *testing.T) {
+func TestOpenAtExhaustionLeavesBorrowedAnchorUsable(t *testing.T) {
 	if os.Args[len(os.Args)-1] != "file-limit" {
-		ctx, command := test.Command(t, "TestOpenExhaustionLeavesBorrowedAnchorUsable", "-test.v", "--", "file-limit")
+		ctx, command := test.Command(t, "TestOpenAtExhaustionLeavesBorrowedAnchorUsable", "-test.v", "--", "file-limit")
 		output, err := command.CombinedOutput()
 		require.NoError(t, ctx.Err())
 		require.NoError(t, err, "descriptor-limit subprocess: %s", output)
@@ -176,7 +176,7 @@ func TestOpenExhaustionLeavesBorrowedAnchorUsable(t *testing.T) {
 
 	dir := test.OpenFile(t, t.TempDir())
 	freeSlot := test.ExhaustDescriptors(t)
-	opened, err := file.Open(dir, ".", file.OpenOptions{})
+	opened, err := file.OpenAt(dir, ".", file.OpenOptions{})
 	require.ErrorIs(t, err, test.ErrTooManyOpenFiles)
 	require.Nil(t, opened)
 
@@ -184,7 +184,7 @@ func TestOpenExhaustionLeavesBorrowedAnchorUsable(t *testing.T) {
 	require.NoError(t, err, "failed open must not consume its borrowed directory")
 
 	freeSlot()
-	opened, err = file.Open(dir, ".", file.OpenOptions{})
+	opened, err = file.OpenAt(dir, ".", file.OpenOptions{})
 	require.NoError(t, err)
 
 	require.NoError(t, opened.Close())

@@ -6,7 +6,15 @@
 
 Use it for controlled path lookup, extended metadata inspection, atomic file replacement or exchange, and preallocating log segments. [GNU mv's exchange mode](https://www.gnu.org/software/coreutils/manual/coreutils.html#mv-invocation) demonstrates swapping two existing entries atomically on supporting filesystems.
 
+## Open a file by path
+
+Use `file.Open(name, flags, perm)` like `os.OpenFile` with typed Linux flags. For example, `file.Open("events.log", file.Create|file.WriteOnly|file.Append|file.DataSync, 0o600)` opens a log in the current working directory and requests data synchronization on each write. Absolute paths start at the filesystem root. Close the returned `*os.File` after use.
+
+Zero flags open read-only. `Create` and `TempFile` use `perm` before umask and filesystem policy. Other opens ignore it. Use `file.OpenAt` when you need a fixed directory anchor or lookup restrictions.
+
 ## Restricted opening
+
+To migrate directory-relative calls, replace `file.Open(dir, name, options)` with `file.OpenAt(dir, name, options)`. The arguments and return values are unchanged.
 
 Open an anchor with `os.Open`, then borrow it for one restricted lookup:
 
@@ -17,7 +25,7 @@ if err != nil {
 }
 defer dir.Close()
 
-config, err := file.Open(dir, "config.json", file.OpenOptions{
+config, err := file.OpenAt(dir, "config.json", file.OpenOptions{
     Resolve: file.Beneath | file.NoSymlinks | file.NoXDev,
 })
 if err != nil {
@@ -36,7 +44,7 @@ Names pass to Linux unchanged. Trailing slashes, empty names, symlink expansion,
 
 ## Unnamed temporary files
 
-Stage a manifest or backup in its destination filesystem before exposing a name. Open a writable unnamed file with `file.Open(dir, ".", file.OpenOptions{Flags: file.TempFile | file.WriteOnly, Perm: 0o600, Resolve: file.Beneath})`. For `TempFile`, the path names the directory in which to allocate the inode. Use either `WriteOnly` or `ReadWrite` and supply the intended permissions.
+Stage a manifest or backup in its destination filesystem before exposing a name. Open a writable unnamed file with `file.OpenAt(dir, ".", file.OpenOptions{Flags: file.TempFile | file.WriteOnly, Perm: 0o600, Resolve: file.Beneath})`. For `TempFile`, the path names the directory in which to allocate the inode. Use either `WriteOnly` or `ReadWrite` and supply the intended permissions.
 
 Write through the returned file, then call `file.Link(draft, dir, "manifest")` to create the destination entry for that inode. The link fails with EEXIST if the name already exists. The destination uses ordinary path resolution on the same mount as the source. Linux checks the open-time credentials of the source or `CAP_DAC_READ_SEARCH`, along with destination permissions and hard-link policy. A linked entry survives closing the file. Closing the last reference to an unpublished inode discards it; add `Exclusive` to create a scratch file that cannot be published. If crash durability matters, synchronize the file and the containing directory at the appropriate steps. [Executable publication example](../file/example_test.go) · [Linux 7.0 link implementation](https://github.com/torvalds/linux/blob/v7.0/fs/namei.c)
 
@@ -66,7 +74,7 @@ For backup traversal, request `MaskSubvolumeID` and use `SubvolumeID` to identif
 
 For [protected direct writes](#torn-write-protection), request `MaskAtomicWrite`. A returned bit validates the minimum and maximum write sizes in bytes, the optimized maximum size, and the maximum number of I/O vectors for one write. A valid zero minimum means the file does not support atomic writes. When atomic writes are supported, a zero optimized maximum means the ordinary maximum is the optimized limit. Check `AttributesMask&file.AtomicWrite` before interpreting the separate `Attributes&file.AtomicWrite` capability bit.
 
-`StatAt` uses ordinary Linux resolution and permits escapes, intermediate symlinks, and mount crossings. For a constrained lookup, call `Open` with the required restrictions and then `Stat` on its result. Metadata fields can reflect different instants during concurrent mutation; neither one query nor multiple queries promise an atomic snapshot.
+`StatAt` uses ordinary Linux resolution and permits escapes, intermediate symlinks, and mount crossings. For a constrained lookup, call `OpenAt` with the required restrictions and then `Stat` on its result. Metadata fields can reflect different instants during concurrent mutation; neither one query nor multiple queries promise an atomic snapshot.
 
 Use keyed `file.Metadata` literals in tests or adapters. Positional literals written before the extended fields were added require conversion to keyed literals.
 
@@ -271,6 +279,6 @@ Statx accepts the named field masks above, including individual basic bits. `Clo
 
 Every input is borrowed for one call and stays caller-owned on success and failure. Descriptor references are pinned internally against concurrent Close; operations either use the original open description or fail with `os.ErrClosed`. File status flags and offsets are preserved. Separate calls are safe concurrently, while logical sequences require caller coordination. No context or syscall-deadline API is promised.
 
-Options rejected by Go validation match `os.ErrInvalid` before file access. Nil files match `os.ErrInvalid`, and closed files match `os.ErrClosed`. Kernel failures such as EEXIST, ELOOP, EXDEV, EAGAIN, EACCES, and ENOTDIR retain identity through `errors.Is`. `Link`, `Rename`, and `Clone` use `*os.LinkError`. Other operations use `*os.PathError`. A failed `Open` returns nil with nothing for the caller to clean up.
+Options rejected by Go validation match `os.ErrInvalid` before file access. Nil files match `os.ErrInvalid`, and closed files match `os.ErrClosed`. Kernel failures such as EEXIST, ELOOP, EXDEV, EAGAIN, EACCES, and ENOTDIR retain identity through `errors.Is`. `Link`, `Rename`, and `Clone` use `*os.LinkError`. Other operations use `*os.PathError`. A failed `Open` or `OpenAt` returns nil with nothing for the caller to clean up.
 
 Run `make specs package=file` for the real-kernel race and coverage suite. The [file verification guide](verification.md#file-verification) describes temporary filesystem prerequisites and the isolated metadata scenario. The [mount verification guide](verification.md#mount-verification) covers the fs-verity scenarios. The [design note](agents/accepted-design/file.md) explains API tradeoffs.

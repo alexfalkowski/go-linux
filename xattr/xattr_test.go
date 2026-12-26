@@ -87,7 +87,7 @@ func TestSetModesPreserveAtomicExistenceConditions(t *testing.T) {
 func TestPathOnlyFilesRejectAttributeOperations(t *testing.T) {
 	opened := test.TempFile(t, 0)
 	dir := test.OpenFile(t, filepath.Dir(opened.Name()))
-	pathOnly, err := file.Open(dir, filepath.Base(opened.Name()), file.OpenOptions{Flags: file.Path})
+	pathOnly, err := file.OpenAt(dir, filepath.Base(opened.Name()), file.OpenOptions{Flags: file.Path})
 	require.NoError(t, err)
 	test.Cleanup(t, pathOnly)
 
@@ -186,7 +186,7 @@ func TestSymlinkOperationsSelectTheLinkOrItsTarget(t *testing.T) {
 		})
 	}
 
-	link, err := file.Open(dir, "link", file.OpenOptions{Flags: file.Path | file.NoFollow})
+	link, err := file.OpenAt(dir, "link", file.OpenOptions{Flags: file.Path | file.NoFollow})
 	require.NoError(t, err)
 	test.Cleanup(t, link)
 
@@ -433,7 +433,7 @@ func TestPathOnlyDirectoryAnchorsNonemptyLookups(t *testing.T) {
 	dir := test.OpenFile(t, root)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "data"), nil, 0o600))
 
-	anchor, err := file.Open(dir, ".", file.OpenOptions{Flags: file.Path | file.Directory})
+	anchor, err := file.OpenAt(dir, ".", file.OpenOptions{Flags: file.Path | file.Directory})
 	require.NoError(t, err)
 	test.Cleanup(t, anchor)
 	require.NoError(t, xattr.SetAt(anchor, "data", "user.anchor", []byte("anchored"), xattr.Create, xattr.PathOptions{}))

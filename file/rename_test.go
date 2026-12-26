@@ -134,7 +134,7 @@ func TestDirectoryAnchorsSurviveTheirOwnRename(t *testing.T) {
 
 	require.NoError(t, file.Rename(dir, "source", dir, "destination", file.NoReplace))
 
-	opened, err := file.Open(dir, "destination", file.OpenOptions{Resolve: file.Beneath})
+	opened, err := file.OpenAt(dir, "destination", file.OpenOptions{Resolve: file.Beneath})
 	require.NoError(t, err)
 	test.Cleanup(t, opened)
 	require.Equal(t, "original inode", string(test.ReadAt(t, opened, 0, 14)))

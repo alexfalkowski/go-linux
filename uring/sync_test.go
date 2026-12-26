@@ -46,7 +46,7 @@ func TestSyncReportsKernelErrorForPathOnlyFile(t *testing.T) {
 	queue := test.IOUringQueue(t, 1, testenv.OrdinaryIO)
 	f := test.TempFile(t, 0)
 	dir := test.OpenFile(t, filepath.Dir(f.Name()))
-	path, err := file.Open(dir, filepath.Base(f.Name()), file.OpenOptions{Flags: file.Path})
+	path, err := file.OpenAt(dir, filepath.Base(f.Name()), file.OpenOptions{Flags: file.Path})
 	require.NoError(t, err)
 	test.Cleanup(t, path)
 

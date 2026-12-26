@@ -16,7 +16,7 @@ func TestLinkPublishesTheSameTemporaryInode(t *testing.T) {
 	root := t.TempDir()
 	dir := test.OpenFile(t, root)
 	const permissions os.FileMode = 0o666
-	temp, err := file.Open(dir, ".", file.OpenOptions{
+	temp, err := file.OpenAt(dir, ".", file.OpenOptions{
 		Flags:   file.TempFile | file.ReadWrite,
 		Perm:    permissions,
 		Resolve: file.Beneath | file.NoSymlinks,
@@ -50,7 +50,7 @@ func TestLinkDoesNotReplaceAnExistingEntry(t *testing.T) {
 	root := t.TempDir()
 	dir := test.OpenFile(t, root)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "ready"), []byte("existing"), 0o600))
-	temp, err := file.Open(dir, ".", file.OpenOptions{Flags: file.TempFile | file.WriteOnly, Perm: 0o600})
+	temp, err := file.OpenAt(dir, ".", file.OpenOptions{Flags: file.TempFile | file.WriteOnly, Perm: 0o600})
 	require.NoError(t, err)
 	test.Cleanup(t, temp)
 
@@ -73,7 +73,7 @@ func TestLinkDoesNotReplaceAnExistingEntry(t *testing.T) {
 func TestExclusiveTemporaryFileCannotBePublished(t *testing.T) {
 	root := t.TempDir()
 	dir := test.OpenFile(t, root)
-	temp, err := file.Open(dir, ".", file.OpenOptions{Flags: file.TempFile | file.WriteOnly | file.Exclusive, Perm: 0o600})
+	temp, err := file.OpenAt(dir, ".", file.OpenOptions{Flags: file.TempFile | file.WriteOnly | file.Exclusive, Perm: 0o600})
 	require.NoError(t, err)
 	test.Cleanup(t, temp)
 	test.WriteAt(t, temp, 0, "scratch data")
