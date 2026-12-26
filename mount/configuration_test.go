@@ -225,7 +225,7 @@ func TestEmptyPathParameterSelectsAnOpenBlockInode(t *testing.T) {
 	device := test.BlockDevice(t)
 	config := test.MountFilesystemConfig(t, "ext4")
 	dir := test.OpenFile(t, filepath.Dir(device))
-	journal, err := file.Open(dir, filepath.Base(device), file.OpenOptions{Flags: file.Path})
+	journal, err := file.OpenAt(dir, filepath.Base(device), file.OpenOptions{Flags: file.Path})
 	require.NoError(t, err)
 	test.Cleanup(t, journal)
 

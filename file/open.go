@@ -8,7 +8,24 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Open opens name relative to dir using [openat2(2)] and returns an owned
+// Open opens name like [os.OpenFile] with typed [OpenFlags]. Relative
+// names use the current working directory. Use [OpenAt] for a directory anchor
+// or lookup restrictions.
+//
+// Zero flags request read-only access. Create and TempFile use perm before
+// umask and filesystem policy. Other opens ignore perm. The caller must close
+// the returned file. On failure Open returns nil and an *[os.PathError].
+// Unknown flags, invalid access modes and incompatible Path flags match
+// [os.ErrInvalid].
+func Open(name string, flags OpenFlags, perm os.FileMode) (*os.File, error) {
+	if invalidOpenFlags(flags) {
+		return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrInvalid}
+	}
+
+	return os.OpenFile(name, int(flags), perm) //nolint:gosec // Validation limits flags to Linux bits that fit in int.
+}
+
+// OpenAt opens name relative to dir using [openat2(2)] and returns an owned
 // standard file. The caller must close the result. No resource is returned or
 // retained on failure. The descriptor is atomically close-on-exec.
 //
@@ -26,7 +43,7 @@ import (
 // Name returns the supplied name, which need not identify the file from cwd.
 //
 // [openat2(2)]: https://man7.org/linux/man-pages/man2/openat2.2.html
-func Open(dir *os.File, name string, options OpenOptions) (*os.File, error) {
+func OpenAt(dir *os.File, name string, options OpenOptions) (*os.File, error) {
 	mode, err := openMode(options)
 	if err != nil {
 		return nil, &os.PathError{Op: "openat2", Path: name, Err: err}
@@ -50,7 +67,7 @@ func Open(dir *os.File, name string, options OpenOptions) (*os.File, error) {
 	return os.NewFile(uintptr(fd), name), nil
 }
 
-// OpenFlags selects the supported openat2 access and creation flags.
+// OpenFlags selects access and creation flags for [Open] and [OpenAt].
 // Combine flags with |, using exactly one access mode (ReadOnly is zero).
 type OpenFlags uint64
 
@@ -79,8 +96,8 @@ const Truncate OpenFlags = unix.O_TRUNC
 // Directory requires the opened object to be a directory (O_DIRECTORY).
 const Directory OpenFlags = unix.O_DIRECTORY
 
-// TempFile creates an unnamed regular file in the directory named by Open
-// (O_TMPFILE). It requires WriteOnly or ReadWrite and uses OpenOptions.Perm.
+// TempFile creates an unnamed regular file in the named directory (O_TMPFILE).
+// It requires WriteOnly or ReadWrite and uses the supplied permissions.
 // It includes Directory and cannot be used with Create.
 // An unpublished inode is reclaimed when its last open reference is closed.
 const TempFile OpenFlags = unix.O_TMPFILE
@@ -132,12 +149,12 @@ const Beneath Resolve = unix.RESOLVE_BENEATH
 const InRoot Resolve = unix.RESOLVE_IN_ROOT
 
 // Cached permits only cached resolution (RESOLVE_CACHED). EAGAIN is returned
-// when lookup needs uncached work; Open never retries without this restriction.
+// when lookup needs uncached work; OpenAt never retries without this restriction.
 // The pinned x/sys omits this constant; Linux 7.0 defines it in
 // https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/openat2.h.
 const Cached Resolve = 0x20
 
-// OpenOptions controls Open. The zero value requests ordinary read-only access.
+// OpenOptions controls OpenAt. The zero value requests ordinary read-only access.
 type OpenOptions struct {
 	// Flags selects access and creation behavior. Close-on-exec is unconditional.
 	Flags OpenFlags

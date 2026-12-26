@@ -78,7 +78,7 @@ type Ruleset struct {
 // using landlock_add_rule(2). It opens O_PATH internally, following symlinks;
 // relative paths use the caller's current directory. All temporary resources
 // are released on success and failure. This is path lookup, not a secure path
-// resolver: use file.Open and AddFile for explicit resolution policy.
+// resolver: use file.OpenAt and AddFile for explicit resolution policy.
 // Access must be nonzero and a subset of HandledFS, or match os.ErrInvalid.
 // Linux rejects directory-only rights on nondirectories. A failed add does not
 // remove earlier rules. Rules identify objects rather than saved path strings.
@@ -101,7 +101,7 @@ func (ruleset *Ruleset) AddPath(path string, access FilesystemAccess) error {
 }
 
 // AddFile borrows file to allow access to its object/hierarchy with the same
-// rights and kernel validation as AddPath. An O_PATH file from file.Open is
+// rights and kernel validation as AddPath. An O_PATH file from file.OpenAt is
 // accepted. The input stays open on every outcome. It is pinned against Close
 // during the add; after success the caller may close it independently. Nil input
 // matches os.ErrInvalid. AddFile does not reopen file.Name().

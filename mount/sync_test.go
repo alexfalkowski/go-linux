@@ -44,7 +44,7 @@ func TestSyncFSOnAnIsolatedFilesystem(t *testing.T) {
 
 func TestSyncFSRejectsPathHandles(t *testing.T) {
 	dir := test.OpenFile(t, t.TempDir())
-	anchor, err := file.Open(dir, ".", file.OpenOptions{Flags: file.Path | file.Directory})
+	anchor, err := file.OpenAt(dir, ".", file.OpenOptions{Flags: file.Path | file.Directory})
 	require.NoError(t, err)
 	test.Cleanup(t, anchor)
 

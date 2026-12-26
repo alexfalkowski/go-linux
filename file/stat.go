@@ -22,7 +22,7 @@ func Stat(file *os.File, mask StatMask) (Metadata, error) {
 // dir itself (AT_EMPTY_PATH), which may be any open file. A nonempty absolute
 // name ignores the directory anchor; a live, nonnil dir is still required.
 // Ordinary resolution permits .. and intermediate symlinks and mount crossings.
-// Use Open with resolution restrictions followed by Stat for confined lookup.
+// Use [OpenAt] with resolution restrictions followed by Stat for confined lookup.
 //
 // Unknown request masks and invalid Sync values match os.ErrInvalid before
 // borrowing dir. Unsupported requested fields are absent from the returned

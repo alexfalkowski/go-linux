@@ -17,7 +17,7 @@ import (
 func TestStatFSReadsCapacityFromAPathHandle(t *testing.T) {
 	path := t.TempDir()
 	dir := test.OpenFile(t, path)
-	handle, err := file.Open(dir, ".", file.OpenOptions{Flags: file.Path})
+	handle, err := file.OpenAt(dir, ".", file.OpenOptions{Flags: file.Path})
 	require.NoError(t, err)
 	test.Cleanup(t, handle)
 

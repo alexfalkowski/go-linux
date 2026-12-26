@@ -46,7 +46,7 @@ func TestAddFileRetainsObjectAfterBorrowerCloseAndRename(t *testing.T) {
 	allowed, denied := test.LandlockFiles(t)
 	ruleset := test.LandlockRuleset(t, landlock.Config{HandledFS: landlock.ReadFile})
 	directory := test.OpenFile(t, filepath.Dir(allowed))
-	parent, err := file.Open(directory, filepath.Base(allowed), file.OpenOptions{Flags: file.Path})
+	parent, err := file.OpenAt(directory, filepath.Base(allowed), file.OpenOptions{Flags: file.Path})
 	require.NoError(t, err)
 	test.Cleanup(t, parent)
 	require.NoError(t, ruleset.AddFile(parent, landlock.ReadFile))

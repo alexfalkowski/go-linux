@@ -16,7 +16,7 @@ import (
 	"github.com/alexfalkowski/go-linux/v7/procfs"
 )
 
-func ExampleOpen() {
+func ExampleOpenAt() {
 	path, err := os.MkdirTemp("", "file-example-")
 	if err != nil {
 		panic(err)
@@ -33,7 +33,7 @@ func ExampleOpen() {
 		panic(err)
 	}
 
-	opened, err := file.Open(dir, "config", file.OpenOptions{
+	opened, err := file.OpenAt(dir, "config", file.OpenOptions{
 		Resolve: file.Beneath | file.NoSymlinks | file.NoXDev,
 	})
 	if err != nil {
@@ -73,7 +73,7 @@ func ExampleLink() {
 	}
 	defer dir.Close()
 
-	draft, err := file.Open(dir, ".", file.OpenOptions{
+	draft, err := file.OpenAt(dir, ".", file.OpenOptions{
 		Flags:   file.TempFile | file.WriteOnly,
 		Perm:    0o600,
 		Resolve: file.Beneath,
@@ -99,23 +99,15 @@ func ExampleLink() {
 	// Output: ready
 }
 
-func ExampleOpen_dataSync() {
+func ExampleOpen() {
 	path, err := os.MkdirTemp("", "journal-example-")
 	if err != nil {
 		panic(err)
 	}
 	defer os.RemoveAll(path)
 
-	dir, err := os.Open(path)
-	if err != nil {
-		panic(err)
-	}
-	defer dir.Close()
-
-	journal, err := file.Open(dir, "journal", file.OpenOptions{
-		Flags: file.WriteOnly | file.Create | file.Append | file.DataSync,
-		Perm:  0o600,
-	})
+	name := filepath.Join(path, "journal")
+	journal, err := file.Open(name, file.WriteOnly|file.Create|file.Append|file.DataSync, 0o600)
 	if err != nil {
 		panic(err)
 	}

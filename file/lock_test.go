@@ -152,7 +152,7 @@ func TestFlockRejectsUnavailableFiles(t *testing.T) {
 
 func TestFlockPreservesPathHandleError(t *testing.T) {
 	dir := test.OpenFile(t, t.TempDir())
-	f, err := file.Open(dir, ".", file.OpenOptions{Flags: file.Path | file.Directory})
+	f, err := file.OpenAt(dir, ".", file.OpenOptions{Flags: file.Path | file.Directory})
 	require.NoError(t, err)
 	test.Cleanup(t, f)
 
