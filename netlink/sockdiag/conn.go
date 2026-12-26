@@ -22,6 +22,18 @@ func Open(options netlink.Options) (*Conn, error) {
 	return &Conn{conn: conn}, nil
 }
 
+// OpenWithDeadline opens a socket diagnostics connection with an initial
+// request I/O deadline. Zero leaves I/O unbounded. The caller closes the
+// connection. Setup and failure cleanup follow [netlink.OpenWithDeadline].
+func OpenWithDeadline(options netlink.Options, deadline time.Time) (*Conn, error) {
+	conn, err := netlink.OpenWithDeadline(unix.NETLINK_SOCK_DIAG, options, deadline)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Conn{conn: conn}, nil
+}
+
 // Conn owns a socket diagnostics connection. Its methods are safe for
 // concurrent use. Exchanges serialize, and deadlines bound exchange I/O.
 // Zero-value operations return os.ErrInvalid. Valid calls after Close match

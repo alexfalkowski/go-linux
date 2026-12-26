@@ -9,21 +9,21 @@ Good for building kernel protocol clients with requests, dumps, and multicast no
 ## Discover a Generic Netlink family
 
 ```go
-conn, err := netlink.Open(socket.Generic, netlink.Options{})
+deadline := time.Now().Add(5 * time.Second)
+conn, err := netlink.OpenWithDeadline(socket.Generic, netlink.Options{}, deadline)
 if err != nil {
     return err
 }
 defer conn.Close()
 
-if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-    return err
-}
 family, err := conn.LookupFamily("nlctrl")
 if err != nil {
     return err
 }
 fmt.Println(family.Name, family.ID)
 ```
+
+`OpenWithDeadline` sets an absolute deadline for request I/O after opening the socket. It closes the connection on setup failure. Use `SetDeadline` to renew the deadline or pass `time.Time{}` to clear it.
 
 Import `github.com/alexfalkowski/go-linux/v7/netlink` and `github.com/alexfalkowski/go-linux/v7/socket`, plus the standard packages used above. `Families` dumps registered families. These methods require `socket.Generic`, validate controller attribute widths, names, duplicate known fields, and nested group records, and retain unknown attributes. Failed discovery returns no family/list; use the lower-level request operations when partial wire results are useful. Lookup of an unknown name can trigger the kernel's module autoload path. Family and group IDs are runtime observations and can be reused after unregistering; the package does not cache them.
 

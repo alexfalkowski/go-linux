@@ -73,6 +73,23 @@ func Open(protocol socket.Protocol, options Options) (*Conn, error) {
 	return &Conn{conn: transport, options: options, portID: address.(socket.NetlinkAddress).PortID, protocol: protocol}, nil
 }
 
+// OpenWithDeadline opens a request connection with [Open] and applies
+// [Conn.SetDeadline] to request I/O. Zero leaves I/O unbounded. The deadline
+// does not bound opening the socket. The caller closes the connection.
+// On failure OpenWithDeadline closes any acquired connection and returns nil.
+func OpenWithDeadline(protocol socket.Protocol, options Options, deadline time.Time) (*Conn, error) {
+	conn, err := Open(protocol, options)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := conn.SetDeadline(deadline); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
 // Conn owns a request socket. Execute and Dump are safe concurrently, but run
 // serially on each connection; use separate connections for parallel requests.
 // Close and deadline setters are safe during an exchange. A deadline applies to

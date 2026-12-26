@@ -3,9 +3,11 @@
 package sysvipc
 
 import (
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
+	"runtime"
 	"time"
 	"unsafe"
 
@@ -93,6 +95,35 @@ func NewSemaphoreSet(key Key, count int, permissions fs.FileMode) (*SemaphoreSet
 	}
 
 	return getSemaphoreSet(key, uintptr(count), ipcCreate|ipcExclusive|uintptr(permissions))
+}
+
+// NewSemaphoreSetWithValues creates one semaphore per value with [NewSemaphoreSet]
+// and calls [SemaphoreSet.SetValue] in index order. Values must be nonempty
+// and the caller needs alter permission. The caller removes a successful set.
+//
+// Initialization is not atomic. Peers can open a keyed set before it is ready.
+// Use [Private] and share the ID after success or coordinate access separately.
+// On failure the result is nil. If removing a newly created set also fails,
+// the error includes the set ID and wraps both errors.
+func NewSemaphoreSetWithValues(key Key, values []uint16, permissions fs.FileMode) (*SemaphoreSet, error) {
+	// Keep creation, indexed writes and cleanup in the same IPC namespace.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	set, err := NewSemaphoreSet(key, len(values), permissions)
+	if err != nil {
+		return nil, err
+	}
+
+	for index, value := range values {
+		if err := set.SetValue(SemaphoreIndex(index), value); err != nil {
+			if removeErr := set.Remove(); removeErr != nil {
+				return nil, fmt.Errorf("%w (removing semaphore set %d: %w)", err, set.ID(), removeErr)
+			}
+			return nil, err
+		}
+	}
+	return set, nil
 }
 
 // OpenSemaphoreSet looks up an existing set by its nonzero key. The kernel

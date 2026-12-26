@@ -13,21 +13,16 @@ import (
 )
 
 func TestExampleOpen(t *testing.T) {
-	test.RequireExampleOutput(t, ExampleOpen, "ready")
+	test.RequireExampleOutput(t, ExampleOpenWithSize, "ready")
 }
 
-func ExampleOpen() {
-	master, slave, err := pty.Open()
+func ExampleOpenWithSize() {
+	master, slave, err := pty.OpenWithSize(pty.Size{Rows: 24, Columns: 80})
 	if err != nil {
 		panic(err)
 	}
 	defer master.Close()
 	defer slave.Close()
-
-	err = pty.SetSize(master, pty.Size{Rows: 24, Columns: 80})
-	if err != nil {
-		panic(err)
-	}
 
 	_, err = fmt.Fprintln(slave, "ready")
 	if err != nil {

@@ -21,6 +21,18 @@ func Open(options netlink.Options) (*Conn, error) {
 	return &Conn{conn: conn}, nil
 }
 
+// OpenWithDeadline opens a routing connection with an initial request I/O
+// deadline. Zero leaves I/O unbounded. The caller closes the connection.
+// Setup and failure cleanup follow [netlink.OpenWithDeadline].
+func OpenWithDeadline(options netlink.Options, deadline time.Time) (*Conn, error) {
+	conn, err := netlink.OpenWithDeadline(socket.Route, options, deadline)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Conn{conn: conn}, nil
+}
+
 // Conn owns a request connection. Methods are safe concurrently; requests
 // serialize. Deadlines bound I/O, not waiting for that serialization. The zero
 // value returns os.ErrInvalid. Valid calls after Close match os.ErrClosed.

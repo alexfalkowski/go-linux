@@ -10,18 +10,14 @@ import (
 	"github.com/alexfalkowski/go-linux/v7/timerfd"
 )
 
-func ExampleTimer() {
-	timer, err := timerfd.New(timerfd.Monotonic)
+func ExampleNewAfter() {
+	timer, err := timerfd.NewAfter(timerfd.Monotonic, 10*time.Millisecond, 0)
 	if err != nil {
 		panic(err)
 	}
 	defer timer.Close()
 
 	if err := timer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
-
-	if _, err := timer.SetAfter(10*time.Millisecond, 0); err != nil {
 		panic(err)
 	}
 
@@ -35,13 +31,7 @@ func ExampleTimer() {
 	// Output: expirations: 1
 }
 
-func ExampleTimer_SetAt() {
-	timer, err := timerfd.New(timerfd.Boottime)
-	if err != nil {
-		panic(err)
-	}
-	defer timer.Close()
-
+func ExampleNewAt() {
 	deadline, err := timerfd.Now(timerfd.Boottime)
 	if err != nil {
 		panic(err)
@@ -49,18 +39,23 @@ func ExampleTimer_SetAt() {
 
 	deadline.Seconds++
 
-	if _, err := timer.SetAt(deadline, 0, 0); err != nil {
-		panic(err)
-	}
-
-	previous, err := timer.Disarm()
+	timer, err := timerfd.NewAt(deadline, 0, 0)
 	if err != nil {
 		panic(err)
 	}
+	defer timer.Close()
 
-	fmt.Println("one-shot:", previous.Interval == 0)
+	if err := timer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		panic(err)
+	}
 
-	// Output: one-shot: true
+	count, err := timer.ReadExpirations()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("expirations:", count)
+
+	// Output: expirations: 1
 }
 
 func ExampleTimer_Register() {

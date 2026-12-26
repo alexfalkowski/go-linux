@@ -42,6 +42,23 @@ func New(class Class) (*Group, error) {
 	return &Group{file: file, class: class}, nil
 }
 
+// NewWithMark creates a group with [New] and installs its first mark with
+// [Group.AddMark]. The caller closes the group and handles any permission
+// requests as soon as the mark is active. On failure NewWithMark closes any
+// acquired group and returns nil.
+func NewWithMark(class Class, path string, mask Mask, flags MarkFlags) (*Group, error) {
+	group, err := New(class)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := group.AddMark(path, mask, flags); err != nil {
+		group.Close()
+		return nil, err
+	}
+	return group, nil
+}
+
 // Group owns a fanotify queue and its marks. Use through a pointer; do not copy
 // after first use. Methods are safe concurrently; readers compete for batches
 // and sequences need caller coordination. The zero value owns nothing and

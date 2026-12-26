@@ -202,11 +202,18 @@ func TestConcurrentListsShareConnectionSafely(t *testing.T) {
 	}
 }
 
-func TestExpiredDeadlineCanBeClearedBeforeNextList(t *testing.T) {
-	conn := test.Route(t)
+func TestOpenWithDeadlineRejectsInvalidOptions(t *testing.T) {
+	conn, err := route.OpenWithDeadline(netlink.Options{DatagramSize: 1}, time.Time{})
+	test.NoResource(t, conn, err, os.ErrInvalid)
+}
 
-	require.NoError(t, conn.SetDeadline(time.Now().Add(-time.Second)))
-	_, err := conn.Links()
+func TestExpiredDeadlineCanBeClearedBeforeNextList(t *testing.T) {
+	deadline := time.Now().Add(-time.Second)
+	conn, err := route.OpenWithDeadline(netlink.Options{}, deadline)
+	require.NoError(t, err)
+	test.Cleanup(t, conn)
+
+	_, err = conn.Links()
 	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 	require.NoError(t, conn.SetDeadline(time.Time{}))
 	_, err = conn.Links()

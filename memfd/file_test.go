@@ -27,6 +27,24 @@ var (
 	_ io.WriterTo        = (*memfd.File)(nil)
 )
 
+func TestNewWithSizeLeavesTheOffsetAtZero(t *testing.T) {
+	file, err := memfd.NewWithSize("sized", 7, memfd.Options{})
+	require.NoError(t, err)
+	test.Cleanup(t, file)
+
+	data, err := io.ReadAll(file)
+	require.NoError(t, err)
+	require.Equal(t, make([]byte, 7), data)
+}
+
+func TestNegativeSizeReleasesTheFile(t *testing.T) {
+	before := test.Descriptors(t)
+	file, err := memfd.NewWithSize("invalid", -1, memfd.Options{})
+	require.ErrorIs(t, err, test.ErrInvalidArgument)
+	require.Nil(t, file)
+	require.Equal(t, before, test.Descriptors(t))
+}
+
 func TestFilesSupportSequentialIO(t *testing.T) {
 	file := test.Memfd(t, memfd.Options{})
 
@@ -169,6 +187,10 @@ func TestFileCreationRejectsInvalidNames(t *testing.T) {
 
 func TestFileCreationRejectsUnknownExecutionMode(t *testing.T) {
 	file, err := memfd.New("fixture", memfd.Options{Execution: 255})
+	test.NoResource(t, file, err, os.ErrInvalid)
+	test.PathError(t, err, "memfd_create", "fixture")
+
+	file, err = memfd.NewWithSize("fixture", 8, memfd.Options{Execution: 255})
 	test.NoResource(t, file, err, os.ErrInvalid)
 	test.PathError(t, err, "memfd_create", "fixture")
 }

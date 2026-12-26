@@ -12,15 +12,12 @@ import (
 )
 
 func ExampleConn_LookupFamily() {
-	conn, err := netlink.Open(socket.Generic, netlink.Options{})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := netlink.OpenWithDeadline(socket.Generic, netlink.Options{}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
-
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 
 	family, err := conn.LookupFamily("nlctrl")
 	if err != nil {
@@ -32,15 +29,12 @@ func ExampleConn_LookupFamily() {
 }
 
 func ExampleConn_Dump() {
-	conn, err := netlink.Open(socket.Generic, netlink.Options{})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := netlink.OpenWithDeadline(socket.Generic, netlink.Options{}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
-
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 
 	data, err := (netlink.GenericMessage{Command: netlink.GetFamilyCommand, Version: 2}).MarshalBinary()
 	if err != nil {

@@ -22,18 +22,13 @@ func ExampleWatcher() {
 	}
 	defer os.RemoveAll(directory)
 
-	watcher, err := inotify.New()
+	watcher, id, err := inotify.NewWithWatch(directory, inotify.Create|inotify.OnlyDir)
 	if err != nil {
 		panic(err)
 	}
 	defer watcher.Close()
 
 	if err := watcher.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
-
-	id, err := watcher.AddWatch(directory, inotify.Create|inotify.OnlyDir)
-	if err != nil {
 		panic(err)
 	}
 

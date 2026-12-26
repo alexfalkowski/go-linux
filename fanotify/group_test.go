@@ -27,6 +27,9 @@ func TestInvalidClassesReturnNoResource(t *testing.T) {
 		group, err := fanotify.New(class)
 		require.Nil(t, group)
 		require.ErrorIs(t, err, os.ErrInvalid)
+
+		group, err = fanotify.NewWithMark(class, ".", fanotify.Open, 0)
+		test.NoResource(t, group, err, os.ErrInvalid)
 	}
 
 	require.Equal(t, before, test.Descriptors(t))
@@ -75,6 +78,19 @@ func TestZeroEventRejectsOperations(t *testing.T) {
 
 	_, err = event.ReadAt(make([]byte, 1), 0)
 	require.ErrorIs(t, err, os.ErrInvalid)
+}
+
+func TestMissingInitialMarkReleasesTheGroup(t *testing.T) {
+	if !test.FanotifyNamespace(t) {
+		return
+	}
+
+	path := filepath.Join(t.TempDir(), "missing")
+	before := test.Descriptors(t)
+	group, err := fanotify.NewWithMark(fanotify.Notification, path, fanotify.Open, 0)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.Nil(t, group)
+	require.Equal(t, before, test.Descriptors(t))
 }
 
 func TestRemovingMarksPreservesQueuedNotifications(t *testing.T) {

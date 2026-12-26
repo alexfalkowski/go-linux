@@ -78,6 +78,22 @@ func IPCPeerID(t *testing.T, role string) (int32, bool) {
 	return int32(id), true
 }
 
+// RefuseSystemVSemaphoreRemoval denies only semctl IPC_RMID on the locked
+// thread of an isolated IPC child. Indexed writes still reach the kernel.
+func RefuseSystemVSemaphoreRemoval(t *testing.T) {
+	t.Helper()
+	const commandOffset = seccomp.ArgumentsOffset + 2*8
+	filter := SeccompFilter(t, []seccomp.Instruction{
+		{Code: seccomp.LoadWord, K: seccomp.SyscallOffset},
+		{Code: seccomp.JumpEqual, K: unix.SYS_SEMCTL, Jf: 3},
+		{Code: seccomp.LoadWord, K: commandOffset},
+		{Code: seccomp.JumpEqual, K: unix.IPC_RMID, Jf: 1},
+		{Code: seccomp.Return, K: uint32(seccomp.Errno) | uint32(unix.EPERM)},
+		{Code: seccomp.Return, K: uint32(seccomp.Allow)},
+	})
+	require.NoError(t, filter.Load(seccomp.Options{Synchronization: seccomp.CallingThread, Privileges: seccomp.SetNoNewPrivileges}))
+}
+
 // RefuseSystemVSegmentControl denies shmctl on the calling thread. Use it
 // only on a locked thread in an isolated test child.
 func RefuseSystemVSegmentControl(t *testing.T) {

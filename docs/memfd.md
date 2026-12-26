@@ -63,7 +63,9 @@ Methods are safe for concurrent use, including sealing during close, but a seque
 
 ## Map file contents
 
-Call `file.Map(offset, length, mmap.Options{Mode: mmap.Shared, Protection: mmap.Read | mmap.Write})` after sizing the file with `Truncate`. Import `github.com/alexfalkowski/go-linux/v7/mmap` for mapping options. The [mapping example](../memfd/example_test.go) shows a shared page without descriptor callbacks. The returned `*mmap.Region` is independently owned: close it separately; closing the file leaves the mapping valid. A failed Map returns nil and leaves the file open. Seals can prohibit shared writable mappings. Offsets, bounds, protection, and borrowed-slice lifetimes follow the [mmap guide](mmap.md), including SIGBUS risk after truncation.
+Use `memfd.NewWithSize("shared-page", int64(os.Getpagesize()), memfd.Options{})` to create a file one page long. The file offset starts at zero. A failed resize closes the new file.
+
+Call `file.Map(offset, length, mmap.Options{Mode: mmap.Shared, Protection: mmap.Read | mmap.Write})` after sizing the file with `NewWithSize` or `Truncate`. Import `github.com/alexfalkowski/go-linux/v7/mmap` for mapping options. The [mapping example](../memfd/example_test.go) shows a shared page without descriptor callbacks. The returned `*mmap.Region` is independently owned: close it separately; closing the file leaves the mapping valid. A failed Map returns nil and leaves the file open. Seals can prohibit shared writable mappings. Offsets, bounds, protection, and borrowed-slice lifetimes follow the [mmap guide](mmap.md), including SIGBUS risk after truncation.
 
 ## Applying seals
 

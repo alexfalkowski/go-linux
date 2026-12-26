@@ -21,6 +21,16 @@ import (
 
 var _ io.ReadCloser = (*inotify.Watcher)(nil)
 
+func TestMissingInitialWatchReleasesTheWatcher(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing")
+	before := test.Descriptors(t)
+	watcher, id, err := inotify.NewWithWatch(path, inotify.Create)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.Nil(t, watcher)
+	require.Zero(t, id)
+	require.Equal(t, before, test.Descriptors(t))
+}
+
 func TestDirectoryEventsPreserveNamesAndRenamePairing(t *testing.T) {
 	watcher := test.Watcher(t)
 	directory := t.TempDir()
@@ -589,6 +599,10 @@ func TestCreationFailureReturnsNoResource(t *testing.T) {
 
 		watcher, err := inotify.New()
 		test.NoResource(t, watcher, err, test.ErrTooManyOpenFiles)
+
+		watcher, id, err := inotify.NewWithWatch(".", inotify.Create)
+		test.NoResource(t, watcher, err, test.ErrTooManyOpenFiles)
+		require.Zero(t, id)
 		return
 	}
 

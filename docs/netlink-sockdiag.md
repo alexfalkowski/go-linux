@@ -5,15 +5,13 @@
 ## List TCP sockets
 
 ```go
-conn, err := sockdiag.Open(netlink.Options{})
+deadline := time.Now().Add(5 * time.Second)
+conn, err := sockdiag.OpenWithDeadline(netlink.Options{}, deadline)
 if err != nil {
     return err
 }
 defer conn.Close()
 
-if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-    return err
-}
 sockets, err := conn.TCP(sockdiag.IPv4, sockdiag.Listen, sockdiag.Established)
 if err != nil {
     return err
@@ -22,6 +20,8 @@ for _, socket := range sockets {
     fmt.Println(socket.Local, socket.Remote, socket.State, socket.ReceiveQueue, socket.SendQueue)
 }
 ```
+
+`OpenWithDeadline` sets an absolute deadline for request I/O after opening the socket. It closes the connection on setup failure. Use `SetDeadline` to renew the deadline or pass `time.Time{}` to clear it.
 
 Import `github.com/alexfalkowski/go-linux/v7/netlink` and `github.com/alexfalkowski/go-linux/v7/netlink/sockdiag`, along with `fmt` and `time`. Pass `sockdiag.IPv6` for IPv6. Omit the states to request all states for the selected family. Linux applies the state filter and determines the reported state. For example, `SYNReceived` includes pending handshake requests, and sockets selected by `BoundInactive` can be reported in the closed state. [Executable TCP example](../netlink/sockdiag/example_test.go) · [Linux INET diagnostic implementation](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/inet_diag.c)
 
