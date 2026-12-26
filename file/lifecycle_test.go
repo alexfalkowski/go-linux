@@ -47,6 +47,16 @@ func TestRotateLogReplaysCompleteRecordsInFreshProcess(t *testing.T) {
 	require.Equal(t, "[\"first\" \"second\" \"third\" \"fourth\"]", replayed)
 }
 
+func TestIsNilOrZeroRecognizesOnlyUninitializedFiles(t *testing.T) {
+	require.True(t, file.IsNilOrZero(nil), "nil pointer")
+	require.True(t, file.IsNilOrZero(new(os.File)), "zero value")
+
+	f := test.TempFile(t, 0)
+	require.False(t, file.IsNilOrZero(f), "open file")
+	require.NoError(t, f.Close())
+	require.False(t, file.IsNilOrZero(f), "closed file")
+}
+
 func TestUnavailableAnchorsRejectEveryOperation(t *testing.T) {
 	closed := test.OpenFile(t, t.TempDir())
 	require.NoError(t, closed.Close())
@@ -69,8 +79,8 @@ func TestUnavailableAnchorsRejectEveryOperation(t *testing.T) {
 			require.ErrorIs(t, err, scenario.wantErr)
 			require.Zero(t, metadata)
 
-			require.ErrorIs(t, file.Rename(scenario.dir, "a", live, "b", file.Replace), scenario.wantErr)
-			require.ErrorIs(t, file.Rename(live, "a", scenario.dir, "b", file.Replace), scenario.wantErr)
+			require.ErrorIs(t, file.RenameAt(scenario.dir, "a", live, "b", file.Replace), scenario.wantErr)
+			require.ErrorIs(t, file.RenameAt(live, "a", scenario.dir, "b", file.Replace), scenario.wantErr)
 		})
 	}
 }
@@ -85,7 +95,7 @@ func TestRegularFilesCannotAnchorChildOperations(t *testing.T) {
 	_, err = file.StatAt(regular, "child", file.StatOptions{})
 	require.ErrorIs(t, err, test.ErrNotDirectory)
 
-	require.ErrorIs(t, file.Rename(live, ".", regular, "child", file.Replace), test.ErrNotDirectory)
+	require.ErrorIs(t, file.RenameAt(live, ".", regular, "child", file.Replace), test.ErrNotDirectory)
 }
 
 func TestOpenedDescriptorsAreCloseOnExec(t *testing.T) {
@@ -143,7 +153,7 @@ func TestConcurrentAnchorCloseCannotLeakOrRetargetOperations(t *testing.T) {
 
 		go func() {
 			<-start
-			rename <- file.Rename(dir, "absent", dir, "other", file.NoReplace)
+			rename <- file.RenameAt(dir, "absent", dir, "other", file.NoReplace)
 		}()
 
 		close(start)

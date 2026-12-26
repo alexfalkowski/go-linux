@@ -23,7 +23,7 @@ import (
 // and issues a single write without fallback or retry.
 func WriteAtomicAt(f *os.File, data []byte, offset int64) (int, error) {
 	const op = "pwritev2"
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return 0, &os.PathError{Op: op, Err: os.ErrInvalid}
 	}
 	if len(data) == 0 || offset < 0 {

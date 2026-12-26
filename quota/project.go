@@ -6,6 +6,7 @@ import (
 	"os"
 	"unsafe"
 
+	"github.com/alexfalkowski/go-linux/v7/file"
 	"golang.org/x/sys/unix"
 )
 
@@ -23,7 +24,7 @@ import (
 // and syscall errors retain the kernel errno.
 func ProjectUsage(f *os.File, projectID uint32) (Usage, error) {
 	const op = "quotactl_fd"
-	if f == nil || *f == (os.File{}) {
+	if file.IsNilOrZero(f) {
 		return Usage{}, &os.PathError{Op: op, Err: os.ErrInvalid}
 	}
 

@@ -6,6 +6,18 @@
 
 Use it for controlled path lookup, extended metadata inspection, atomic file replacement or exchange, and preallocating log segments. [GNU mv's exchange mode](https://www.gnu.org/software/coreutils/manual/coreutils.html#mv-invocation) demonstrates swapping two existing entries atomically on supporting filesystems.
 
+## Choose a path or a directory
+
+`Open`, `Link`, and `Rename` resolve relative names from the current working directory. Use `OpenAt`, `LinkAt`, and `RenameAt` with open directories to keep lookups relative to those directories even if they move. Only `OpenAt` offers lookup restrictions.
+
+To migrate existing directory-relative calls, change the function name and keep the arguments in the same order.
+
+| Previous call | Directory-relative call |
+| --- | --- |
+| `file.Open(dir, name, options)` | `file.OpenAt(dir, name, options)` |
+| `file.Link(source, dir, name)` | `file.LinkAt(source, dir, name)` |
+| `file.Rename(oldDir, oldName, newDir, newName, mode)` | `file.RenameAt(oldDir, oldName, newDir, newName, mode)` |
+
 ## Open a file by path
 
 Use `file.Open(name, flags, perm)` like `os.OpenFile` with typed Linux flags. For example, `file.Open("events.log", file.Create|file.WriteOnly|file.Append|file.DataSync, 0o600)` opens a log in the current working directory and requests data synchronization on each write. Absolute paths start at the filesystem root. Close the returned `*os.File` after use.
@@ -13,8 +25,6 @@ Use `file.Open(name, flags, perm)` like `os.OpenFile` with typed Linux flags. Fo
 Zero flags open read-only. `Create` and `TempFile` use `perm` before umask and filesystem policy. Other opens ignore it. Use `file.OpenAt` when you need a fixed directory anchor or lookup restrictions.
 
 ## Restricted opening
-
-To migrate directory-relative calls, replace `file.Open(dir, name, options)` with `file.OpenAt(dir, name, options)`. The arguments and return values are unchanged.
 
 Open an anchor with `os.Open`, then borrow it for one restricted lookup:
 
@@ -44,9 +54,13 @@ Names pass to Linux unchanged. Trailing slashes, empty names, symlink expansion,
 
 ## Unnamed temporary files
 
-Stage a manifest or backup in its destination filesystem before exposing a name. Open a writable unnamed file with `file.OpenAt(dir, ".", file.OpenOptions{Flags: file.TempFile | file.WriteOnly, Perm: 0o600, Resolve: file.Beneath})`. For `TempFile`, the path names the directory in which to allocate the inode. Use either `WriteOnly` or `ReadWrite` and supply the intended permissions.
+Stage a manifest or backup in its destination filesystem before exposing a name. For example, create a draft with `file.Open(".", file.TempFile|file.WriteOnly, 0o600)`, write its contents, then call `file.Link(draft, "manifest")`. Close the draft after use, including when publication fails.
 
-Write through the returned file, then call `file.Link(draft, dir, "manifest")` to create the destination entry for that inode. The link fails with EEXIST if the name already exists. The destination uses ordinary path resolution on the same mount as the source. Linux checks the open-time credentials of the source or `CAP_DAC_READ_SEARCH`, along with destination permissions and hard-link policy. A linked entry survives closing the file. Closing the last reference to an unpublished inode discards it; add `Exclusive` to create a scratch file that cannot be published. If crash durability matters, synchronize the file and the containing directory at the appropriate steps. [Executable publication example](../file/example_test.go) · [Linux 7.0 link implementation](https://github.com/torvalds/linux/blob/v7.0/fs/namei.c)
+To publish relative to an open directory, create the draft with `file.OpenAt(dir, ".", file.OpenOptions{Flags: file.TempFile | file.WriteOnly, Perm: 0o600, Resolve: file.Beneath})`. For `TempFile`, the path names the directory in which to allocate the inode. Use either `WriteOnly` or `ReadWrite` and supply the intended permissions.
+
+Write through the returned file, then call `file.LinkAt(draft, dir, "manifest")`. A live directory is required even for an absolute destination.
+
+Both forms fail with EEXIST if the name already exists. The destination uses ordinary path resolution on the same mount as the source. Linux checks the open-time credentials of the source or `CAP_DAC_READ_SEARCH`, along with destination permissions and hard-link policy. A linked entry survives closing the file. Closing the last reference to an unpublished inode discards it; add `Exclusive` to create a scratch file that cannot be published. If crash durability matters, synchronize the file and the containing directory at the appropriate steps. [Executable publication example](../file/example_test.go) · [Linux 7.0 link implementation](https://github.com/torvalds/linux/blob/v7.0/fs/namei.c)
 
 ## Direct and synchronous I/O
 
@@ -131,11 +145,13 @@ EOPNOTSUPP when the operation is unavailable. [Linux fs-verity API](https://docs
 
 ## Rename modes
 
-`Rename(oldDir, oldName, newDir, newName, mode)` accepts one named mode. `Replace` is the zero value. `NoReplace` fails with EEXIST for an existing destination, including a dangling symlink. `Exchange` requires both entries and atomically swaps them, even when their types differ. Final symlinks are moved themselves.
+Use `file.Rename("pending", "active", file.NoReplace)` to publish a file without overwriting an existing entry. Use `file.RenameAt(oldDir, oldName, newDir, newName, mode)` to choose the two directories independently.
+
+Both forms accept one named mode. `Replace` is the zero value. `NoReplace` fails with EEXIST for an existing destination, including a dangling symlink. `Exchange` requires both entries and atomically swaps them, even when their types differ. Final symlinks are moved themselves.
 
 When managing an overlay's writable layer, use `Whiteout` to move an entry and create a whiteout at its original name in the same operation. If both names already refer to the same inode, `Whiteout` succeeds as a no-op. Use `WhiteoutNoReplace` to protect an existing destination. An EEXIST conflict leaves both names intact. On a backing filesystem such as XFS, the whiteout is a character-device inode with device number 0:0. The modes require backing filesystem support and are subject to Linux's permissions and security policy for whiteout creation. [Linux 7.0 rename implementation](https://github.com/torvalds/linux/blob/v7.0/fs/namei.c) · [XFS whiteout implementation](https://github.com/torvalds/linux/blob/v7.0/fs/xfs/xfs_inode.c)
 
-Each name is relative to its matching borrowed directory, or absolute with that anchor ignored. Both anchors must remain live for admission to the operation. Rename has ordinary Linux path resolution and does not confine untrusted names. The library does not emulate modes with existence checks or multiple renames. Filesystem support failures and cross-mount errors retain errno. Entry replacement/exchange is atomic, but later lookups are separate operations; success does not promise crash durability or synchronize storage.
+With `RenameAt`, each relative name uses its matching borrowed directory. Both directories must be live even when absolute names ignore them. Both rename operations use ordinary Linux path resolution and allow traversal outside the starting directory. The library does not emulate modes with existence checks or multiple renames. Filesystem support failures and cross-mount errors retain errno. Entry replacement/exchange is atomic, but later lookups are separate operations; success does not promise crash durability or synchronize storage.
 
 ## Copy-on-write working copies
 
@@ -277,8 +293,10 @@ Statx accepts the named field masks above, including individual basic bits. `Clo
 
 ## Ownership, errors, and verification
 
+Use `file.IsNilOrZero(f)` to check whether `f` is nil or points to a zero-value `os.File`. Both open and closed files return false, so handle `os.ErrClosed` when performing the operation.
+
 Every input is borrowed for one call and stays caller-owned on success and failure. Descriptor references are pinned internally against concurrent Close; operations either use the original open description or fail with `os.ErrClosed`. File status flags and offsets are preserved. Separate calls are safe concurrently, while logical sequences require caller coordination. No context or syscall-deadline API is promised.
 
-Options rejected by Go validation match `os.ErrInvalid` before file access. Nil files match `os.ErrInvalid`, and closed files match `os.ErrClosed`. Kernel failures such as EEXIST, ELOOP, EXDEV, EAGAIN, EACCES, and ENOTDIR retain identity through `errors.Is`. `Link`, `Rename`, and `Clone` use `*os.LinkError`. Other operations use `*os.PathError`. A failed `Open` or `OpenAt` returns nil with nothing for the caller to clean up.
+Options rejected by Go validation match `os.ErrInvalid` before file access. Nil files match `os.ErrInvalid`, and closed files match `os.ErrClosed`. Kernel failures such as EEXIST, ELOOP, EXDEV, EAGAIN, EACCES, and ENOTDIR retain identity through `errors.Is`. `Link`, `LinkAt`, `Rename`, `RenameAt`, and `Clone` use `*os.LinkError`. Other operations use `*os.PathError`. A failed `Open` or `OpenAt` returns nil with nothing for the caller to clean up.
 
 Run `make specs package=file` for the real-kernel race and coverage suite. The [file verification guide](verification.md#file-verification) describes temporary filesystem prerequisites and the isolated metadata scenario. The [mount verification guide](verification.md#mount-verification) covers the fs-verity scenarios. The [design note](agents/accepted-design/file.md) explains API tradeoffs.

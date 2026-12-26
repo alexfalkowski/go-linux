@@ -20,7 +20,7 @@ import (
 //
 // [fstatfs(2)]: https://man7.org/linux/man-pages/man2/statfs.2.html
 func StatFS(f *os.File) (FilesystemStats, error) {
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return FilesystemStats{}, &os.PathError{Op: "fstatfs", Err: os.ErrInvalid}
 	}
 
