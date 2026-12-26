@@ -11,6 +11,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestOpenWithSizeSetsTheSlaveWindow(t *testing.T) {
+	size := pty.Size{Rows: 27, Columns: 92, WidthPixels: 736, HeightPixels: 432}
+	master, slave, err := pty.OpenWithSize(size)
+	require.NoError(t, err)
+	test.Cleanup(t, master)
+	test.Cleanup(t, slave)
+
+	require.Equal(t, size, test.TerminalSize(t, slave))
+	require.Equal(t, size, test.TerminalSize(t, master))
+}
+
 func TestSetSize(t *testing.T) {
 	master, slave := openPair(t)
 

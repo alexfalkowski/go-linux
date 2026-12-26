@@ -4,6 +4,7 @@ package sysvipc_test
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"math"
@@ -19,6 +20,57 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestInitialSemaphoreValuesAndFailureCleanup(t *testing.T) {
+	if !test.IPCNamespace(t) {
+		return
+	}
+
+	const key sysvipc.Key = 914
+	set, err := sysvipc.NewSemaphoreSetWithValues(key, nil, 0o600)
+	require.ErrorIs(t, err, os.ErrInvalid)
+	require.Nil(t, set)
+
+	set, err = sysvipc.NewSemaphoreSetWithValues(key, []uint16{2, math.MaxInt16 + 1}, 0o600)
+	require.ErrorIs(t, err, test.ErrRange)
+	require.Nil(t, set)
+	require.Empty(t, test.SystemVSemaphoreIDs(t), "a failed second write must remove the set")
+
+	set, err = sysvipc.NewSemaphoreSetWithValues(key, []uint16{2, 0, math.MaxInt16}, 0o600)
+	require.NoError(t, err)
+	opened, err := sysvipc.OpenSemaphoreSet(key)
+	require.NoError(t, err)
+	require.Equal(t, set.ID(), opened.ID())
+	requireSemaphoreValue(t, opened, 0, 2)
+	requireSemaphoreValue(t, opened, 1, 0)
+	requireSemaphoreValue(t, opened, 2, math.MaxInt16)
+
+	duplicate, err := sysvipc.NewSemaphoreSetWithValues(key, []uint16{4}, 0o600)
+	require.ErrorIs(t, err, test.ErrExists)
+	require.Nil(t, duplicate)
+	requireSemaphoreValue(t, opened, 0, 2)
+	require.NoError(t, set.Remove())
+
+	initializeWithoutRemoval := func() {
+		test.RefuseSystemVSemaphoreRemoval(t)
+		set, err = sysvipc.NewSemaphoreSetWithValues(sysvipc.Private, []uint16{2, math.MaxInt16 + 1}, 0o600)
+	}
+	test.LockedThread(t, initializeWithoutRemoval)
+	require.Nil(t, set)
+	require.ErrorIs(t, err, test.ErrRange)
+	require.ErrorIs(t, err, test.ErrOperationNotPermitted)
+
+	ids := test.SystemVSemaphoreIDs(t)
+	require.Len(t, ids, 1)
+	idPattern := fmt.Sprintf(`\b%d\b`, ids[0])
+	require.Regexp(t, idPattern, err.Error(), "the error must identify the surviving semaphore set")
+
+	survivor, err := sysvipc.SemaphoreSetFromID(sysvipc.SemaphoreSetID(ids[0]))
+	require.NoError(t, err)
+	requireSemaphoreValue(t, survivor, 0, 2)
+	require.NoError(t, survivor.Remove())
+	require.Empty(t, test.SystemVSemaphoreIDs(t))
+}
 
 func TestSemaphoreSetIdentityAndMetadata(t *testing.T) {
 	if !test.IPCNamespace(t) {

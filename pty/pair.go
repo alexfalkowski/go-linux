@@ -44,3 +44,20 @@ func Open() (master, slave *os.File, err error) {
 
 	return os.NewFile(uintptr(masterFD), multiplexer), os.NewFile(slaveFD, "pty slave"), nil
 }
+
+// OpenWithSize opens a pair with [Open] and sets its initial window size
+// with [SetSize] on the master. The caller closes each file independently.
+// On failure it closes any acquired files and returns two nil files.
+func OpenWithSize(size Size) (master, slave *os.File, err error) {
+	master, slave, err = Open()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if err := SetSize(master, size); err != nil {
+		slave.Close()
+		master.Close()
+		return nil, nil, err
+	}
+	return master, slave, nil
+}

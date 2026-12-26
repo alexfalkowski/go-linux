@@ -31,6 +31,23 @@ func New() (*Watcher, error) {
 	return &Watcher{file: file}, nil
 }
 
+// NewWithWatch creates a watcher and returns the ID of its first watch.
+// The path and mask follow [Watcher.AddWatch]. The caller closes the watcher.
+// On failure NewWithWatch closes any acquired watcher and returns nil and ID zero.
+func NewWithWatch(path string, mask Mask) (*Watcher, WatchID, error) {
+	watcher, err := New()
+	if err != nil {
+		return nil, 0, err
+	}
+
+	id, err := watcher.AddWatch(path, mask)
+	if err != nil {
+		watcher.Close()
+		return nil, 0, err
+	}
+	return watcher, id, nil
+}
+
 // Watcher owns an inotify instance and all its watches. Methods are safe for
 // concurrent use; readers compete for batches. Sequences require caller
 // coordination. Do not copy a Watcher after first use. Its zero value owns

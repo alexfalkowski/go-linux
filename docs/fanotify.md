@@ -24,16 +24,13 @@ FID/name reporting, unprivileged FID groups, PIDFD reporting, pre-content/range 
 Run with the stated privilege; `directory` is an existing directory owned by the application:
 
 ```go
-group, err := fanotify.New(fanotify.Notification)
+mask := fanotify.CloseWrite | fanotify.EventOnChild
+group, err := fanotify.NewWithMark(fanotify.Notification, directory, mask, fanotify.OnlyDir)
 if err != nil {
     return err
 }
 defer group.Close()
 if err := group.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-    return err
-}
-if err := group.AddMark(directory,
-    fanotify.CloseWrite|fanotify.EventOnChild, fanotify.OnlyDir); err != nil {
     return err
 }
 for event, err := range group.Events() {
@@ -52,6 +49,8 @@ for event, err := range group.Events() {
     // The event is closed when this iteration ends.
 }
 ```
+
+`NewWithMark` closes the new group if installing the mark fails. Permission requests can start as soon as the mark is installed. Use `New` followed by `AddMark` when you need to prepare a responder first.
 
 The complete [executable examples](../fanotify/example_test.go) are invoked by the privileged integration fixture. `Events` lends an event only for the loop body. It closes that event after the body returns, including on break or panic, and closes every unread event from the consumed batch. Reusing the sequence starts reading the next kernel batch; discarded records do not resume. A cleanup error ends iteration; on early exit it cannot be yielded. No background goroutine is created.
 
