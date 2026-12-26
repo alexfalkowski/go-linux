@@ -25,7 +25,7 @@ func ExampleAffinity() {
 // The worker checks that its effective set contains just the selected CPU.
 //
 //	true
-func ExampleSetAffinity() {
+func ExampleSetAffinityCPUs() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -38,13 +38,7 @@ func ExampleSetAffinity() {
 		}
 
 		cpu := allowed.CPUs()[0]
-		set, err := sched.NewCPUSet(cpu)
-		if err != nil {
-			fmt.Println(err)
-			return
-		}
-
-		if err := sched.SetAffinity(set); err != nil {
+		if err := sched.SetAffinityCPUs(cpu); err != nil {
 			fmt.Println(err)
 			return
 		}
@@ -62,7 +56,7 @@ func ExampleSetAffinity() {
 }
 
 func TestSetAffinityExample(t *testing.T) {
-	test.RequireExampleOutput(t, ExampleSetAffinity, "true")
+	test.RequireExampleOutput(t, ExampleSetAffinityCPUs, "true")
 }
 
 // The worker reads back its block I/O priority after applying it.

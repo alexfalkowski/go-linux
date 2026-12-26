@@ -16,6 +16,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestOpenWithDeadlineRejectsInvalidOptions(t *testing.T) {
+	conn, err := sockdiag.OpenWithDeadline(netlink.Options{DatagramSize: 1}, time.Time{})
+	test.NoResource(t, conn, err, os.ErrInvalid)
+}
+
+func TestExpiredInitialDeadlineStopsTheFirstQuery(t *testing.T) {
+	deadline := time.Now().Add(-time.Second)
+	conn, err := sockdiag.OpenWithDeadline(netlink.Options{}, deadline)
+	require.NoError(t, err)
+	test.Cleanup(t, conn)
+
+	rows, err := conn.TCP(sockdiag.IPv4, sockdiag.Listen)
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	require.Nil(t, rows)
+}
+
 func TestTCPStateFilters(t *testing.T) {
 	verifyBothTCPFamilies(t)
 }

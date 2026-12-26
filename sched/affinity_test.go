@@ -45,6 +45,24 @@ func TestSetAffinityKeepsOnlyEligibleCPUs(t *testing.T) {
 	require.Equal(t, eligible, test.ThreadAffinity(t, thread))
 }
 
+func TestSetAffinityCPUsValidatesBeforeApplying(t *testing.T) {
+	if !test.AffinityProcess(t, 2) {
+		return
+	}
+
+	thread := test.LockThread()
+	allowed := test.ThreadAffinity(t, thread)
+	require.GreaterOrEqual(t, len(allowed), 2)
+	require.NoError(t, sched.SetAffinityCPUs(allowed[0]))
+	require.Equal(t, allowed[:1], test.ThreadAffinity(t, thread))
+
+	require.ErrorIs(t, sched.SetAffinityCPUs(allowed[1], -1), os.ErrInvalid)
+	require.Equal(t, allowed[:1], test.ThreadAffinity(t, thread))
+
+	require.NoError(t, sched.SetAffinityCPUs(allowed[1], allowed[0], allowed[1]))
+	require.Equal(t, allowed[:2], test.ThreadAffinity(t, thread))
+}
+
 func TestSetThreadAffinityLeavesCallerUnchanged(t *testing.T) {
 	if !test.AffinityProcess(t, 2) {
 		return

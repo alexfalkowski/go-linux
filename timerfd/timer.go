@@ -33,8 +33,8 @@ const Boottime Clock = 2
 type SetFlags uint8
 
 // CancelOnSet requests ECANCELED on a read after a discontinuous Realtime
-// clock change (Linux TFD_TIMER_CANCEL_ON_SET). It is valid only for SetAt
-// on a Realtime timer. It does not detect gradual clock adjustments.
+// clock change (Linux TFD_TIMER_CANCEL_ON_SET). Use it only with [NewAt]
+// or [Timer.SetAt] on Realtime. Gradual clock adjustments do not trigger it.
 const CancelOnSet SetFlags = 1
 
 // Now queries clock using [clock_gettime(2)]. Unknown clocks fail with
@@ -110,6 +110,38 @@ func New(clock Clock) (*Timer, error) {
 	}
 
 	return &Timer{file: file, clock: clock}, nil
+}
+
+// NewAfter creates a timer on clock and applies [Timer.SetAfter].
+// A zero initial duration leaves it disarmed. The caller closes the timer.
+// If setup fails, NewAfter closes any acquired timer and returns nil.
+func NewAfter(clock Clock, initial, interval time.Duration) (*Timer, error) {
+	timer, err := New(clock)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := timer.SetAfter(initial, interval); err != nil {
+		timer.Close()
+		return nil, err
+	}
+	return timer, nil
+}
+
+// NewAt creates a timer on deadline.Clock and applies [Timer.SetAt].
+// A zero timestamp leaves it disarmed. The caller closes the timer.
+// If setup fails, NewAt closes any acquired timer and returns nil.
+func NewAt(deadline Instant, interval time.Duration, flags SetFlags) (*Timer, error) {
+	timer, err := New(deadline.Clock)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := timer.SetAt(deadline, interval, flags); err != nil {
+		timer.Close()
+		return nil, err
+	}
+	return timer, nil
 }
 
 // Timer owns a Linux timerfd. Its methods are safe for concurrent use; reads

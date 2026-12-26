@@ -5,9 +5,10 @@
 // clock_gettime, and polling operations.
 //
 // New creates an owned, disarmed Timer for Monotonic, Realtime, or Boottime.
-// SetAfter arms relatively; SetAt uses a tagged Instant from the same Linux
-// clock, not Go's monotonic time origin. State and setters report relative
-// remaining time and interval. Close the timer when done.
+// NewAfter and NewAt set an initial schedule. SetAfter arms relatively.
+// SetAt uses an Instant tagged with the timer's Linux clock.
+// State and setters report relative remaining time and interval.
+// Close the timer when done.
 //
 // Read consumes native-endian eight-byte expiration records; ReadExpirations
 // decodes their counts. Reads wait through Go's poller, bounded by

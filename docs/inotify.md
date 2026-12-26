@@ -9,16 +9,13 @@ Good for rebuild triggers, search indexes, and caches that react to local file c
 ## Watch and iterate
 
 ```go
-watcher, err := inotify.New()
+mask := inotify.Create | inotify.MoveEvents | inotify.OnlyDir
+watcher, id, err := inotify.NewWithWatch(directory, mask)
 if err != nil {
     return err
 }
 defer watcher.Close()
 if err := watcher.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-    return err
-}
-id, err := watcher.AddWatch(directory, inotify.Create|inotify.MoveEvents|inotify.OnlyDir)
-if err != nil {
     return err
 }
 for event, err := range watcher.Events() {
@@ -36,6 +33,8 @@ for event, err := range watcher.Events() {
 ```
 
 `directory` is an existing readable directory; this snippet waits for external activity. Imports are `fmt`, `time`, and `github.com/alexfalkowski/go-linux/v7/inotify`. The [executable examples](../inotify/example_test.go) create their own events and also show removal, resuming iteration, and forwarding events to a channel with context cancellation.
+
+`NewWithWatch` returns the watcher and its first watch ID. If the watch fails, it closes the watcher and returns nil and ID zero. Call `AddWatch` for additional paths.
 
 `New` returns one owned watcher, already nonblocking, close-on-exec, and registered with Go's poller. It returns no resource on failure and closes anything acquired. `Close` releases all watches and interrupts pending reads; arrange it after successful creation. Descriptors and syscall plumbing stay private. There is no adoption API or independent watch resource to close.
 

@@ -162,9 +162,12 @@ func TestIncompleteResponsesCloseTheConnection(t *testing.T) {
 }
 
 func TestExpiredSendDeadlineLeavesConnectionUsable(t *testing.T) {
-	conn := test.Netlink(t, socket.Generic, netlink.Options{})
-	require.NoError(t, conn.SetDeadline(time.Now().Add(-time.Second)))
-	_, err := conn.LookupFamily("nlctrl")
+	deadline := time.Now().Add(-time.Second)
+	conn, err := netlink.OpenWithDeadline(socket.Generic, netlink.Options{}, deadline)
+	require.NoError(t, err)
+	test.Cleanup(t, conn)
+
+	_, err = conn.LookupFamily("nlctrl")
 	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 	require.NoError(t, conn.SetDeadline(time.Now().Add(time.Second)))
 	_, err = conn.LookupFamily("nlctrl")
@@ -181,6 +184,8 @@ func TestInvalidConnectionOptionsReturnNoOwner(t *testing.T) {
 		{Validation: 255},
 	} {
 		conn, err := netlink.Open(socket.Generic, options)
+		test.NoResource(t, conn, err, os.ErrInvalid)
+		conn, err = netlink.OpenWithDeadline(socket.Generic, options, time.Time{})
 		test.NoResource(t, conn, err, os.ErrInvalid)
 	}
 	conn, err := netlink.Open(-1, netlink.Options{})

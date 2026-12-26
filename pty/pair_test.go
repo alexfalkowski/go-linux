@@ -123,6 +123,11 @@ func checkOpenDescriptorExhaustion(t *testing.T) {
 	require.Nil(t, master)
 	require.Nil(t, slave)
 
+	master, slave, err = pty.OpenWithSize(pty.Size{Rows: 24, Columns: 80})
+	require.ErrorIs(t, err, test.ErrTooManyOpenFiles)
+	require.Nil(t, master)
+	require.Nil(t, slave)
+
 	slot := release()
 	master, slave, err = pty.Open()
 	require.ErrorIs(t, err, test.ErrTooManyOpenFiles)

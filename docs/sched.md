@@ -21,11 +21,7 @@ if err != nil {
     return err
 }
 cpu := allowed.CPUs()[0]
-set, err := sched.NewCPUSet(cpu)
-if err != nil {
-    return err
-}
-if err := sched.SetAffinity(set); err != nil {
+if err := sched.SetAffinityCPUs(cpu); err != nil {
     return err
 }
 // Run the work synchronously on this goroutine.
@@ -33,6 +29,8 @@ if err := sched.SetAffinity(set); err != nil {
 
 The imports are `runtime` and `github.com/alexfalkowski/go-linux/v7/sched`.
 [Executable examples](../sched/example_test.go).
+
+`SetAffinityCPUs` validates logical CPU IDs with `NewCPUSet` before calling `SetAffinity`. An empty request reaches Linux. Use `SetAffinity` directly to reuse a `CPUSet`.
 
 Affinity is per OS thread. Existing sibling threads retain their own masks.
 An OS thread or child process created by the affected thread can inherit its

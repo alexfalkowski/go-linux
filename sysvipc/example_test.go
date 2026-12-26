@@ -59,17 +59,11 @@ func TestExampleQueueReceive(t *testing.T) {
 //
 //	1 slot, 1 buffer remaining
 func ExampleSemaphoreSet_OperateTimed() {
-	set, err := sysvipc.NewSemaphoreSet(sysvipc.Private, 2, 0o600)
+	set, err := sysvipc.NewSemaphoreSetWithValues(sysvipc.Private, []uint16{2, 3}, 0o600)
 	if err != nil {
 		panic(err)
 	}
 	defer removeExampleSemaphoreSet(set)
-	if err := set.SetValue(0, 2); err != nil {
-		panic(err)
-	}
-	if err := set.SetValue(1, 3); err != nil {
-		panic(err)
-	}
 
 	worker, err := sysvipc.SemaphoreSetFromID(set.ID())
 	if err != nil {

@@ -108,6 +108,16 @@ a lookup key. Peers can reconstruct an address from the set's
 identifies the whole set. A `SemaphoreIndex` identifies one position within
 it, starting at zero. An ID of zero can identify a live set.
 
+Use `sysvipc.NewSemaphoreSetWithValues(sysvipc.Private, []uint16{2, 3}, 0o600)`
+to start with two slots and three buffers. Supply at least one value and
+grant alter permission. The helper calls `SetValue` for each index in order,
+including zeros. With a nonzero key, peers can see a partially initialized
+set. Coordinate access or share a private ID only after success.
+
+A failed write triggers removal of the new set and returns no set. If removal
+also fails, the error includes the set ID and wraps both errors. Check the
+set's identity in the same IPC namespace before attempting cleanup.
+
 The kernel set survives the creating process. The creator, owner, or an
 appropriately privileged process calls `Remove` to delete it and wake blocked
 batches with `EIDRM`. The Go address holds no kernel reference. Operations on

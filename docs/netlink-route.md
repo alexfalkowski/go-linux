@@ -9,15 +9,13 @@ Good for network inventory, interface configuration, and routing agents that rea
 ## Read current state
 
 ```go
-conn, err := route.Open(netlink.Options{Validation: netlink.StrictValidation})
+deadline := time.Now().Add(5 * time.Second)
+conn, err := route.OpenWithDeadline(netlink.Options{Validation: netlink.StrictValidation}, deadline)
 if err != nil {
     return err
 }
 defer conn.Close()
 
-if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-    return err
-}
 links, err := conn.Links()
 if err != nil {
     return err
@@ -26,6 +24,8 @@ for _, link := range links {
     fmt.Println(link.Index, link.Name, link.MTU, link.Flags&route.Up != 0)
 }
 ```
+
+`OpenWithDeadline` sets an absolute deadline for request I/O after opening the socket. It closes the connection on setup failure. Use `SetDeadline` to renew the deadline or pass `time.Time{}` to clear it.
 
 Import `github.com/alexfalkowski/go-linux/v7/netlink/route` and `github.com/alexfalkowski/go-linux/v7/netlink`, plus the standard packages used above. `Addresses`, `Routes`, `Neighbors`, and `Rules` each select one IP family. Use `route.IPv4` or `route.IPv6`. `Links` lists interfaces independently of IP configuration. The executable examples cover interface and route listing.
 

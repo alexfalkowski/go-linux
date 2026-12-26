@@ -31,6 +31,19 @@ func SetAffinity(set CPUSet) error {
 	return setAffinity(0, set)
 }
 
+// SetAffinityCPUs builds a [CPUSet] with [NewCPUSet] and applies it to the
+// calling OS thread with [SetAffinity]. Use a dedicated locked goroutine and
+// keep it locked until it exits. IDs outside 0 through 65535 leave affinity
+// unchanged. Linux can exclude unavailable CPUs from the effective set.
+func SetAffinityCPUs(cpus ...int) error {
+	set, err := NewCPUSet(cpus...)
+	if err != nil {
+		return err
+	}
+
+	return SetAffinity(set)
+}
+
 // ThreadID is a numeric Linux thread ID in the caller's PID namespace. It can
 // be reused after a thread exits. Explicit operations require a positive ID
 // representable as a signed 32-bit Linux pid_t.

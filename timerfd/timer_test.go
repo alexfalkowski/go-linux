@@ -32,6 +32,49 @@ func TestTimersStartDisarmedUsingTheSelectedClock(t *testing.T) {
 	}
 }
 
+func TestNewAfterStartsOnTheSelectedClock(t *testing.T) {
+	before := test.Descriptors(t)
+	timer, err := timerfd.NewAfter(timerfd.Boottime, time.Hour, time.Minute)
+	require.NoError(t, err)
+	test.Cleanup(t, timer)
+
+	state := test.Value(t, timer.State)
+	require.Greater(t, state.Remaining, 59*time.Minute)
+	require.LessOrEqual(t, state.Remaining, time.Hour)
+	require.Equal(t, time.Minute, state.Interval)
+	_, err = timer.SetAt(timerfd.Instant{Clock: timerfd.Boottime}, 0, 0)
+	require.NoError(t, err)
+	require.NoError(t, timer.Close())
+	require.Equal(t, before, test.Descriptors(t))
+}
+
+func TestNewAtUsesTheDeadlineClockAndFlags(t *testing.T) {
+	before := test.Descriptors(t)
+	past := timerfd.Instant{Clock: timerfd.Realtime, Nanoseconds: 1}
+	timer, err := timerfd.NewAt(past, time.Second, timerfd.CancelOnSet)
+	require.NoError(t, err)
+	test.Cleanup(t, timer)
+	fd := test.NewDescriptor(t, before)
+	test.AbsoluteTimerFlags(t, fd, timerfd.CancelOnSet)
+
+	require.NoError(t, timer.SetReadDeadline(time.Now().Add(5*time.Second)))
+	require.Positive(t, test.Value(t, timer.ReadExpirations))
+	require.Equal(t, time.Second, test.Value(t, timer.State).Interval)
+}
+
+func TestInvalidInitialSchedulesReleaseTimers(t *testing.T) {
+	before := test.Descriptors(t)
+	timer, err := timerfd.NewAfter(timerfd.Monotonic, -1, 0)
+	require.ErrorIs(t, err, os.ErrInvalid)
+	require.Nil(t, timer)
+	require.Equal(t, before, test.Descriptors(t))
+
+	timer, err = timerfd.NewAt(timerfd.Instant{Clock: timerfd.Boottime}, 0, timerfd.CancelOnSet)
+	require.ErrorIs(t, err, os.ErrInvalid)
+	require.Nil(t, timer)
+	require.Equal(t, before, test.Descriptors(t))
+}
+
 func TestNowReturnsANormalizedReadingOfTheSelectedClock(t *testing.T) {
 	for _, scenario := range test.Clocks() {
 		t.Run(scenario.Name, func(t *testing.T) {
@@ -553,6 +596,11 @@ func TestInvalidClocksLeaveNoDescriptorsBehind(t *testing.T) {
 			timer, err := timerfd.New(scenario.clock)
 			require.Nil(t, timer, scenario.name)
 			require.ErrorIs(t, err, os.ErrInvalid, scenario.name)
+
+			timer, err = timerfd.NewAfter(scenario.clock, time.Second, 0)
+			test.NoResource(t, timer, err, os.ErrInvalid)
+			timer, err = timerfd.NewAt(timerfd.Instant{Clock: scenario.clock}, 0, 0)
+			test.NoResource(t, timer, err, os.ErrInvalid)
 
 			now, err := timerfd.Now(scenario.clock)
 			require.Equal(t, timerfd.Instant{}, now, scenario.name)

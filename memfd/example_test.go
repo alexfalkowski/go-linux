@@ -42,18 +42,15 @@ func ExampleFile_AddSeals() {
 }
 
 func ExampleFile_Map() {
-	file, err := memfd.New("shared-page", memfd.Options{})
+	page := os.Getpagesize()
+	file, err := memfd.NewWithSize("shared-page", int64(page), memfd.Options{})
 	if err != nil {
 		panic(err)
 	}
 
 	defer file.Close()
 
-	if err := file.Truncate(int64(os.Getpagesize())); err != nil {
-		panic(err)
-	}
-
-	region, err := file.Map(0, os.Getpagesize(), mmap.Options{
+	region, err := file.Map(0, page, mmap.Options{
 		Mode: mmap.Shared, Protection: mmap.Read | mmap.Write,
 	})
 	if err != nil {

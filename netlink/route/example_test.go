@@ -16,15 +16,13 @@ import (
 )
 
 func ExampleConn_Links() {
-	conn, err := route.Open(netlink.Options{Validation: netlink.StrictValidation})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := route.OpenWithDeadline(netlink.Options{Validation: netlink.StrictValidation}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
 
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 	links, err := conn.Links()
 	if err != nil {
 		panic(err)
@@ -39,15 +37,13 @@ func ExampleConn_Links() {
 }
 
 func ExampleConn_Routes() {
-	conn, err := route.Open(netlink.Options{})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := route.OpenWithDeadline(netlink.Options{}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
 
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 	routes, err := conn.Routes(route.IPv4)
 	if err != nil {
 		panic(err)
@@ -67,14 +63,12 @@ func ExampleConn_Routes() {
 //	host0
 func ExampleConn_AddVeth() {
 	// Run in a private network namespace with CAP_NET_ADMIN.
-	conn, err := route.Open(netlink.Options{})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := route.OpenWithDeadline(netlink.Options{}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 
 	if err := conn.AddVeth(route.VethConfig{Name: "host0", PeerName: "peer0"}); err != nil {
 		panic(err)
@@ -107,15 +101,13 @@ func TestAddVethExample(t *testing.T) {
 //	added 192.0.2.2 on demo0
 func ExampleConn_AddNeighbor() {
 	// Run in a private network namespace with CAP_NET_ADMIN.
-	conn, err := route.Open(netlink.Options{})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := route.OpenWithDeadline(netlink.Options{}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
 
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 	if err := conn.AddLink("demo0", route.Dummy); err != nil {
 		panic(err)
 	}
@@ -152,15 +144,13 @@ func TestAddNeighborExample(t *testing.T) {
 //	added rule for 192.0.2.0/24 using table 1001
 func ExampleConn_AddRule() {
 	// Run in a private network namespace with CAP_NET_ADMIN.
-	conn, err := route.Open(netlink.Options{})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := route.OpenWithDeadline(netlink.Options{}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
 
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 	ruleConfig := route.RuleConfig{
 		Family: route.IPv4, Priority: 100, Action: route.RuleLookup, Table: 1001,
 		Selector: route.RuleSelector{Source: netip.MustParsePrefix("192.0.2.0/24")},
@@ -182,15 +172,13 @@ func TestAddRuleExample(t *testing.T) {
 }
 
 func ExampleConn_LookupRoute() {
-	conn, err := route.Open(netlink.Options{Validation: netlink.StrictValidation})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := route.OpenWithDeadline(netlink.Options{Validation: netlink.StrictValidation}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
 
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 	path, err := conn.LookupRoute(route.RouteQuery{Destination: netip.MustParseAddr("127.0.0.1")})
 	if err != nil {
 		panic(err)
@@ -205,15 +193,13 @@ func ExampleConn_LookupRoute() {
 //	added 192.0.2.0/24 via nexthop 42
 func ExampleConn_AddRouteWithPaths() {
 	// Run with CAP_NET_ADMIN in a private network namespace with an active uplink0.
-	conn, err := route.Open(netlink.Options{})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := route.OpenWithDeadline(netlink.Options{}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
 
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 	link, err := net.InterfaceByName("uplink0")
 	if err != nil {
 		panic(err)

@@ -18,14 +18,12 @@ func ExampleConn_TCP() {
 	}
 	defer listener.Close()
 
-	conn, err := sockdiag.Open(netlink.Options{})
+	deadline := time.Now().Add(5 * time.Second)
+	conn, err := sockdiag.OpenWithDeadline(netlink.Options{}, deadline)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		panic(err)
-	}
 
 	sockets, err := conn.TCP(sockdiag.IPv4, sockdiag.Listen)
 	if err != nil {
