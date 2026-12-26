@@ -23,7 +23,7 @@ import (
 // invalid mode matches [os.ErrInvalid]. With a valid mode, a closed file matches
 // [os.ErrClosed]. Errors use [os.PathError] and preserve errno.
 func Flock(f *os.File, mode LockMode) error {
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return &os.PathError{Op: "flock", Err: os.ErrInvalid}
 	}
 

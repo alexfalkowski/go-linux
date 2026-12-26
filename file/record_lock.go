@@ -123,7 +123,7 @@ type RecordLockConflict struct {
 }
 
 func recordLock(f *os.File, scope RecordLockScope, lock RecordLock, posixCommand, ofdCommand int) (unix.Flock_t, error) {
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return unix.Flock_t{}, &os.PathError{Op: "fcntl", Err: os.ErrInvalid}
 	}
 

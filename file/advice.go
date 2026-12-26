@@ -21,7 +21,7 @@ import (
 // os.ErrInvalid. A range end beyond MaxInt64 returns EFBIG. The file is
 // borrowed, its offset is preserved, and errors use *os.PathError.
 func Fadvise(f *os.File, advice Advice, offset, length int64) error {
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return &os.PathError{Op: "fadvise", Err: os.ErrInvalid}
 	}
 
@@ -56,7 +56,7 @@ func Fadvise(f *os.File, advice Advice, offset, length int64) error {
 // A range end beyond MaxInt64 returns EFBIG. The file is borrowed, its offset
 // is preserved, and errors use *os.PathError.
 func Readahead(f *os.File, offset, length int64) error {
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return &os.PathError{Op: "readahead", Err: os.ErrInvalid}
 	}
 

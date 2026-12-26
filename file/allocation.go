@@ -22,7 +22,7 @@ import (
 // An operation may block in the kernel. Fallocate performs one kernel call
 // for valid input, without retries, emulation, or rollback.
 func Fallocate(f *os.File, mode AllocationMode, offset, length int64) error {
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return &os.PathError{Op: "fallocate", Err: os.ErrInvalid}
 	}
 

@@ -45,7 +45,7 @@ func SyncFS(f *os.File) error {
 // [os.PathError] and preserve errno returned by Linux.
 func SyncRange(f *os.File, flags SyncRangeFlags, offset, length int64) error {
 	const op = "sync_file_range"
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return &os.PathError{Op: op, Err: os.ErrInvalid}
 	}
 
@@ -80,7 +80,7 @@ const Writeback SyncRangeFlags = unix.SYNC_FILE_RANGE_WRITE
 const WaitAfter SyncRangeFlags = unix.SYNC_FILE_RANGE_WAIT_AFTER
 
 func syncFile(f *os.File, op string, operation func(int) error) error {
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return &os.PathError{Op: op, Err: os.ErrInvalid}
 	}
 

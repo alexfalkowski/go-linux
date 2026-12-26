@@ -61,6 +61,36 @@ func ExampleOpenAt() {
 }
 
 func ExampleLink() {
+	path, err := os.MkdirTemp("", "manifest-example-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(path)
+
+	draft, err := file.Open(path, file.TempFile|file.WriteOnly, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	defer draft.Close()
+
+	if _, err := draft.WriteString("ready"); err != nil {
+		panic(err)
+	}
+	name := filepath.Join(path, "manifest")
+	if err := file.Link(draft, name); err != nil {
+		panic(err)
+	}
+
+	manifest, err := os.ReadFile(name)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(string(manifest))
+
+	// Output: ready
+}
+
+func ExampleLinkAt() {
 	path, err := os.MkdirTemp("", "publish-example-")
 	if err != nil {
 		panic(err)
@@ -86,7 +116,7 @@ func ExampleLink() {
 	if _, err := draft.WriteString("ready"); err != nil {
 		panic(err)
 	}
-	if err := file.Link(draft, dir, "manifest"); err != nil {
+	if err := file.LinkAt(draft, dir, "manifest"); err != nil {
 		panic(err)
 	}
 
@@ -241,6 +271,31 @@ func ExampleReadExtents() {
 }
 
 func ExampleRename() {
+	path, err := os.MkdirTemp("", "publish-example-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(path)
+
+	pending := filepath.Join(path, "pending")
+	active := filepath.Join(path, "active")
+	if err := os.WriteFile(pending, []byte("new"), 0o600); err != nil {
+		panic(err)
+	}
+	if err := file.Rename(pending, active, file.NoReplace); err != nil {
+		panic(err)
+	}
+
+	contents, err := os.ReadFile(active)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(string(contents))
+
+	// Output: new
+}
+
+func ExampleRenameAt() {
 	path, err := os.MkdirTemp("", "rename-example-")
 	if err != nil {
 		panic(err)
@@ -261,7 +316,7 @@ func ExampleRename() {
 		panic(err)
 	}
 
-	if err := file.Rename(dir, "ready", dir, "active", file.Exchange); err != nil {
+	if err := file.RenameAt(dir, "ready", dir, "active", file.Exchange); err != nil {
 		panic(err)
 	}
 
@@ -621,7 +676,7 @@ func writeRotatedLog(directory string) (err error) {
 	if err := writeLogSegment(filepath.Join(directory, "0001.pending"), "first\nsecond\n"); err != nil {
 		return err
 	}
-	if err := file.Rename(dir, "0001.pending", dir, "0001.log", file.NoReplace); err != nil {
+	if err := file.RenameAt(dir, "0001.pending", dir, "0001.log", file.NoReplace); err != nil {
 		return err
 	}
 	// The file sync covers the records. The directory sync covers the name.

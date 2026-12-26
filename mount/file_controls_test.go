@@ -168,7 +168,7 @@ func TestRenameCreatesXFSWhiteout(t *testing.T) {
 				require.NoError(t, os.WriteFile(newPath, []byte("old target"), 0o600))
 			}
 
-			require.NoError(t, file.Rename(dir, "source", dir, "target", scenario.mode))
+			require.NoError(t, file.RenameAt(dir, "source", dir, "target", scenario.mode))
 
 			moved, err := os.Stat(newPath)
 			require.NoError(t, err)
@@ -194,7 +194,7 @@ func TestRenameXFSWhiteoutNoReplacePreservesExistingNames(t *testing.T) {
 	require.NoError(t, os.WriteFile(oldPath, []byte("source contents"), 0o600))
 	require.NoError(t, os.WriteFile(newPath, []byte("target contents"), 0o600))
 
-	err := file.Rename(dir, "source", dir, "target", file.WhiteoutNoReplace)
+	err := file.RenameAt(dir, "source", dir, "target", file.WhiteoutNoReplace)
 	require.ErrorIs(t, err, test.ErrExists)
 
 	source, err := os.ReadFile(oldPath)

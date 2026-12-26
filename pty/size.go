@@ -5,6 +5,7 @@ package pty
 import (
 	"os"
 
+	"github.com/alexfalkowski/go-linux/v7/file"
 	"golang.org/x/sys/unix"
 )
 
@@ -32,7 +33,7 @@ type Size struct {
 // [TIOCSWINSZ]: https://man7.org/linux/man-pages/man2/TIOCSWINSZ.2const.html
 func SetSize(terminal *os.File, size Size) error {
 	const operation = "TIOCSWINSZ"
-	if terminal == nil || *terminal == (os.File{}) {
+	if file.IsNilOrZero(terminal) {
 		return &os.PathError{Op: operation, Err: os.ErrInvalid}
 	}
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"unsafe"
 
+	"github.com/alexfalkowski/go-linux/v7/file"
 	"golang.org/x/sys/unix"
 )
 
@@ -109,7 +110,7 @@ func (listener *Listener) AddFileAndRespond(id NotificationID, source *os.File, 
 
 func (listener *Listener) addFile(id NotificationID, source *os.File, options FileOptions, flags uint32) (int, error) {
 	const operation = "seccomp notification add file"
-	if source == nil || *source == (os.File{}) {
+	if file.IsNilOrZero(source) {
 		return -1, os.NewSyscallError(operation, os.ErrInvalid)
 	}
 

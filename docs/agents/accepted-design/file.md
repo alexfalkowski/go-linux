@@ -10,9 +10,11 @@ The [usage guide](../../file.md) owns operations and caller examples; [verificat
 
 ## Preserve the requested kernel operation
 
-OpenAt passes names unchanged. Cleaning a path in userspace can change symlink/parent traversal or trailing-slash semantics; retrying without a restriction could violate the caller's security policy. Cached lookup failure remains observable for the same reason. Rename uses one renameat2 operation instead of racy existence checks or multi-step exchange emulation. OpenAt supplies lookup restrictions. StatAt, Link, and Rename use ordinary path resolution.
+OpenAt passes names unchanged. Cleaning a path in userspace can change symlink/parent traversal or trailing-slash semantics; retrying without a restriction could violate the caller's security policy. Cached lookup failure remains observable for the same reason. Only OpenAt supplies lookup restrictions. StatAt, Link, LinkAt, Rename, and RenameAt use ordinary path resolution.
 
-Borrowed descriptors are pinned for the syscall rather than duplicated and retained. Nested lifetime references permit Rename to use the same anchor twice without introducing lock-order synchronization. This protects identity against concurrent close but does not interrupt blocking filesystem work. See [the private borrowing boundary](../../../file/control.go).
+Link and Rename pass AT_FDCWD to linkat and renameat2 so callers can use ordinary paths without opening extra directories. Link still takes the source by handle so it can publish an unnamed inode. LinkAt and RenameAt keep explicit directory anchors. Both rename forms use one renameat2 operation to preserve atomic replacement and exchange.
+
+Borrowed descriptors are pinned for the syscall rather than duplicated and retained. Nested lifetime references permit RenameAt to use the same anchor twice without introducing lock-order synchronization. This protects identity against concurrent close but does not interrupt blocking filesystem work. See [the private borrowing boundary](../../../file/control.go).
 
 Unnamed creation and direct and synchronous I/O use the existing openat2 binding so callers can select those kernel flags with the same lookup restrictions. Publishing uses the maintained linkat binding with AT_EMPTY_PATH. Linux 7.0 checks open-time credentials or capability against the source handle, so publication can use that handle directly without a procfs path dependency. Direct-I/O alignment stays with the filesystem and the caller's buffer allocation. [Linux 7.0 open implementation](https://github.com/torvalds/linux/blob/v7.0/fs/open.c) · [Linux 7.0 link implementation](https://github.com/torvalds/linux/blob/v7.0/fs/namei.c)
 

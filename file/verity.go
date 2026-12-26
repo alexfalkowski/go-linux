@@ -41,7 +41,7 @@ type VerityDigest struct {
 //
 // [fs-verity]: https://docs.kernel.org/filesystems/fsverity.html#fs-ioc-enable-verity
 func EnableVerity(f *os.File) error {
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return &os.PathError{Op: "enable-verity", Err: os.ErrInvalid}
 	}
 
@@ -72,7 +72,7 @@ func EnableVerity(f *os.File) error {
 //
 // [fs-verity file digest]: https://docs.kernel.org/filesystems/fsverity.html#fs-ioc-measure-verity
 func MeasureVerity(f *os.File) (VerityDigest, error) {
-	if f == nil || *f == (os.File{}) {
+	if IsNilOrZero(f) {
 		return VerityDigest{}, &os.PathError{Op: "measure-verity", Err: os.ErrInvalid}
 	}
 

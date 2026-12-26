@@ -38,7 +38,7 @@ const (
 //
 // [FIEMAP]: https://docs.kernel.org/filesystems/fiemap.html
 func ReadExtents(f *os.File, offset, length uint64, limit uint32) (ExtentPage, error) {
-	invalidFile := f == nil || *f == (os.File{})
+	invalidFile := IsNilOrZero(f)
 	invalidRange := length == 0 || length > math.MaxUint64-offset
 	invalidLimit := limit == 0 || limit > maxExtentPage
 	if invalidFile || invalidRange || invalidLimit {

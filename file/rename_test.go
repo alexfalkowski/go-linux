@@ -12,7 +12,35 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRenameMovesBetweenDirectoryAnchorsAndReplaces(t *testing.T) {
+func TestRenameUsesTheWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	source := filepath.Join(root, "pending")
+	require.NoError(t, os.WriteFile(source, []byte("ready"), 0o600))
+
+	require.NoError(t, file.Rename("pending", "active", file.NoReplace))
+	require.NoFileExists(t, source)
+	contents, err := os.ReadFile(filepath.Join(root, "active"))
+	require.NoError(t, err)
+	require.Equal(t, "ready", string(contents))
+
+	require.NoError(t, os.WriteFile(source, []byte("next"), 0o600))
+	err = file.Rename("pending", "active", file.NoReplace)
+	require.ErrorIs(t, err, test.ErrExists)
+	contents, err = os.ReadFile("active")
+	require.NoError(t, err)
+	require.Equal(t, "ready", string(contents))
+
+	require.NoError(t, file.Rename("pending", "active", file.Exchange))
+	contents, err = os.ReadFile("active")
+	require.NoError(t, err)
+	require.Equal(t, "next", string(contents))
+	previous, err := os.ReadFile(source)
+	require.NoError(t, err)
+	require.Equal(t, "ready", string(previous))
+}
+
+func TestRenameAtMovesBetweenDirectoryAnchorsAndReplaces(t *testing.T) {
 	oldPath, newPath := t.TempDir(), t.TempDir()
 	oldDir, newDir := test.OpenFile(t, oldPath), test.OpenFile(t, newPath)
 	require.NoError(t, os.WriteFile(filepath.Join(oldPath, "source"), []byte("new contents"), 0o600))
@@ -20,7 +48,7 @@ func TestRenameMovesBetweenDirectoryAnchorsAndReplaces(t *testing.T) {
 
 	oldFile := test.OpenFile(t, filepath.Join(oldPath, "source"))
 
-	require.NoError(t, file.Rename(oldDir, "source", newDir, "destination", file.Replace))
+	require.NoError(t, file.RenameAt(oldDir, "source", newDir, "destination", file.Replace))
 
 	_, err := os.Stat(filepath.Join(oldPath, "source"))
 	require.ErrorIs(t, err, os.ErrNotExist)
@@ -37,14 +65,14 @@ func TestRenameMovesBetweenDirectoryAnchorsAndReplaces(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestRenameNoReplaceLeavesExistingEntriesIntact(t *testing.T) {
+func TestRenameAtNoReplaceLeavesExistingEntriesIntact(t *testing.T) {
 	root := t.TempDir()
 	dir := test.OpenFile(t, root)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "source"), []byte("source"), 0o600))
 
 	require.NoError(t, os.Symlink("absent", filepath.Join(root, "destination")))
 
-	err := file.Rename(dir, "source", dir, "destination", file.NoReplace)
+	err := file.RenameAt(dir, "source", dir, "destination", file.NoReplace)
 	require.ErrorIs(t, err, test.ErrExists, "a dangling destination symlink still exists")
 
 	contents, err := os.ReadFile(filepath.Join(root, "source"))
@@ -55,7 +83,7 @@ func TestRenameNoReplaceLeavesExistingEntriesIntact(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "absent", target)
 
-	require.NoError(t, file.Rename(dir, "source", dir, "new", file.NoReplace))
+	require.NoError(t, file.RenameAt(dir, "source", dir, "new", file.NoReplace))
 
 	_, err = os.Stat(filepath.Join(root, "source"))
 	require.ErrorIs(t, err, test.ErrNotExist)
@@ -65,7 +93,7 @@ func TestRenameNoReplaceLeavesExistingEntriesIntact(t *testing.T) {
 	require.Equal(t, "source", string(contents))
 }
 
-func TestRenameExchangeSwapsDifferentTypesWithoutFollowingFinalLinks(t *testing.T) {
+func TestRenameAtExchangeSwapsDifferentTypesWithoutFollowingFinalLinks(t *testing.T) {
 	root := t.TempDir()
 	dir := test.OpenFile(t, root)
 	require.NoError(t, os.Mkdir(filepath.Join(root, "directory"), 0o700))
@@ -74,7 +102,7 @@ func TestRenameExchangeSwapsDifferentTypesWithoutFollowingFinalLinks(t *testing.
 
 	require.NoError(t, os.Symlink("absent", filepath.Join(root, "link")))
 
-	require.NoError(t, file.Rename(dir, "directory", dir, "link", file.Exchange))
+	require.NoError(t, file.RenameAt(dir, "directory", dir, "link", file.Exchange))
 
 	target, err := os.Readlink(filepath.Join(root, "directory"))
 	require.NoError(t, err)
@@ -84,7 +112,7 @@ func TestRenameExchangeSwapsDifferentTypesWithoutFollowingFinalLinks(t *testing.
 	require.NoError(t, err)
 	require.Equal(t, "nested", string(contents))
 
-	err = file.Rename(dir, "link", dir, "missing", file.Exchange)
+	err = file.RenameAt(dir, "link", dir, "missing", file.Exchange)
 	require.ErrorIs(t, err, test.ErrNotExist)
 
 	contents, err = os.ReadFile(filepath.Join(root, "link", "child"))
@@ -93,7 +121,9 @@ func TestRenameExchangeSwapsDifferentTypesWithoutFollowingFinalLinks(t *testing.
 }
 
 func TestRenamePreservesBothNamesAndErrno(t *testing.T) {
-	dir := test.OpenFile(t, t.TempDir())
+	root := t.TempDir()
+	t.Chdir(root)
+	dir := test.OpenFile(t, root)
 	for _, scenario := range []struct {
 		wantErr error
 		name    string
@@ -108,7 +138,7 @@ func TestRenamePreservesBothNamesAndErrno(t *testing.T) {
 		{name: "whiteout with exchange", old: "source", mode: file.Whiteout | file.Exchange, wantErr: os.ErrInvalid},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			err := file.Rename(dir, scenario.old, dir, "destination", scenario.mode)
+			err := file.Rename(scenario.old, "destination", scenario.mode)
 			require.ErrorIs(t, err, scenario.wantErr)
 
 			var linkErr *os.LinkError
@@ -116,8 +146,21 @@ func TestRenamePreservesBothNamesAndErrno(t *testing.T) {
 			require.Equal(t, scenario.old, linkErr.Old)
 			require.Equal(t, "destination", linkErr.New)
 			require.Equal(t, "renameat2", linkErr.Op)
+
+			err = file.RenameAt(dir, scenario.old, dir, "destination", scenario.mode)
+			require.ErrorIs(t, err, scenario.wantErr)
+			var anchoredErr *os.LinkError
+			require.ErrorAs(t, err, &anchoredErr)
+			require.Equal(t, linkErr, anchoredErr)
 		})
 	}
+}
+
+func TestRenameAtRejectsZeroDirectories(t *testing.T) {
+	dir := test.OpenFile(t, t.TempDir())
+	var zero os.File
+	require.ErrorIs(t, file.RenameAt(&zero, "source", dir, "target", file.Replace), os.ErrInvalid)
+	require.ErrorIs(t, file.RenameAt(dir, "source", &zero, "target", file.Replace), os.ErrInvalid)
 }
 
 func TestDirectoryAnchorsSurviveTheirOwnRename(t *testing.T) {
@@ -132,7 +175,7 @@ func TestDirectoryAnchorsSurviveTheirOwnRename(t *testing.T) {
 
 	require.NoError(t, os.Mkdir(original, 0o700))
 
-	require.NoError(t, file.Rename(dir, "source", dir, "destination", file.NoReplace))
+	require.NoError(t, file.RenameAt(dir, "source", dir, "destination", file.NoReplace))
 
 	opened, err := file.OpenAt(dir, "destination", file.OpenOptions{Resolve: file.Beneath})
 	require.NoError(t, err)

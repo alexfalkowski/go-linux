@@ -24,9 +24,7 @@ import (
 //
 // [FICLONE]: https://man7.org/linux/man-pages/man2/FICLONERANGE.2const.html
 func Clone(source, destination *os.File) error {
-	invalidSource := source == nil || *source == (os.File{})
-	invalidDestination := destination == nil || *destination == (os.File{})
-	if invalidSource || invalidDestination {
+	if IsNilOrZero(source) || IsNilOrZero(destination) {
 		return &os.LinkError{Op: "ficlone", Err: os.ErrInvalid}
 	}
 
