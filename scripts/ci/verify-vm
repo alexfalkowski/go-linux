@@ -125,7 +125,10 @@ for suite in "${suites[@]}"; do
           package_dir=netlink/route
           tests=(TestLinkPacingAndMulticast)
           ;;
-        uring) tests=(TestExtendedBufferUpdates TestPartialBufferUpdateRetainsUnchangedSlot TestFixedVectorsTransferSlicesInOrder) ;;
+        uring)
+          tests=(TestExtendedBufferUpdates TestPartialBufferUpdateRetainsUnchangedSlot
+            TestFixedVectorsTransferSlicesInOrder TestFallocateFailureCancelsLinkedWriteAndSync)
+          ;;
         perf) tests=(TestRegisterSampling TestSamplerWakesForSoftwareSample) ;;
         keyring) tests=(TestKernelRingLookupPreservesSession TestPrivateSessionIsInheritedByWorker) ;;
       esac
