@@ -18,6 +18,8 @@ arm64. Their containers share the machine kernel. CI sets
 `GO_LINUX_TEST_RUNNER_KERNEL=host` for that coverage, checks the requested
 architecture, and records the actual kernel release in each environment report.
 
+Each container verification job restores Go modules and compiled packages from `~/.cache/go-linux` on the runner and saves the cache after successful verification. CircleCI separates caches by job and architecture. Changes to `go.mod`, `go.sum`, or `.circleci/config.yml` (including the Go image tag) start a fresh cache. The test harness keeps `-count=1` so every run exercises the current kernel and produces fresh reports.
+
 The HugeTLB, Landlock and Linux 7.4 QEMU jobs boot and verify the pinned kernel on both
 architectures. A pipeline with `vm-only=true` runs the kernel check followed by
 those six jobs.
@@ -157,7 +159,7 @@ make verify-rootless-container image=alexfalkowski/go:5.28 arch=amd64 package=xa
 
 Omit `package` for the complete rootless suite used by CI. The launcher downloads the [Moby default seccomp profile at a pinned revision](https://github.com/moby/profiles/blob/f862455628f78f84c937e967e4a03902fb1dee11/seccomp/default.json), checks its SHA-256 digest, and passes it explicitly to Docker. This allowlist includes getxattrat, setxattrat, listxattrat, and removexattrat. The host Docker runtime/libseccomp must recognize those syscalls. Profile download or checksum failures stop verification; the launcher does not fall back to an unconfined container.
 
-A root setup process remaps the image's `circleci` user and home to the invoking UID. Docker's init remains root at PID 1, providing the different-UID target required by signal-permission tests; its KILL capability permits forwarding signals to the nonroot child. All checks run with the invoking UID/GID, no supplementary groups, and empty capability sets; no-new-privileges is enabled from startup. The checkout is mounted separately at `/work`, so account setup does not change its ownership. The Docker bind mount must preserve the test UID/GID's write access; rootless-daemon UID mappings require corresponding checkout ownership. `make verify-rootless` refreshes dependencies, records the environment, and runs lint, script lint, security checks, vet, tests with race detection, and coverage. Modules, build artifacts, and tool caches are disposable container state. Reports are bind-mounted to the checked-in `test/reports/` directory. The local verification command does not upload coverage; `make codecov-upload-container image=<tag>` remains available for an explicit upload of an existing `final.cov` from the Go image.
+A root setup process remaps the image's `circleci` user and home to the invoking UID. Docker's init remains root at PID 1, providing the different-UID target required by signal-permission tests; its KILL capability permits forwarding signals to the nonroot child. All checks run with the invoking UID/GID, no supplementary groups, and empty capability sets; no-new-privileges is enabled from startup. The checkout is mounted separately at `/work`, so account setup does not change its ownership. The Docker bind mount must preserve the test UID/GID's write access; rootless-daemon UID mappings require corresponding checkout ownership. `make verify-rootless` refreshes dependencies, records the environment, and runs lint, script lint, security checks, vet, tests with race detection, and coverage. Local containers discard modules, build artifacts, and tool caches on exit. Reports are bind-mounted to the checked-in `test/reports/` directory. The local verification command does not upload coverage; `make codecov-upload-container image=<tag>` remains available for an explicit upload of an existing `final.cov` from the Go image.
 
 ## Netlink isolation
 
@@ -289,7 +291,8 @@ The `build-linux74` jobs save each guest's prefixed reports in `test/reports/`.
 The guests exercise Unix thread references and cleanup, a restart-enabled
 notification listener transferring a path-only file, recursive cloning with
 a pinned namespace, link pacing and multicast, partial updates of ordinary
-and extended buffers, fixed-vector transfers, software sample delivery and
+and extended buffers, fixed-vector transfers, cancellation after a failed
+linked allocation, software sample delivery and
 refusal of SIMD sampling by an unsupported PMU. The keyring guest compares
 each kernel ring lookup with the native serial or error and checks that
 the worker's private session survives all three lookups.
@@ -588,7 +591,7 @@ Run on a native Linux Docker host with `jq` available to build the container's
 seccomp allowlist from the pinned Moby profile:
 
 ```sh
-make verify-uring-container image=alexfalkowski/go:5.28 arch=amd64
+make verify-uring-container image=alexfalkowski/go:5.41 arch=amd64
 ```
 
 The launcher permits `io_uring_setup`, `io_uring_enter`, and
@@ -597,14 +600,11 @@ capabilities as a nonroot user. The kernel's existing io_uring policy also
 applies. On an ordinary-user runner that permits the same syscalls, run
 `make verify-uring arch=amd64` directly.
 
-CI runs the full io_uring suite on the managed host. If a failed allocation
-returns `EBADF` but its linked write and sync both succeed and change the
-file, CI reruns just `TestFallocateFailureCancelsLinkedWriteAndSync` in the
-small pinned-kernel guest and requires a pass. A host with the kernel fix
-finishes this check directly. The guest writes separate
-`uring-links-*` reports alongside the host results. To apply the same
-decision to a local host report, run `scripts/ci/verify-uring-links
-amd64 tcg` (or select `arm64`).
+CircleCI runs the full io_uring suite on each managed host. Only the `build-uring` jobs set `GORACE=atexit_sleep_ms=0` to remove the one-second pause at the end of each probe process. This shortens the time available to detect races during shutdown. Local runs and the pinned guests keep the default delay.
+
+Some host kernels return `EBADF` for a failed allocation but still complete the linked write and sync and change the file. For `TestFallocateFailureCancelsLinkedWriteAndSync`, `scripts/ci/verify-uring-links --host-only` accepts a pass or a skip for that exact outcome. The parallel [Linux 7.4 guest](#linux-74-guests) requires this test to pass on each architecture and saves the result in `uring-specs.json`.
+
+To check a local host report and run just the cancellation test in the pinned guest on that known skip, use `scripts/ci/verify-uring-links amd64 tcg` (or select `arm64`). This writes separate `uring-links-*` reports alongside the host results when the guest runs.
 
 The environment report includes the observed `io_uring_disabled` setting and
 the outcome of ordinary, scalar fixed, and vectored fixed writes to a temporary file, a

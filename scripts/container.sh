@@ -1,6 +1,24 @@
 #!/usr/bin/env bash
 # Shared Docker setup for repository verification and coverage launchers.
 
+# Run Docker with the runner kernel selection and CircleCI verification caches.
+# Pass the workload label followed by the remaining docker run arguments.
+run_container() {
+  local label=$1
+  local cache_options=()
+  shift
+
+  if [[ ${CIRCLECI:-} == true && $label != coverage ]]; then
+    local cache="$HOME/.cache/go-linux"
+    mkdir -p "$cache"
+    cache_options=(--mount "type=bind,src=$cache,dst=/go-cache"
+      --env GOCACHE=/go-cache/build --env GOMODCACHE=/go-cache/mod)
+  fi
+
+  docker run --quiet --rm --user root --env GO_LINUX_TEST_RUNNER_KERNEL \
+    "${cache_options[@]}" "$@"
+}
+
 # Run a facility's verification in privileged Docker after dependency setup.
 # Arguments after the facility are its architecture and Make assignments.
 run_privileged_container() {
@@ -33,7 +51,7 @@ run_verification_container() {
   done
   shift
 
-  docker run --quiet --rm --user root --env GO_LINUX_TEST_RUNNER_KERNEL \
+  run_container verification \
     "${docker_options[@]}" \
     --mount "type=bind,src=$PWD,dst=/home/circleci/go-linux" \
     --workdir /home/circleci/go-linux \
@@ -198,7 +216,9 @@ run_nonroot_container() {
   done
   shift
 
-  docker run --quiet --rm --init --user root --env GO_LINUX_TEST_RUNNER_KERNEL \
+  # Expand the UID and fixture arguments in the container's shell.
+  # shellcheck disable=SC2016
+  run_container "$label" --init \
     --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
     --cap-add SETUID --cap-add SETGID --cap-add SETPCAP --cap-add KILL \
     --security-opt no-new-privileges \

@@ -1,3 +1,5 @@
+MAKEFLAGS += --no-print-directory
+
 profile ?= rootless
 required ?= true
 delegation ?=
@@ -82,7 +84,7 @@ verify-namespace-container:
 
 # Record prerequisites and run required seccomp supervisor and target scenarios.
 verify-seccomp-notify: dep
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=seccomp-notify required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=seccomp-notify required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package=seccomp profile=seccomp-notify required=true
 
 # Run seccomp notification verification in a nonroot Docker container (image and native arch required).
@@ -92,7 +94,7 @@ verify-seccomp-notify-container:
 
 # Run required cgroup tests (delegation, optional io-device, hugetlb-pool=true, rdma-device, misc-sev=true, dmem-fixture=true).
 verify-cgroup:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=cgroup required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=cgroup required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package=cgroup profile=cgroup required=true
 
 # Run required cgroup verification in Docker (image, arch required; io-storage=true, rdma-rxe=true, dmem-fixture=true on a disposable host).
@@ -154,7 +156,7 @@ verify-fanotify-container:
 
 # Record prerequisites and run required real-time scheduling tests on a disposable runner.
 verify-sched:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=sched required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=sched required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package=sched profile=sched required=true
 
 # Run required scheduling verification in rootful Docker (image and native arch required).
@@ -164,7 +166,7 @@ verify-sched-container:
 
 # Record prerequisites and run required hard-limit raise tests on a disposable runner.
 verify-rlimit:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=rlimit required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=rlimit required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package=rlimit profile=rlimit required=true
 
 # Run required resource-limit verification in rootful Docker (image and native arch required).
@@ -174,7 +176,7 @@ verify-rlimit-container:
 
 # Record prerequisites and run required asynchronous file I/O tests.
 verify-uring:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=uring required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=uring required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package= PACKAGES="$(MODULE)/uring $(MODULE)/internal/testenv" profile=uring required=true
 
 # Run required io_uring verification in a nonroot Docker container (image and native arch required).
@@ -184,7 +186,7 @@ verify-uring-container:
 
 # Record prerequisites and run required software counter, group, and sampling tests.
 verify-perf:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=perf required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=perf required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package= PACKAGES="$(MODULE)/perf $(MODULE)/internal/testenv" profile=perf required=true
 
 # Run required perf verification in Docker (image and native arch required).
@@ -194,7 +196,7 @@ verify-perf-container:
 
 # Record prerequisites and run required user-mode fault resolution and mapping event tests.
 verify-userfaultfd:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=userfaultfd required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=userfaultfd required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package= PACKAGES="$(MODULE)/userfaultfd $(MODULE)/internal/testenv" \
 		COVER_PACKAGES="$(MODULE)/userfaultfd,$(MODULE)/internal/testenv,$(MODULE)/mmap,$(MODULE)/internal/mapping" profile=userfaultfd required=true
 
@@ -205,7 +207,7 @@ verify-userfaultfd-container:
 
 # Record prerequisites and run required userfaultfd fork event tests.
 verify-userfaultfd-fork:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=userfaultfd-fork required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=userfaultfd-fork required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package=userfaultfd profile=userfaultfd-fork required=true
 
 # Verify fork events in rootful Docker with CAP_SYS_PTRACE (image and native arch required).
@@ -216,7 +218,7 @@ verify-userfaultfd-fork-container:
 # Run the keyring suite (profile=request-key includes construction on the disposable VM).
 verify-keyring: override profile := $(if $(filter request-key,$(profile)),request-key,keyring)
 verify-keyring:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=$(profile) required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=$(profile) required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package= PACKAGES="$(MODULE)/keyring $(MODULE)/internal/testenv" profile=$(profile) required=true
 
 # Verify keyrings with a remapped test UID (set disposable-vm=true for unremapped Docker on a disposable VM).
@@ -232,7 +234,7 @@ verify-keyring-isolation:
 
 # Record prerequisites and run the required private IPC namespace suites.
 verify-ipc:
-	@bash -eo pipefail -c '$(MAKE) --no-print-directory test-environment profile=ipc required=true | tee test/reports/environment.json'
+	@bash -eo pipefail -c '$(MAKE) test-environment profile=ipc required=true | tee test/reports/environment.json'
 	@$(MAKE) specs package= PACKAGES="$(MODULE)/mqueue $(MODULE)/sysvipc $(MODULE)/internal/testenv" profile=ipc required=true
 
 # Verify IPC in a private Docker IPC namespace (image and native arch required).

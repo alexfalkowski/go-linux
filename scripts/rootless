@@ -66,6 +66,9 @@ if [[ $rootless_suite == uring || $rootless_suite == perf || $rootless_suite == 
   case "$rootless_suite" in
     uring)
       extra_rule='{"names": ["io_uring_setup", "io_uring_enter", "io_uring_register"], "action": "SCMP_ACT_ALLOW"}'
+      if [[ ${CIRCLECI:-} == true ]]; then
+        facility_options+=(--env GORACE)
+      fi
       ;;
     perf)
       extra_rule='{"names": ["perf_event_open"], "action": "SCMP_ACT_ALLOW"}'
