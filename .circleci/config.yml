@@ -36,7 +36,7 @@ executors:
       image: ubuntu-2604:current
     environment:
       GO_LINUX_TEST_RUNNER_KERNEL: host
-      GO_LINUX_CI_IMAGE: &go-image alexfalkowski/go:5.45
+      GO_LINUX_CI_IMAGE: &go-image alexfalkowski/go:5.46
     resource_class: arm.medium
   managed-amd64:
     <<: *managed
